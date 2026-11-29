@@ -358,6 +358,12 @@ PdfViewerParams pdfViewerParams({
       ),
       ReadingMode.rtl => const RightToLeftPagesLayout(),
     },
+    pageOverlaysBuilder: (context, pageRectInViewer, page) {
+      if (!page.isLoaded) {
+        return [const Center(child: Text('Retrieving page info...'))];
+      }
+      return [];
+    },
     paging: paged ? const PdfPaging() : null,
     // pdfrx guesses the page on screen from pages that run left to right.
     calculateCurrentPageNumber: rightToLeft ? mostVisiblePage : null,
