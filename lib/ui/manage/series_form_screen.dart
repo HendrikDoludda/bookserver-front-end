@@ -8,14 +8,15 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
+import 'package:bookserver/ui/manage/metadata_candidates_screen.dart';
 import 'package:bookserver/ui/manage/series_choice_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A series' name, description, release years and cover. Saving, merging it into another series
-/// or deleting it closes the form with `true`; a series with books can't be deleted, and the form
-/// says so.
+/// A series' name, description, release years and cover. Saving, merging it into another series,
+/// deleting it or using an entry found online for it closes the form with `true`; a series with
+/// books can't be deleted, and the form says so.
 class SeriesFormScreen extends StatefulWidget {
   const SeriesFormScreen({
     super.key,
@@ -129,6 +130,26 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
       await _run([
         (api, token) => ManageApi(api).deleteSeries(token, widget.series.id),
       ]);
+    }
+  }
+
+  /// Searches the series' online source. An entry used there changes the fields this form shows,
+  /// so the form closes after it, as after a save.
+  Future<void> _findMetadata() async {
+    final used = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => MetadataCandidatesScreen(
+          session: widget.session,
+          series: widget.series,
+        ),
+      ),
+    );
+    if (used != true || !mounted) {
+      return;
+    }
+    await _forgetCovers();
+    if (mounted) {
+      Navigator.of(context).pop(true);
     }
   }
 
@@ -285,6 +306,11 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                     onTap: _busy ? null : _chooseCover,
                   ),
                   const SizedBox(height: Spacing.large),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _findMetadata,
+                    child: Text(context.t('manage.find_metadata')),
+                  ),
+                  const SizedBox(height: Spacing.medium),
                   OutlinedButton(
                     onPressed: _busy ? null : _merge,
                     child: Text(context.t('manage.merge_series')),

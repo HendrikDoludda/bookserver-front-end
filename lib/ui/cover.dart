@@ -48,15 +48,16 @@ class Cover extends StatelessWidget {
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
             wasSynchronouslyLoaded || frame != null
             ? child
-            : const _Placeholder(),
-        errorBuilder: (context, error, stackTrace) => const _Placeholder(),
+            : const CoverPlaceholder(),
+        errorBuilder: (context, error, stackTrace) => const CoverPlaceholder(),
       ),
     );
   }
 }
 
-class _Placeholder extends StatelessWidget {
-  const _Placeholder();
+/// What a cover shows while it loads, and in its place when there is none.
+class CoverPlaceholder extends StatelessWidget {
+  const CoverPlaceholder({super.key});
 
   @override
   Widget build(BuildContext context) {

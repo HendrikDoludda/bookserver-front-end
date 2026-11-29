@@ -10,7 +10,8 @@ import 'screens.dart';
 /// library, series and folder calls from its own lists, which those calls change as the server
 /// would.
 /// A series' books come from [books], and the covers it has are the paths in [covers]; choosing
-/// or resetting a cover only answers 204.
+/// or resetting a cover only answers 204. A search of a series' online source finds what
+/// [candidates] holds for its query, and matching a series to an entry only answers 204.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -18,6 +19,7 @@ class ManageServer {
     List<Map<String, Object?>> directories = const [],
     this.books = const {},
     this.covers = const {},
+    this.candidates = const {},
   }) : libraries = [
          for (final one in libraries) {...one},
        ],
@@ -47,6 +49,10 @@ class ManageServer {
 
   /// The cover paths that answer a picture, such as `/api/v1/covers/book/7`; any other is a 404.
   final Set<String> covers;
+
+  /// The entries an online source finds, by the query, as
+  /// `GET /api/v1/series/{id}/metadata/candidates` sends them; any other query finds none.
+  final Map<String, List<Map<String, Object?>>> candidates;
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -109,6 +115,12 @@ class ManageServer {
       ('GET', ['series', final id, 'books']) => jsonAnswer(
         books[int.parse(id)] ?? const [],
       ),
+      ('GET', ['series', final id, 'metadata', 'candidates']) => _found(
+        id,
+        request.url.queryParameters['query'],
+      ),
+      ('PUT', ['series', final id, 'metadata_source']) =>
+        _series(id) == null ? notFound() : http.Response('', 204),
       ('GET', ['directories']) => jsonAnswer(directories),
       ('POST', ['directories']) => _addDirectory(body),
       ('DELETE', ['directories', final id]) => _removeDirectory(id),
@@ -139,6 +151,20 @@ class ManageServer {
 
   Map<String, Object?>? _series(String id) =>
       series.where((one) => '${one['id']}' == id).firstOrNull;
+
+  /// What the online source finds for [query], by default the series' name.
+  http.Response _found(String id, String? query) {
+    final one = _series(id);
+    if (one == null) {
+      return notFound();
+    }
+    final searched = query ?? one['name']! as String;
+    return jsonAnswer({
+      'provider': 'anilist',
+      'query': searched,
+      'candidates': candidates[searched] ?? const [],
+    });
+  }
 
   http.Response _create(Map<String, Object?> body) {
     final library = {
@@ -289,6 +315,29 @@ Map<String, Object?> bookJson(
   'format': 'cbz',
   'volume_number': volume,
   'chapter_number': null,
+};
+
+/// An entry as `GET /api/v1/series/{id}/metadata/candidates` sends it.
+Map<String, Object?> candidateJson(
+  String externalId,
+  String title, {
+  int? startYear,
+  int? endYear,
+  String? description,
+  String? coverUrl,
+  List<String> authors = const [],
+  bool exactMatch = false,
+}) => {
+  'external_id': externalId,
+  'title': title,
+  'alternative_titles': const <String>[],
+  'start_year': startYear,
+  'end_year': endYear,
+  'description': description,
+  'cover_url': coverUrl,
+  'authors': authors,
+  'tags': const <String>[],
+  'exact_match': exactMatch,
 };
 
 /// A library as `GET /api/v1/libraries` sends it, without its `series_count`.

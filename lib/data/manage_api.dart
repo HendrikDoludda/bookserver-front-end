@@ -71,6 +71,42 @@ class ManagedDirectory {
   final int? libraryId;
 }
 
+/// An entry a series' online source found for it, as an admin picks one.
+class MetadataCandidate {
+  const MetadataCandidate({
+    required this.externalId,
+    required this.title,
+    required this.alternativeTitles,
+    required this.startYear,
+    required this.endYear,
+    required this.description,
+    required this.coverUrl,
+    required this.authors,
+    required this.tags,
+    required this.exactMatch,
+  });
+
+  /// The source's own id of the entry.
+  final String externalId;
+  final String title;
+
+  /// Its other titles: other languages and scripts, and synonyms.
+  final List<String> alternativeTitles;
+  final int? startYear;
+  final int? endYear;
+
+  /// Plain text.
+  final String? description;
+
+  /// Its cover's address on the source's image host; null for none.
+  final String? coverUrl;
+  final List<String> authors;
+  final List<String> tags;
+
+  /// Its title, or one of its other titles, is exactly what was searched for.
+  final bool exactMatch;
+}
+
 /// A new value for a field that can be empty: `Change(null)` clears it, and no `Change` at all
 /// leaves it as it is.
 final class Change<T> {
@@ -80,7 +116,7 @@ final class Change<T> {
 }
 
 /// What an admin changes on the server: libraries, which series they hold, series, the covers
-/// both show, and the folders the server scans.
+/// both show, the folders the server scans, and a series' details from its online source.
 class ManageApi {
   ManageApi(this._client);
 
@@ -247,6 +283,41 @@ class ManageApi {
     );
   }
 
+  /// What the series' online source finds for [query] — the series' name when null — best first.
+  /// Refused with `sensitive_item` or `no_metadata_provider` for a series that is never looked up
+  /// online, `invalid_query` for a query of no or over 200 characters, and
+  /// `provider_rate_limited` or `provider_unavailable` while the source can't be asked.
+  Future<List<MetadataCandidate>> metadataCandidates(
+    String sessionToken,
+    int seriesId, {
+    String? query,
+  }) async {
+    final path = Uri(
+      path: '/api/v1/series/$seriesId/metadata/candidates',
+      queryParameters: query == null ? null : {'query': query},
+    ).toString();
+    return switch (await _client.getJson(path, bearer: sessionToken)) {
+      {'candidates': final List<Object?> candidates} => [
+        for (final candidate in candidates) _candidate(candidate),
+      ],
+      _ => throw const FormatException('Not a list of candidates.'),
+    };
+  }
+
+  /// Matches the series to the entry [externalId] of its online source: every detail the entry
+  /// has replaces the series' and its books', and its cover becomes the series' cover.
+  Future<void> chooseMetadataSource(
+    String sessionToken,
+    int seriesId,
+    String externalId,
+  ) async {
+    await _client.putJson(
+      '/api/v1/series/$seriesId/metadata_source',
+      body: {'external_id': externalId},
+      bearer: sessionToken,
+    );
+  }
+
   /// The folders the server scans, by path.
   Future<List<ManagedDirectory>> directories(String sessionToken) =>
       _list('/api/v1/directories', sessionToken, _directory);
@@ -336,6 +407,39 @@ class ManageApi {
       ),
     _ => throw const FormatException('Not a series.'),
   };
+
+  static MetadataCandidate _candidate(Object? json) => switch (json) {
+    {
+      'external_id': final String externalId,
+      'title': final String title,
+      'alternative_titles': final List<Object?> alternativeTitles,
+      'start_year': final int? startYear,
+      'end_year': final int? endYear,
+      'description': final String? description,
+      'cover_url': final String? coverUrl,
+      'authors': final List<Object?> authors,
+      'tags': final List<Object?> tags,
+      'exact_match': final bool exactMatch,
+    } =>
+      MetadataCandidate(
+        externalId: externalId,
+        title: title,
+        alternativeTitles: _texts(alternativeTitles),
+        startYear: startYear,
+        endYear: endYear,
+        description: description,
+        coverUrl: coverUrl,
+        authors: _texts(authors),
+        tags: _texts(tags),
+        exactMatch: exactMatch,
+      ),
+    _ => throw const FormatException('Not a candidate.'),
+  };
+
+  static List<String> _texts(List<Object?> json) => [
+    for (final text in json)
+      if (text is String) text else throw const FormatException('Not a text.'),
+  ];
 
   Future<List<T>> _list<T>(
     String path,

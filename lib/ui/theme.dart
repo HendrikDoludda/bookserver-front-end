@@ -50,6 +50,12 @@ abstract final class Covers {
 
   // 48 high at the covers' shape: it fits a one-line list tile, which is 56 high.
   static const double thumbnailWidth = 32;
+
+  // Big enough to tell two editions' covers apart; 96 high, about a found entry's lines of text.
+  static const double candidateWidth = 64;
+
+  // Sharp on a 3× phone screen, as `decodeWidth` is.
+  static final int candidateDecodeWidth = (candidateWidth * 3).ceil();
 }
 
 // Kept from the Flutter template until branding (08) sets the app's colours.

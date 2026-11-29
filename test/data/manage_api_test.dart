@@ -405,4 +405,134 @@ void main() {
       );
     }
   });
+
+  /// An entry exactly as `GET /api/v1/series/{id}/metadata/candidates` sends one.
+  Map<String, Object?> candidate() => {
+    'external_id': '30002',
+    'title': 'Berserk',
+    'alternative_titles': ['ベルセルク', 'Berserk Max'],
+    'start_year': 1989,
+    'end_year': null,
+    'description': 'His name is Guts.',
+    'cover_url': 'https://s4.anilist.co/file/bx30002.jpg',
+    'authors': ['Kentarou Miura', 'Studio Gaga'],
+    'tags': ['Action', 'Seinen'],
+    'exact_match': true,
+  };
+
+  test('metadataCandidates reads every field of every entry', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({
+        'provider': 'anilist',
+        'query': 'Berserk',
+        'candidates': [
+          candidate(),
+          {
+            ...candidate(),
+            'external_id': '36408',
+            'end_year': 1988,
+            'description': null,
+            'cover_url': null,
+            'authors': <String>[],
+            'exact_match': false,
+          },
+        ],
+      }),
+    );
+
+    final [berserk, prototype] = await apiFor(server)
+        .metadataCandidates('session-1', 4);
+
+    expect(berserk.externalId, '30002');
+    expect(berserk.title, 'Berserk');
+    expect(berserk.alternativeTitles, ['ベルセルク', 'Berserk Max']);
+    expect((berserk.startYear, berserk.endYear), (1989, null));
+    expect(berserk.description, 'His name is Guts.');
+    expect(berserk.coverUrl, 'https://s4.anilist.co/file/bx30002.jpg');
+    expect(berserk.authors, ['Kentarou Miura', 'Studio Gaga']);
+    expect(berserk.tags, ['Action', 'Seinen']);
+    expect(berserk.exactMatch, isTrue);
+    expect(prototype.externalId, '36408');
+    expect(prototype.endYear, 1988);
+    expect(prototype.description, isNull);
+    expect(prototype.coverUrl, isNull);
+    expect(prototype.authors, isEmpty);
+    expect(prototype.exactMatch, isFalse);
+    expect(onlyRequest(server).method, 'GET');
+    expect(
+      onlyRequest(server).url.toString(),
+      'https://books.example.ts.net/api/v1/series/4/metadata/candidates',
+      reason: 'without a query, the server searches the series\' name',
+    );
+    expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+  });
+
+  test(
+    'metadataCandidates sends the query encoded, whatever it holds',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({'provider': 'anilist', 'candidates': []}),
+      );
+
+      final found = await apiFor(server)
+          .metadataCandidates('session-1', 4, query: 'Berserk & co?=#1 ベルセルク');
+
+      expect(found, isEmpty);
+      expect(
+        onlyRequest(server).url.path,
+        '/api/v1/series/4/metadata/candidates',
+      );
+      expect(onlyRequest(server).url.queryParameters, {
+        'query': 'Berserk & co?=#1 ベルセルク',
+      });
+    },
+  );
+
+  test('chooseMetadataSource sends the entry\'s id with a PUT', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).chooseMetadataSource('session-1', 4, '30002');
+
+    expect(onlyRequest(server).method, 'PUT');
+    expect(onlyRequest(server).url.path, '/api/v1/series/4/metadata_source');
+    expect(jsonDecode(onlyRequest(server).body), {'external_id': '30002'});
+    expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+  });
+
+  test('candidates in the wrong shape are a FormatException', () async {
+    for (final answer in <Object?>[
+      [candidate()],
+      {'candidates': null},
+      {
+        'candidates': [
+          {...candidate(), 'external_id': 30002},
+        ],
+      },
+      {
+        'candidates': [
+          {...candidate(), 'authors': 'Kentarou Miura'},
+        ],
+      },
+      {
+        'candidates': [
+          {
+            ...candidate(),
+            'tags': [1],
+          },
+        ],
+      },
+      {
+        'candidates': [
+          {...candidate()}..remove('exact_match'),
+        ],
+      },
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).metadataCandidates('session-1', 4),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
 }
