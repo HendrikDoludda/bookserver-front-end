@@ -515,6 +515,7 @@ void main() {
                   'start_release_year': 1989,
                   'end_release_year': 2021,
                   'book_count': 41,
+                  'score': 87,
                 },
               ])
             : jsonAnswer([
@@ -531,8 +532,8 @@ void main() {
       final [book] = await api.booksOf(4, 'session-1');
 
       expect(
-        (series.description, series.startYear, series.endYear),
-        ('His name is Guts.', 1989, 2021),
+        (series.description, series.startYear, series.endYear, series.score),
+        ('His name is Guts.', 1989, 2021, 87),
       );
       expect(book.author, 'Kentarou Miura');
       expect(book.tags, ['Action', 'Dark Fantasy']);
@@ -553,6 +554,7 @@ void main() {
                   'start_release_year': null,
                   'end_release_year': null,
                   'book_count': 18,
+                  'score': null,
                 },
               ])
             : jsonAnswer([
@@ -572,8 +574,8 @@ void main() {
 
       for (final one in series) {
         expect(
-          (one.description, one.startYear, one.endYear),
-          (null, null, null),
+          (one.description, one.startYear, one.endYear, one.score),
+          (null, null, null, null),
           reason: one.name,
         );
       }

@@ -14,6 +14,7 @@
     "mark_unread": "Mark as unread",
     "more": "More",
     "reload": "Reload",
+    "score": "Score {score}/100",
     "series_count.one": "{count} series",
     "series_count.other": "{count} series",
     "series_empty": "No series in this library yet.",

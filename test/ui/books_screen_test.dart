@@ -478,6 +478,7 @@ void main() {
     String? description,
     int? start,
     int? end,
+    int? score,
     required List<Map<String, Object?>> books,
   }) => bookServer(
     (request) async => switch (request.url.path) {
@@ -491,6 +492,7 @@ void main() {
           'description': description,
           'start_release_year': start,
           'end_release_year': end,
+          'score': score,
           'book_count': books.length,
         },
       ]),
@@ -512,6 +514,7 @@ void main() {
         description: 'His name is Guts, the Black Swordsman.',
         start: 1989,
         end: 2021,
+        score: 93,
         books: [
           writtenBy(1, 'Kentarou Miura', ['Action', 'Seinen']),
           writtenBy(2, 'Kentarou Miura', ['action', 'Drama']),
@@ -528,6 +531,10 @@ void main() {
         find.text(
           english.text('browse.years', {'start': '1989', 'end': '2021'}),
         ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(english.text('browse.score', {'score': '93'})),
         findsOneWidget,
       );
       expect(find.text('Kentarou Miura, Studio Gaga'), findsOneWidget);
@@ -593,5 +600,24 @@ void main() {
 
     expect(find.byType(SeriesDetails), findsNothing);
     expect(cardNamed(volume(1)), findsOneWidget);
+  });
+
+  testWidgets('a series known only by its score shows that above its books', (
+    tester,
+  ) async {
+    final server = describedServer(
+      score: 0,
+      books: [writtenBy(1, 'Unknown Author')],
+    );
+
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SeriesDetails), findsOneWidget);
+    expect(
+      find.text(english.text('browse.score', {'score': '0'})),
+      findsOneWidget,
+      reason: 'a score of 0 is a score',
+    );
   });
 }

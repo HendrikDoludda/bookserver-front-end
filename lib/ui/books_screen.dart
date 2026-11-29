@@ -117,11 +117,12 @@ const _unknownAuthor = 'Unknown Author';
 
 const _descriptionLines = 4;
 
-/// What is known about a series: its years of release, its books' authors, its description and its
-/// books' tags, each author and tag once.
+/// What is known about a series: its years of release and score, its books' authors, its
+/// description and its books' tags, each author and tag once.
 class SeriesDetails extends StatelessWidget {
   const SeriesDetails._({
     required this.years,
+    required this.score,
     required this.authors,
     required this.description,
     required this.tags,
@@ -150,12 +151,14 @@ class SeriesDetails extends StatelessWidget {
     final description = series.description?.trim() ?? '';
     final details = SeriesDetails._(
       years: (series.startYear, series.endYear),
+      score: series.score,
       authors: authors,
       description: description.isEmpty ? null : description,
       tags: tags,
     );
     final none =
         series.startYear == null &&
+        series.score == null &&
         authors.isEmpty &&
         details.description == null &&
         tags.isEmpty;
@@ -163,6 +166,7 @@ class SeriesDetails extends StatelessWidget {
   }
 
   final (int?, int?) years;
+  final int? score;
   final List<String> authors;
   final String? description;
   final List<String> tags;
@@ -171,6 +175,12 @@ class SeriesDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final years = releaseYears(context, this.years.$1, this.years.$2);
+    final score = switch (this.score) {
+      final score? => context.t('browse.score', {
+        'score': context.number(score),
+      }),
+      null => null,
+    };
     final description = this.description;
     return Align(
       alignment: AlignmentDirectional.topStart,
@@ -181,6 +191,7 @@ class SeriesDetails extends StatelessWidget {
           spacing: Spacing.small,
           children: [
             if (years != null) Text(years, style: theme.textTheme.titleSmall),
+            if (score != null) Text(score, style: theme.textTheme.titleSmall),
             if (authors.isNotEmpty) Text(authors.join(', ')),
             if (description != null) _Description(description),
             if (tags.isNotEmpty)

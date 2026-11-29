@@ -32,6 +32,7 @@ class Series {
     this.description,
     this.startYear,
     this.endYear,
+    this.score,
   });
 
   final int id;
@@ -49,6 +50,9 @@ class Series {
   /// Its first and last years of release.
   final int? startYear;
   final int? endYear;
+
+  /// What its online source's users make of it, 0 to 100.
+  final int? score;
 }
 
 /// A place in a book: [position], from 0, of the [total] its reader counts — pages, or a flowing
@@ -244,6 +248,10 @@ class BrowseApi {
         },
         endYear: switch (entry) {
           {'end_release_year': int year} => year,
+          _ => null,
+        },
+        score: switch (entry) {
+          {'score': int score} => score,
           _ => null,
         },
       ),
