@@ -175,12 +175,25 @@ class ManageApi {
   }
 
   /// Starts the server's pass over the library's series in the background: each never matched to
-  /// an entry of its online source gets the one entry whose title is exactly its name, filling only
+  /// an entry of its online source gets the one entry whose title matches its name, filling only
   /// what it lacks. Refused with `metadata_scan_in_progress` while a pass runs, `sensitive_item`
   /// for a sensitive library, and `no_metadata_provider` for one of a type no source covers.
   Future<void> fetchLibraryMetadata(String sessionToken, int libraryId) async {
     await _client.postJson(
       '/api/v1/libraries/$libraryId/metadata/scan',
+      bearer: sessionToken,
+    );
+  }
+
+  /// Starts the server's re-match of the library's series in the background: each whose entry no
+  /// admin chose is looked up afresh, and its one matching entry replaces its details, not its
+  /// cover. Refused as [fetchLibraryMetadata] is.
+  Future<void> rematchLibraryMetadata(
+    String sessionToken,
+    int libraryId,
+  ) async {
+    await _client.postJson(
+      '/api/v1/libraries/$libraryId/metadata/rematch',
       bearer: sessionToken,
     );
   }

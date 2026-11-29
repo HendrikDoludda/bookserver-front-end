@@ -106,6 +106,24 @@ void main() {
   });
 
   test(
+    'rematchLibraryMetadata starts the library\'s re-match with a POST',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({'current': null, 'last': null}, 202),
+      );
+
+      await apiFor(server).rematchLibraryMetadata('session-1', 3);
+
+      expect(onlyRequest(server).method, 'POST');
+      expect(
+        onlyRequest(server).url.path,
+        '/api/v1/libraries/3/metadata/rematch',
+      );
+      expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+    },
+  );
+
+  test(
     'the calls that ask an online source wait past the client\'s own timeout',
     () async {
       // Answers later than the client waits for anything else, well within the sources' wait.

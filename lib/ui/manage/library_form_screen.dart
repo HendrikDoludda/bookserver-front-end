@@ -231,10 +231,37 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     }
   }
 
-  /// Starts the server's pass over the library's series as the server holds them; it runs in the
-  /// background, so the form stays open. Whether it started is said where the button is seen,
-  /// not at the form's top, which may be scrolled away.
-  Future<void> _fetchMetadata() async {
+  /// Starts the server's pass over the library's series as the server holds them.
+  Future<void> _fetchMetadata() => _startPass(
+    (api, token, libraryId) => api.fetchLibraryMetadata(token, libraryId),
+    'manage.fetch_metadata_started',
+  );
+
+  /// Starts the server's re-match of the library's series once the admin confirms it, as it
+  /// replaces details the series have.
+  Future<void> _rematchMetadata() async {
+    final confirmed = await confirmDelete(
+      context,
+      titleKey: 'manage.rematch_metadata',
+      explanationKey: 'manage.rematch_metadata_explanation',
+      confirmKey: 'manage.rematch_metadata_confirm',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    await _startPass(
+      (api, token, libraryId) => api.rematchLibraryMetadata(token, libraryId),
+      'manage.rematch_metadata_started',
+    );
+  }
+
+  /// Starts a pass over the saved library through [start]; it runs in the background, so the
+  /// form stays open. Whether it started — [startedKey] — is said where the button is seen, not
+  /// at the form's top, which may be scrolled away.
+  Future<void> _startPass(
+    Future<void> Function(ManageApi api, String token, int libraryId) start,
+    String startedKey,
+  ) async {
     final library = _saved;
     if (library == null) {
       return;
@@ -245,9 +272,9 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     String said;
     try {
       await widget.session.authorized(
-        (api, token) => ManageApi(api).fetchLibraryMetadata(token, library.id),
+        (api, token) => start(ManageApi(api), token, library.id),
       );
-      said = catalog.text('manage.fetch_metadata_started');
+      said = catalog.text(startedKey);
     } on Exception catch (error) {
       said = catalog.text(errorTextKey(error, catalog));
     } finally {
@@ -406,6 +433,16 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               const SizedBox(height: Spacing.small),
               Text(
                 context.t('manage.fetch_metadata_help'),
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: Spacing.small),
+              OutlinedButton(
+                onPressed: _busy ? null : _rematchMetadata,
+                child: Text(context.t('manage.rematch_metadata')),
+              ),
+              const SizedBox(height: Spacing.small),
+              Text(
+                context.t('manage.rematch_metadata_help'),
                 style: theme.textTheme.bodySmall,
               ),
             ],

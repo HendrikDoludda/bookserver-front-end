@@ -379,8 +379,13 @@ void main() {
     english.text('manage.fetch_metadata'),
   );
 
+  Finder rematchButton() => find.widgetWithText(
+    OutlinedButton,
+    english.text('manage.rematch_metadata'),
+  );
+
   testWidgets(
-    'a new library has neither the adult switch nor the fetch button',
+    'a new library has neither the adult switch nor the fetch and re-match buttons',
     (tester) async {
       await openLibraries(tester, mangaServer());
 
@@ -388,6 +393,7 @@ void main() {
 
       expect(adultSwitch(), findsNothing);
       expect(fetchButton(), findsNothing);
+      expect(rematchButton(), findsNothing);
     },
   );
 
@@ -481,6 +487,86 @@ void main() {
     );
     expect(
       find.text(english.text('manage.fetch_metadata_started')),
+      findsNothing,
+    );
+    expect(find.text(english.text('manage.edit_library')), findsOneWidget);
+  });
+
+  /// The dialog that confirms a re-match, found by its explanation.
+  Finder rematchDialog() => find.widgetWithText(
+    AlertDialog,
+    english.text('manage.rematch_metadata_explanation'),
+  );
+
+  testWidgets(
+    'Re-match details online asks first, and a cancel sends nothing',
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+
+      await tapInForm(tester, rematchButton());
+      await tester.pumpAndSettle();
+
+      expect(rematchDialog(), findsOneWidget);
+      await tester.tap(find.text(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+
+      expect(rematchDialog(), findsNothing);
+      expect(server.changes, isEmpty);
+      expect(
+        find.text(english.text('manage.rematch_metadata_started')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'a confirmed re-match starts the library\'s re-match, says so, and leaves the form open',
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+
+      await tapInForm(tester, rematchButton());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(
+          FilledButton,
+          english.text('manage.rematch_metadata_confirm'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(server.changes, ['POST /api/v1/libraries/1/metadata/rematch']);
+      expect(
+        find.text(english.text('manage.rematch_metadata_started')),
+        findsOneWidget,
+      );
+      expect(find.text(english.text('manage.edit_library')), findsOneWidget);
+    },
+  );
+
+  testWidgets('a refused re-match says why, and the form stays', (
+    tester,
+  ) async {
+    final server = mangaServer()
+      ..refuse = (request) => request.url.path.endsWith('/metadata/rematch')
+          ? jsonAnswer({'error': 'sensitive_item'}, 409)
+          : null;
+    await openManga(tester, server);
+
+    await tapInForm(tester, rematchButton());
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(
+        FilledButton,
+        english.text('manage.rematch_metadata_confirm'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('errors.sensitive_item')), findsOneWidget);
+    expect(
+      find.text(english.text('manage.rematch_metadata_started')),
       findsNothing,
     );
     expect(find.text(english.text('manage.edit_library')), findsOneWidget);

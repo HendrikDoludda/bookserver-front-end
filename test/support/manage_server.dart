@@ -121,12 +121,14 @@ class ManageServer {
       ),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
-      ('POST', ['libraries', final id, 'metadata', 'scan']) =>
+      ('POST', ['libraries', final id, 'metadata', final pass])
+          when pass == 'scan' || pass == 'rematch' =>
         _library(id) == null
             ? notFound()
             : jsonAnswer({
                 'current': {
                   'scope': {'library': int.parse(id)},
+                  'mode': pass == 'scan' ? 'fill_gaps' : 'rematch',
                   'started_at': 1800000000,
                   'series': 0,
                   'matched': 0,
