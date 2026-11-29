@@ -26,6 +26,7 @@
 - A request that changes something runs in its own `SessionController.authorized`, never several in one: it repeats its call once after a 401, and repeating a creation would create twice.
 - A form sends only the fields that changed; a field emptied is sent as `null`, which clears it (`Change`, `manage_api.dart`).
 - Redirects are never followed.
+- A call that asks a series' online source through the server — the candidates search, the confirm — waits `ManageApi.sourceTimeout` (35 s), past the server's worst case; every other call `ApiClient.defaultTimeout`.
 - Tokens travel only in the `Authorization: Bearer` header — never in a URL — and are never printed or logged; neither are passwords.
 - A password or a code lives only in the state of the screen that asks for it, and goes from there straight into a request; nothing stores one.
 - A server address is an origin — scheme, host and port, nothing else (`parseServerAddress`).
@@ -88,6 +89,8 @@
 - An EPUB's pictures, fonts and styles come only from the book itself; a book never makes the app load anything from anywhere else.
 - An EPUB's table of contents is its navigation file's, else its NCX's, read the first time it's asked for; a broken one counts as none and never stops the book from opening.
 - A book's contents — an EPUB's table of contents, a PDF's outline — open from a `ContentsButton`, shown only when there are entries. An entry, like a link in the book, goes to its place: a flowing EPUB's block at the top, a fixed-layout EPUB's page, a PDF's destination. An entry or a link with no place in the book goes nowhere.
+- A series' screen shows above its books, scrolling with them (`CoverGrid.header`), what is known about it (`SeriesDetails`): its years, its books' authors and tags each once — without the server's `Unknown Author` — and its description, cut to 4 lines until More.
+- An action that starts work on the server in the background — a library's pass that fetches its series' details — says in a SnackBar whether it started or why not, and leaves its form open.
 - Libraries, series and books are `CoverCard`s in a `CoverGrid`: a cover with its name under it, in as many columns as the width takes, none wider than `Covers.maxTileWidth`. Libraries and series show their count in a `detail` line under the name; a grid whose cards have one is built `withDetail`, which gives every card room for that line.
 - A card shows the user's progress on its cover, never in a line of its own: a bar along the cover's bottom edge while a book, a series or a library is started, a check once it is finished (`finishedShare` for a series' or a library's books). A long press or a right click on a book's card offers to mark it read or unread (`offerMark`), wherever the card shows.
 - Components read design tokens — `lib/ui/theme.dart` and the theme's colour scheme — never literal colours or sizes. The one exception is the QR code: black on white in both themes, since scanners read dark modules on a light ground.

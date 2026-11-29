@@ -501,4 +501,85 @@ void main() {
       }
     }
   });
+
+  test(
+    "a series carries its description and years, a book its author and tags",
+    () async {
+      final server = FakeServer(
+        (request) async => request.url.path.endsWith('/series')
+            ? jsonAnswer([
+                {
+                  'id': 4,
+                  'name': 'Berserk',
+                  'description': 'His name is Guts.',
+                  'start_release_year': 1989,
+                  'end_release_year': 2021,
+                  'book_count': 41,
+                },
+              ])
+            : jsonAnswer([
+                {
+                  ...bookJson(),
+                  'author': 'Kentarou Miura',
+                  'tags': ['Action', 'Dark Fantasy'],
+                },
+              ]),
+      );
+      final api = apiFor(server);
+
+      final [series] = await api.seriesOf(3, 'session-1');
+      final [book] = await api.booksOf(4, 'session-1');
+
+      expect(
+        (series.description, series.startYear, series.endYear),
+        ('His name is Guts.', 1989, 2021),
+      );
+      expect(book.author, 'Kentarou Miura');
+      expect(book.tags, ['Action', 'Dark Fantasy']);
+    },
+  );
+
+  test(
+    'a series or a book without them, as older servers send it, has none',
+    () async {
+      final server = FakeServer(
+        (request) async => request.url.path.endsWith('/series')
+            ? jsonAnswer([
+                {'id': 4, 'name': 'Berserk', 'book_count': 41},
+                {
+                  'id': 5,
+                  'name': 'Monster',
+                  'description': null,
+                  'start_release_year': null,
+                  'end_release_year': null,
+                  'book_count': 18,
+                },
+              ])
+            : jsonAnswer([
+                {...bookJson()}
+                  ..remove('author')
+                  ..remove('tags'),
+                {
+                  ...bookJson(id: 8),
+                  'tags': ['Drama', 3, null],
+                },
+              ]),
+      );
+      final api = apiFor(server);
+
+      final series = await api.seriesOf(3, 'session-1');
+      final [bare, odd] = await api.booksOf(4, 'session-1');
+
+      for (final one in series) {
+        expect(
+          (one.description, one.startYear, one.endYear),
+          (null, null, null),
+          reason: one.name,
+        );
+      }
+      expect(bare.author, isNull);
+      expect(bare.tags, isEmpty);
+      expect(odd.tags, ['Drama'], reason: 'only the tags that are text');
+    },
+  );
 }

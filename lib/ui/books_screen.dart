@@ -9,11 +9,13 @@ import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/mark_read_menu.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A series' books, in reading order, with the [libraries] to switch to beside them. Each shows
-/// how far the user has read it; a long press marks it read or unread.
+/// A series' books, in reading order, with the [libraries] to switch to beside them, and above them
+/// what is known about the series. Each book shows how far the user has read it; a long press marks
+/// it read or unread.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -88,6 +90,7 @@ class _BooksScreenState extends State<BooksScreen> {
         current: widget.library,
       ),
       builder: (context, books) => CoverGrid(
+        header: SeriesDetails.of(widget.series, books),
         itemCount: books.length,
         itemBuilder: (context, index) {
           final book = books[index];
@@ -108,6 +111,159 @@ class _BooksScreenState extends State<BooksScreen> {
     );
   }
 }
+
+// The server's author of a book whose file names none.
+const _unknownAuthor = 'Unknown Author';
+
+const _descriptionLines = 4;
+
+/// What is known about a series: its years of release, its books' authors, its description and its
+/// books' tags, each author and tag once.
+class SeriesDetails extends StatelessWidget {
+  const SeriesDetails._({
+    required this.years,
+    required this.authors,
+    required this.description,
+    required this.tags,
+  });
+
+  /// The details of [series] and its [books]; null when there are none to show.
+  static SeriesDetails? of(Series series, List<Book> books) {
+    final authors = <String>[];
+    final tags = <String>[];
+    for (final book in books) {
+      final author = book.author?.trim() ?? '';
+      if (author.isNotEmpty &&
+          author != _unknownAuthor &&
+          !authors.contains(author)) {
+        authors.add(author);
+      }
+      for (final tag in book.tags) {
+        final known = tags.any(
+          (seen) => seen.toLowerCase() == tag.toLowerCase(),
+        );
+        if (tag.trim().isNotEmpty && !known) {
+          tags.add(tag);
+        }
+      }
+    }
+    final description = series.description?.trim() ?? '';
+    final details = SeriesDetails._(
+      years: (series.startYear, series.endYear),
+      authors: authors,
+      description: description.isEmpty ? null : description,
+      tags: tags,
+    );
+    final none =
+        series.startYear == null &&
+        authors.isEmpty &&
+        details.description == null &&
+        tags.isEmpty;
+    return none ? null : details;
+  }
+
+  final (int?, int?) years;
+  final List<String> authors;
+  final String? description;
+  final List<String> tags;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final years = releaseYears(context, this.years.$1, this.years.$2);
+    final description = this.description;
+    return Align(
+      alignment: AlignmentDirectional.topStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: Widths.reading),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: Spacing.small,
+          children: [
+            if (years != null) Text(years, style: theme.textTheme.titleSmall),
+            if (authors.isNotEmpty) Text(authors.join(', ')),
+            if (description != null) _Description(description),
+            if (tags.isNotEmpty)
+              Wrap(
+                spacing: Spacing.small,
+                runSpacing: Spacing.small,
+                children: [
+                  for (final tag in tags)
+                    Chip(
+                      label: Text(tag),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A description cut to its first lines, with More to show it whole and Less to cut it again; a
+/// short one shows whole, without either.
+class _Description extends StatefulWidget {
+  const _Description(this.text);
+
+  final String text;
+
+  @override
+  State<_Description> createState() => _DescriptionState();
+}
+
+class _DescriptionState extends State<_Description> {
+  var _whole = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: style),
+          maxLines: _descriptionLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final long = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.text,
+              style: style,
+              maxLines: _whole ? null : _descriptionLines,
+              overflow: _whole ? null : TextOverflow.ellipsis,
+            ),
+            if (long)
+              TextButton(
+                onPressed: () => setState(() => _whole = !_whole),
+                child: Text(context.t(_whole ? 'browse.less' : 'browse.more')),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Years of release: one year, the first and the last, or the first alone while there is no last;
+/// null without a first.
+String? releaseYears(BuildContext context, int? start, int? end) =>
+    switch ((start, end)) {
+      (final start?, final end?) when start == end => context.number(start),
+      (final start?, final end?) => context.t('browse.years', {
+        'start': context.number(start),
+        'end': context.number(end),
+      }),
+      (final start?, null) => context.t('browse.year_from', {
+        'start': context.number(start),
+      }),
+      _ => null,
+    };
 
 /// How far into a book its [progress] lies, from 0 to 1, counting the place on screen as read;
 /// null for a book finished or never opened.

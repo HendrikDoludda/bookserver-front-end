@@ -29,6 +29,9 @@ class Series {
     required this.name,
     required this.bookCount,
     this.finishedCount = 0,
+    this.description,
+    this.startYear,
+    this.endYear,
   });
 
   final int id;
@@ -39,6 +42,13 @@ class Series {
 
   /// How many of them the signed-in user finished.
   final int finishedCount;
+
+  /// Plain text.
+  final String? description;
+
+  /// Its first and last years of release.
+  final int? startYear;
+  final int? endYear;
 }
 
 /// A place in a book: [position], from 0, of the [total] its reader counts — pages, or a flowing
@@ -99,12 +109,18 @@ class Book {
     this.chapter,
     this.progress = Progress.none,
     this.seriesName,
+    this.author,
+    this.tags = const [],
   });
 
   final int id;
   final String title;
   final BookFormat format;
   final int? volume;
+
+  /// As the server stores it: the server's `Unknown Author` when its file names none.
+  final String? author;
+  final List<String> tags;
 
   /// The name of the book's series, where a list of books from several series names it.
   final String? seriesName;
@@ -218,6 +234,18 @@ class BrowseApi {
           {'finished_count': int finished} => finished,
           _ => 0,
         },
+        description: switch (entry) {
+          {'description': String description} => description,
+          _ => null,
+        },
+        startYear: switch (entry) {
+          {'start_release_year': int year} => year,
+          _ => null,
+        },
+        endYear: switch (entry) {
+          {'end_release_year': int year} => year,
+          _ => null,
+        },
       ),
       _ => throw const FormatException('Not a series.'),
     },
@@ -249,6 +277,17 @@ class BrowseApi {
         seriesName: switch (entry) {
           {'series_name': String name} => name,
           _ => null,
+        },
+        author: switch (entry) {
+          {'author': String author} => author,
+          _ => null,
+        },
+        tags: switch (entry) {
+          {'tags': List<Object?> tags} => [
+            for (final tag in tags)
+              if (tag is String) tag,
+          ],
+          _ => const [],
         },
       ),
     _ => throw const FormatException('Not a book.'),

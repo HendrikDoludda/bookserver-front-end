@@ -4,6 +4,7 @@ import 'package:bookserver/data/api_client.dart';
 enum LibraryType {
   books,
   comics,
+  manga,
   magazines,
   documents,
   others;
@@ -22,6 +23,7 @@ class ManagedLibrary {
     required this.type,
     required this.description,
     required this.seriesCount,
+    this.adultMetadata = false,
   });
 
   final int id;
@@ -29,6 +31,9 @@ class ManagedLibrary {
   final LibraryType type;
   final String? description;
   final int seriesCount;
+
+  /// Online lookups of its series also find entries the source marks as adult.
+  final bool adultMetadata;
 }
 
 /// A series as an admin manages it.
@@ -120,6 +125,10 @@ final class Change<T> {
 class ManageApi {
   ManageApi(this._client);
 
+  // Past the server's worst case for a call that asks the series' online source: 10 s waiting
+  // for the source's turn, then 20 s for its answer.
+  static const sourceTimeout = Duration(seconds: 35);
+
   final ApiClient _client;
 
   Future<List<ManagedLibrary>> libraries(String sessionToken) =>
@@ -150,6 +159,7 @@ class ManageApi {
     String? name,
     LibraryType? type,
     Change<String?>? description,
+    bool? adultMetadata,
   }) async {
     await _client.patchJson(
       '/api/v1/libraries/$libraryId',
@@ -158,7 +168,19 @@ class ManageApi {
         'library_type': ?type?.name,
         // A `Change(null)` sends null, which clears the description.
         if (description != null) 'description': description.value,
+        'adult_metadata': ?adultMetadata,
       },
+      bearer: sessionToken,
+    );
+  }
+
+  /// Starts the server's pass over the library's series in the background: each never matched to
+  /// an entry of its online source gets the one entry whose title is exactly its name, filling only
+  /// what it lacks. Refused with `metadata_scan_in_progress` while a pass runs, `sensitive_item`
+  /// for a sensitive library, and `no_metadata_provider` for one of a type no source covers.
+  Future<void> fetchLibraryMetadata(String sessionToken, int libraryId) async {
+    await _client.postJson(
+      '/api/v1/libraries/$libraryId/metadata/scan',
       bearer: sessionToken,
     );
   }
@@ -296,7 +318,10 @@ class ManageApi {
       path: '/api/v1/series/$seriesId/metadata/candidates',
       queryParameters: query == null ? null : {'query': query},
     ).toString();
-    return switch (await _client.getJson(path, bearer: sessionToken)) {
+    final answer = await _client
+        .withTimeout(sourceTimeout)
+        .getJson(path, bearer: sessionToken);
+    return switch (answer) {
       {'candidates': final List<Object?> candidates} => [
         for (final candidate in candidates) _candidate(candidate),
       ],
@@ -311,11 +336,13 @@ class ManageApi {
     int seriesId,
     String externalId,
   ) async {
-    await _client.putJson(
-      '/api/v1/series/$seriesId/metadata_source',
-      body: {'external_id': externalId},
-      bearer: sessionToken,
-    );
+    await _client
+        .withTimeout(sourceTimeout)
+        .putJson(
+          '/api/v1/series/$seriesId/metadata_source',
+          body: {'external_id': externalId},
+          bearer: sessionToken,
+        );
   }
 
   /// The folders the server scans, by path.
@@ -376,6 +403,11 @@ class ManageApi {
         type: LibraryType.fromServer(type),
         description: description,
         seriesCount: seriesCount,
+        // A server from before online lookups doesn't send it.
+        adultMetadata: switch (json) {
+          {'adult_metadata': final bool on} => on,
+          _ => false,
+        },
       ),
     _ => throw const FormatException('Not a library.'),
   };

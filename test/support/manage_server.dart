@@ -121,6 +121,22 @@ class ManageServer {
       ),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
+      ('POST', ['libraries', final id, 'metadata', 'scan']) =>
+        _library(id) == null
+            ? notFound()
+            : jsonAnswer({
+                'current': {
+                  'scope': {'library': int.parse(id)},
+                  'started_at': 1800000000,
+                  'series': 0,
+                  'matched': 0,
+                  'unmatched': 0,
+                  'sensitive': 0,
+                  'no_provider': 0,
+                  'failed': 0,
+                },
+                'last': null,
+              }, 202),
       ('GET', ['directories']) => jsonAnswer(directories),
       ('POST', ['directories']) => _addDirectory(body),
       ('DELETE', ['directories', final id]) => _removeDirectory(id),
@@ -172,6 +188,7 @@ class ManageServer {
       'name': body['name'],
       'library_type': body['library_type'],
       'description': body['description'],
+      'adult_metadata': false,
     };
     libraries.add(library);
     return jsonAnswer(_counted(library), 201);
@@ -229,6 +246,7 @@ class ManageServer {
             path.split('/').lastWhere((part) => part.isNotEmpty),
         'library_type': body['library_type'],
         'description': null,
+        'adult_metadata': false,
       });
     }
     final directory = {
@@ -346,11 +364,13 @@ Map<String, Object?> libraryJson(
   String name, {
   String type = 'books',
   String? description,
+  bool adultMetadata = false,
 }) => {
   'id': id,
   'name': name,
   'library_type': type,
   'description': description,
+  'adult_metadata': adultMetadata,
 };
 
 /// A folder as `GET /api/v1/directories` sends it.

@@ -471,4 +471,127 @@ void main() {
     expect(find.byType(BooksScreen), findsOneWidget);
     expect(bookLoads(server), 2);
   });
+
+  /// A server like [alphaServer] whose series "alpha" has [description] and the years [start] to
+  /// [end], and holds [books].
+  FakeServer describedServer({
+    String? description,
+    int? start,
+    int? end,
+    required List<Map<String, Object?>> books,
+  }) => bookServer(
+    (request) async => switch (request.url.path) {
+      '/api/v1/libraries' => jsonAnswer([
+        {'id': 3, 'name': 'Manga', 'series_count': 1},
+      ]),
+      '/api/v1/libraries/3/series' => jsonAnswer([
+        {
+          'id': 4,
+          'name': 'alpha',
+          'description': description,
+          'start_release_year': start,
+          'end_release_year': end,
+          'book_count': books.length,
+        },
+      ]),
+      '/api/v1/series/4/books' => jsonAnswer(books),
+      _ => notFound(),
+    },
+  );
+
+  Map<String, Object?> writtenBy(
+    int id,
+    String author, [
+    List<String> tags = const [],
+  ]) => {...bookJson(id, volume: id), 'author': author, 'tags': tags};
+
+  testWidgets(
+    'above its books, a series shows its years, authors, description and tags, each once',
+    (tester) async {
+      final server = describedServer(
+        description: 'His name is Guts, the Black Swordsman.',
+        start: 1989,
+        end: 2021,
+        books: [
+          writtenBy(1, 'Kentarou Miura', ['Action', 'Seinen']),
+          writtenBy(2, 'Kentarou Miura', ['action', 'Drama']),
+          writtenBy(3, 'Unknown Author'),
+          writtenBy(4, 'Studio Gaga', [' ']),
+        ],
+      );
+
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      final description = find.text('His name is Guts, the Black Swordsman.');
+      expect(
+        find.text(
+          english.text('browse.years', {'start': '1989', 'end': '2021'}),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Kentarou Miura, Studio Gaga'), findsOneWidget);
+      expect(find.textContaining('Unknown Author'), findsNothing);
+      expect(description, findsOneWidget);
+      expect(
+        find.text(english.text('browse.more')),
+        findsNothing,
+        reason: 'a short description shows whole',
+      );
+      expect([
+        for (final chip in tester.widgetList<Chip>(find.byType(Chip)))
+          chip.label,
+      ], isA<List<Widget>>().having((labels) => labels.length, 'length', 3));
+      for (final tag in ['Action', 'Seinen', 'Drama']) {
+        expect(find.widgetWithText(Chip, tag), findsOneWidget, reason: tag);
+      }
+      expect(
+        tester.getBottomLeft(description).dy,
+        lessThan(tester.getTopLeft(cardNamed(volume(1))).dy),
+        reason: 'above the books',
+      );
+    },
+  );
+
+  testWidgets(
+    'a long description shows its first lines until More, and Less cuts it again',
+    (tester) async {
+      final long = List.filled(
+        40,
+        'His name is Guts, the Black Swordsman, and he hunts demons.',
+      ).join(' ');
+      final server = describedServer(
+        description: long,
+        books: [writtenBy(1, 'Kentarou Miura')],
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+      int? linesShown() => tester.widget<Text>(find.text(long)).maxLines;
+
+      expect(linesShown(), 4);
+      await tester.tap(find.text(english.text('browse.more')));
+      await tester.pumpAndSettle();
+      expect(linesShown(), isNull);
+      // Below the whole text, which runs past the test's window.
+      await tester.ensureVisible(find.text(english.text('browse.less')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('browse.less')));
+      await tester.pumpAndSettle();
+      expect(linesShown(), 4);
+    },
+  );
+
+  testWidgets('a series with nothing known about it shows its books alone', (
+    tester,
+  ) async {
+    final server = describedServer(
+      books: [writtenBy(1, 'Unknown Author'), writtenBy(2, '  ')],
+    );
+
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SeriesDetails), findsNothing);
+    expect(cardNamed(volume(1)), findsOneWidget);
+  });
 }

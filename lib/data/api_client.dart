@@ -38,6 +38,10 @@ class ApiClient {
   final Uri origin;
   final Duration timeout;
 
+  /// The same server and connection, giving up after [timeout] instead.
+  ApiClient withTimeout(Duration timeout) =>
+      ApiClient(_http, origin, timeout: timeout);
+
   Future<String> getText(String path) async {
     final response = await _send('GET', path);
     return utf8.decode(response.bodyBytes);

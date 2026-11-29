@@ -1,6 +1,7 @@
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
@@ -180,17 +181,7 @@ class _CandidateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final detail = theme.textTheme.bodySmall;
-    final years = switch ((candidate.startYear, candidate.endYear)) {
-      (final start?, final end?) when start == end => context.number(start),
-      (final start?, final end?) => context.t('manage.metadata_years', {
-        'start': context.number(start),
-        'end': context.number(end),
-      }),
-      (final start?, null) => context.t('manage.metadata_year_from', {
-        'start': context.number(start),
-      }),
-      _ => null,
-    };
+    final years = releaseYears(context, candidate.startYear, candidate.endYear);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

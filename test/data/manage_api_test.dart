@@ -63,6 +63,81 @@ void main() {
     expect(libraries.single.type, LibraryType.others);
   });
 
+  test('a manga library reads as one, and is sent as one', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([library(type: 'manga')]),
+    );
+    final api = apiFor(server);
+
+    final [manga] = await api.libraries('session-1');
+    await api.changeLibrary('session-1', 3, type: LibraryType.manga);
+
+    expect(manga.type, LibraryType.manga);
+    expect(jsonDecode(server.requests.last.body), {'library_type': 'manga'});
+  });
+
+  test('a library says whether its lookups find adult entries; an older server, no', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {...library(), 'adult_metadata': true},
+        {...library(id: 4), 'adult_metadata': false},
+        library(id: 5),
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect(
+      [for (final one in libraries) one.adultMetadata],
+      [true, false, false],
+    );
+  });
+
+  test('fetchLibraryMetadata starts the library\'s pass with a POST', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'current': null, 'last': null}, 202),
+    );
+
+    await apiFor(server).fetchLibraryMetadata('session-1', 3);
+
+    expect(onlyRequest(server).method, 'POST');
+    expect(onlyRequest(server).url.path, '/api/v1/libraries/3/metadata/scan');
+    expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+  });
+
+  test(
+    'the calls that ask an online source wait past the client\'s own timeout',
+    () async {
+      // Answers later than the client waits for anything else, well within the sources' wait.
+      final server = FakeServer((request) async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        return switch (request.method) {
+          'PUT' => http.Response('', 204),
+          _ when request.url.path.endsWith('/candidates') => jsonAnswer({
+            'candidates': [],
+          }),
+          _ => jsonAnswer([library()]),
+        };
+      });
+      final api = ManageApi(
+        ApiClient(
+          server.client,
+          origin,
+          timeout: const Duration(milliseconds: 50),
+        ),
+      );
+
+      expect(await api.metadataCandidates('session-1', 4), isEmpty);
+      await api.chooseMetadataSource('session-1', 4, '30002');
+      await expectLater(
+        api.libraries('session-1'),
+        throwsA(isA<ConnectionException>()),
+        reason: 'every other call keeps the client\'s timeout',
+      );
+      expect(ManageApi.sourceTimeout, const Duration(seconds: 35));
+    },
+  );
+
   test('createLibrary posts every field and answers the new library', () async {
     final server = FakeServer((_) async => jsonAnswer(library(), 201));
 
@@ -106,6 +181,14 @@ void main() {
           description: const Change('Japanese comics'),
         ),
         {'description': 'Japanese comics'},
+      ),
+      (
+        (api) => api.changeLibrary('session-1', 3, adultMetadata: true),
+        {'adult_metadata': true},
+      ),
+      (
+        (api) => api.changeLibrary('session-1', 3, adultMetadata: false),
+        {'adult_metadata': false},
       ),
     ]) {
       final server = FakeServer((_) async => jsonAnswer(library()));

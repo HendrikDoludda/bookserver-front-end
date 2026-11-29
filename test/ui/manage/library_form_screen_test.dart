@@ -39,6 +39,19 @@ void main() {
 
   Finder seriesBox(String name) => find.widgetWithText(CheckboxListTile, name);
 
+  /// Taps [finder] once the form is scrolled to it: the form is taller than the test's window, and
+  /// its list builds only the rows near the screen.
+  Future<void> tapInForm(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+  }
+
   Future<void> save(WidgetTester tester) async {
     await tester.tap(
       find.widgetWithText(TextButton, english.text('manage.save')),
@@ -71,8 +84,8 @@ void main() {
     await tester.tap(find.text(english.text('manage.type_comics')).last);
     await tester.pumpAndSettle();
     await tester.enterText(field('manage.description'), 'Picked by hand');
-    await tester.tap(seriesBox('Berserk'));
-    await tester.tap(seriesBox('Monster'));
+    await tapInForm(tester, seriesBox('Berserk'));
+    await tapInForm(tester, seriesBox('Monster'));
     await tester.pump();
     await save(tester);
 
@@ -137,7 +150,7 @@ void main() {
 
       await tester.enterText(field('manage.name'), 'Manga & more');
       await tester.enterText(field('manage.description'), '');
-      await tester.tap(seriesBox('Monster'));
+      await tapInForm(tester, seriesBox('Monster'));
       await tester.pump();
       await save(tester);
 
@@ -167,8 +180,8 @@ void main() {
       };
       await openLibraries(tester, server);
       await newLibrary(tester, 'Favourites');
-      await tester.tap(seriesBox('Berserk'));
-      await tester.tap(seriesBox('Monster'));
+      await tapInForm(tester, seriesBox('Berserk'));
+      await tapInForm(tester, seriesBox('Monster'));
       await tester.pump();
 
       await save(tester);
@@ -218,7 +231,7 @@ void main() {
     Finder deleteButton() =>
         find.widgetWithText(OutlinedButton, english.text('manage.delete'));
 
-    await tester.tap(deleteButton());
+    await tapInForm(tester, deleteButton());
     await tester.pumpAndSettle();
     expect(
       find.text(english.text('manage.delete_library_explanation')),
@@ -228,7 +241,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.changes, isEmpty);
 
-    await tester.tap(deleteButton());
+    await tapInForm(tester, deleteButton());
     await tester.pumpAndSettle();
     await tester.tap(
       find.widgetWithText(FilledButton, english.text('manage.delete')),
@@ -240,7 +253,7 @@ void main() {
   });
 
   Future<void> openCoverChoice(WidgetTester tester) async {
-    await tester.tap(find.text(english.text('manage.cover')));
+    await tapInForm(tester, find.text(english.text('manage.cover')));
     await tester.pumpAndSettle();
   }
 
@@ -270,7 +283,7 @@ void main() {
     (tester) async {
       final server = coveredServer();
       await openManga(tester, server);
-      await tester.tap(seriesBox('Monster'));
+      await tapInForm(tester, seriesBox('Monster'));
       await tester.pump();
 
       await openCoverChoice(tester);
@@ -302,7 +315,7 @@ void main() {
     );
     expect(pick, findsOneWidget);
 
-    await tester.tap(seriesBox('Berserk'));
+    await tapInForm(tester, seriesBox('Berserk'));
     await tester.pump();
     expect(pick, findsNothing);
     await save(tester);
@@ -339,11 +352,137 @@ void main() {
     expect([manga, berserk].every(isCached), isTrue);
     await openManga(tester, server);
 
-    await tester.tap(seriesBox('Monster'));
+    await tapInForm(tester, seriesBox('Monster'));
     await tester.pump();
     await save(tester);
 
     expect(isCached(manga), isFalse, reason: 'its series decide it');
     expect(isCached(berserk), isTrue);
+  });
+
+  ManageServer mangaServer({bool adultMetadata = false}) => ManageServer(
+    libraries: [
+      libraryJson(1, 'Manga', type: 'manga', adultMetadata: adultMetadata),
+    ],
+    series: [
+      seriesJson(4, 'Berserk', libraryIds: [1]),
+    ],
+  );
+
+  Finder adultSwitch() => find.widgetWithText(
+    SwitchListTile,
+    english.text('manage.adult_metadata'),
+  );
+
+  Finder fetchButton() => find.widgetWithText(
+    OutlinedButton,
+    english.text('manage.fetch_metadata'),
+  );
+
+  testWidgets(
+    'a new library has neither the adult switch nor the fetch button',
+    (tester) async {
+      await openLibraries(tester, mangaServer());
+
+      await newLibrary(tester, 'Comics');
+
+      expect(adultSwitch(), findsNothing);
+      expect(fetchButton(), findsNothing);
+    },
+  );
+
+  testWidgets('manga can be picked as a new library\'s type', (tester) async {
+    final server = mangaServer();
+    await openLibraries(tester, server);
+    await newLibrary(tester, 'More manga');
+
+    await tester.tap(find.text(english.text('manage.type_books')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('manage.type_manga')).last);
+    await tester.pumpAndSettle();
+    await save(tester);
+
+    expect(server.changes, [
+      'POST /api/v1/libraries {"name":"More manga","library_type":"manga","description":null}',
+    ]);
+  });
+
+  testWidgets(
+    'the adult switch shows the library\'s setting and is saved with the form',
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+      expect(tester.widget<SwitchListTile>(adultSwitch()).value, isFalse);
+
+      await tapInForm(tester, adultSwitch());
+      await tester.pump();
+      expect(server.changes, isEmpty, reason: 'nothing is sent before Save');
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/libraries/1 {"adult_metadata":true}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'an adult switch turned off again is sent as false, and an unchanged one not at all',
+    (tester) async {
+      final server = mangaServer(adultMetadata: true);
+      await openManga(tester, server);
+      expect(tester.widget<SwitchListTile>(adultSwitch()).value, isTrue);
+
+      await tester.enterText(field('manage.name'), 'Manga!');
+      await save(tester);
+      await tester.tap(find.text('Manga!'));
+      await tester.pumpAndSettle();
+      await tapInForm(tester, adultSwitch());
+      await tester.pump();
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/libraries/1 {"name":"Manga!"}',
+        'PATCH /api/v1/libraries/1 {"adult_metadata":false}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Fetch details online starts the library\'s pass, says so, and leaves the form open',
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+
+      await tapInForm(tester, fetchButton());
+      await tester.pumpAndSettle();
+
+      expect(server.changes, ['POST /api/v1/libraries/1/metadata/scan']);
+      expect(
+        find.text(english.text('manage.fetch_metadata_started')),
+        findsOneWidget,
+      );
+      expect(find.text(english.text('manage.edit_library')), findsOneWidget);
+    },
+  );
+
+  testWidgets('a refused fetch says why, and the form stays', (tester) async {
+    final server = mangaServer()
+      ..refuse = (request) => request.url.path.endsWith('/metadata/scan')
+          ? jsonAnswer({'error': 'metadata_scan_in_progress'}, 409)
+          : null;
+    await openManga(tester, server);
+
+    await tapInForm(tester, fetchButton());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(english.text('errors.metadata_scan_in_progress')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(english.text('manage.fetch_metadata_started')),
+      findsNothing,
+    );
+    expect(find.text(english.text('manage.edit_library')), findsOneWidget);
   });
 }

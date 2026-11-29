@@ -11,7 +11,8 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A library's name, type, description, cover and series: for [library], or for a new one when it
-/// is null. Saving or deleting closes the form with `true`.
+/// is null. A library the server holds also has whether its lookups find adult entries, and starts
+/// the pass that fetches its series' details online. Saving or deleting closes the form with `true`.
 class LibraryFormScreen extends StatefulWidget {
   const LibraryFormScreen({super.key, required this.session, this.library});
 
@@ -30,6 +31,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     text: widget.library?.description,
   );
   late var _type = widget.library?.type ?? LibraryType.books;
+  late var _adult = widget.library?.adultMetadata ?? false;
 
   /// The library as the server holds it: the one being edited, or the one this form created
   /// before a later call failed — so saving again changes it instead of creating a second one.
@@ -135,6 +137,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         ? null
         : _description.text;
     final type = _type;
+    final adult = _adult;
     setState(() {
       _busy = true;
       _errorKey = null;
@@ -156,7 +159,8 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         library = saved;
         if (name != saved.name ||
             type != saved.type ||
-            description != saved.description) {
+            description != saved.description ||
+            adult != saved.adultMetadata) {
           await widget.session.authorized(
             (api, token) => ManageApi(api).changeLibrary(
               token,
@@ -166,6 +170,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               description: description != saved.description
                   ? Change(description)
                   : null,
+              adultMetadata: adult != saved.adultMetadata ? adult : null,
             ),
           );
           _saved = ManagedLibrary(
@@ -174,6 +179,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
             type: type,
             description: description,
             seriesCount: saved.seriesCount,
+            adultMetadata: adult,
           );
         }
       }
@@ -223,6 +229,35 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  /// Starts the server's pass over the library's series as the server holds them; it runs in the
+  /// background, so the form stays open. Whether it started is said where the button is seen,
+  /// not at the form's top, which may be scrolled away.
+  Future<void> _fetchMetadata() async {
+    final library = _saved;
+    if (library == null) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    setState(() => _busy = true);
+    String said;
+    try {
+      await widget.session.authorized(
+        (api, token) => ManageApi(api).fetchLibraryMetadata(token, library.id),
+      );
+      said = catalog.text('manage.fetch_metadata_started');
+    } on Exception catch (error) {
+      said = catalog.text(errorTextKey(error, catalog));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(said)));
   }
 
   Future<void> _delete() async {
@@ -354,6 +389,26 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
                 labelText: context.t('manage.description'),
               ),
             ),
+            if (_saved != null) ...[
+              const SizedBox(height: Spacing.medium),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _adult,
+                title: Text(context.t('manage.adult_metadata')),
+                subtitle: Text(context.t('manage.adult_metadata_help')),
+                onChanged: _busy ? null : (on) => setState(() => _adult = on),
+              ),
+              const SizedBox(height: Spacing.small),
+              OutlinedButton(
+                onPressed: _busy ? null : _fetchMetadata,
+                child: Text(context.t('manage.fetch_metadata')),
+              ),
+              const SizedBox(height: Spacing.small),
+              Text(
+                context.t('manage.fetch_metadata_help'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: Spacing.medium),
             CoverField(
               session: widget.session,
@@ -410,6 +465,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
 String typeTextKey(LibraryType type) => switch (type) {
   LibraryType.books => 'manage.type_books',
   LibraryType.comics => 'manage.type_comics',
+  LibraryType.manga => 'manage.type_manga',
   LibraryType.magazines => 'manage.type_magazines',
   LibraryType.documents => 'manage.type_documents',
   LibraryType.others => 'manage.type_others',

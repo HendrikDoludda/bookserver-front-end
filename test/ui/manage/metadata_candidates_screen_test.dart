@@ -100,7 +100,7 @@ void main() {
       expect(searches(server), ['Berserk']);
       expect(onCard('Berserk'), findsOneWidget);
       expect(
-        onCard(english.text('manage.metadata_year_from', {'start': '1989'})),
+        onCard(english.text('browse.year_from', {'start': '1989'})),
         findsOneWidget,
       );
       expect(onCard('Kentarou Miura, Studio Gaga'), findsOneWidget);
@@ -113,12 +113,7 @@ void main() {
       expect(onCard('Berserk: The Prototype'), findsOneWidget);
       expect(onCard('1988'), findsOneWidget, reason: 'one year, written once');
       expect(
-        onCard(
-          english.text('manage.metadata_years', {
-            'start': '1999',
-            'end': '2007',
-          }),
-        ),
+        onCard(english.text('browse.years', {'start': '1999', 'end': '2007'})),
         findsOneWidget,
       );
     },

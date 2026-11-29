@@ -5,13 +5,14 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Cover cards in a grid: as many columns as the width takes, none wider than
-/// [Covers.maxTileWidth].
+/// [Covers.maxTileWidth]; a [header] above them, if given, scrolls with them.
 class CoverGrid extends StatelessWidget {
   const CoverGrid({
     super.key,
     required this.itemCount,
     required this.itemBuilder,
     this.withDetail = false,
+    this.header,
   });
 
   /// The lines a card's name gets; a longer one ends in "…".
@@ -24,6 +25,8 @@ class CoverGrid extends StatelessWidget {
 
   /// Whether the cards show a [CoverCard.detail] under their name, which every card gets room for.
   final bool withDetail;
+
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
@@ -43,17 +46,33 @@ class CoverGrid extends StatelessWidget {
               .ceil(),
         );
         final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
-        return GridView.builder(
-          padding: padding,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: Spacing.medium,
-            crossAxisSpacing: Spacing.medium,
-            mainAxisExtent:
-                cardWidth / Covers.aspectRatio + Spacing.small + textHeight,
-          ),
-          itemCount: itemCount,
-          itemBuilder: itemBuilder,
+        final header = this.header;
+        return CustomScrollView(
+          slivers: [
+            if (header != null)
+              SliverPadding(
+                padding: padding.copyWith(bottom: 0),
+                sliver: SliverToBoxAdapter(child: header),
+              ),
+            SliverPadding(
+              padding: header == null
+                  ? padding
+                  : padding.copyWith(top: Spacing.large),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: Spacing.medium,
+                  crossAxisSpacing: Spacing.medium,
+                  mainAxisExtent:
+                      cardWidth / Covers.aspectRatio +
+                      Spacing.small +
+                      textHeight,
+                ),
+                itemCount: itemCount,
+                itemBuilder: itemBuilder,
+              ),
+            ),
+          ],
         );
       },
     );
