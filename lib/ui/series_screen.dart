@@ -6,19 +6,22 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A library's series, in the order the device keeps and through the filters chosen while the
-/// screen is open, with the [libraries] to switch to beside them. Each shows how many of its books
-/// the user has read.
+/// screen is open, with the [libraries] to switch to beside them, and the A–Z bar beside them while
+/// they come by name. Each shows how many of its books the user has read.
 class SeriesScreen extends StatefulWidget {
   const SeriesScreen({
     super.key,
@@ -49,6 +52,13 @@ class _SeriesScreenState extends State<SeriesScreen> {
   late PreferencesController _preferences;
   var _filters = SeriesFilters.none;
 
+  /// Jumps to a series from the A–Z bar.
+  final _grid = CoverGridController();
+
+  /// The list the A–Z bar's letters were last found in, and each letter's first series in it.
+  List<Series>? _lettered;
+  var _firstIndex = const <String, int>{};
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -58,7 +68,54 @@ class _SeriesScreenState extends State<SeriesScreen> {
   @override
   void dispose() {
     _reloads.dispose();
+    _grid.dispose();
     super.dispose();
+  }
+
+  /// Each letter's first series in [series], found once for each list loaded.
+  Map<String, int> _firstIndexIn(List<Series> series) {
+    if (!identical(series, _lettered)) {
+      final firstIndex = <String, int>{};
+      for (final (index, one) in series.indexed) {
+        if (one.initial case final initial?) {
+          firstIndex.putIfAbsent(initial, () => index);
+        }
+      }
+      _lettered = series;
+      _firstIndex = firstIndex;
+    }
+    return _firstIndex;
+  }
+
+  /// [grid], with the A–Z bar beside it while the [series] come by name and each has its letter:
+  /// on the hand's side on a phone or tablet, on the right on a desktop.
+  Widget _withLetters(Widget grid, List<Series> series) {
+    final preferences = _preferences.preferences;
+    if (preferences.seriesOrder != SeriesOrder.name ||
+        series.any((one) => one.initial == null)) {
+      return grid;
+    }
+    final onLeft =
+        isPhoneOrTablet() && preferences.handedness == Handedness.left;
+    final bar = SafeArea(
+      left: onLeft,
+      right: !onLeft,
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Spacing.small),
+        child: AToZBar(
+          firstIndex: _firstIndexIn(series),
+          onJump: _grid.jumpToIndex,
+        ),
+      ),
+    );
+    return Row(
+      textDirection: TextDirection.ltr,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: onLeft
+          ? [bar, Expanded(child: grid)]
+          : [Expanded(child: grid), bar],
+    );
   }
 
   void _order(SeriesOrder order) {
@@ -139,21 +196,29 @@ class _SeriesScreenState extends State<SeriesScreen> {
         libraries: widget.libraries,
         current: widget.library,
       ),
-      builder: (context, series) => CoverGrid(
-        itemCount: series.length,
-        withDetail: true,
-        itemBuilder: (context, index) {
-          final one = series[index];
-          final read = finishedShare(one.finishedCount, one.bookCount);
-          return CoverCard(
-            cover: Cover(session: session, kind: CoverKind.series, id: one.id),
-            name: one.name,
-            detail: context.plural('browse.book_count', one.bookCount),
-            progress: read.progress,
-            finished: read.finished,
-            onTap: () => _open(one),
-          );
-        },
+      builder: (context, series) => _withLetters(
+        CoverGrid(
+          controller: _grid,
+          itemCount: series.length,
+          withDetail: true,
+          itemBuilder: (context, index) {
+            final one = series[index];
+            final read = finishedShare(one.finishedCount, one.bookCount);
+            return CoverCard(
+              cover: Cover(
+                session: session,
+                kind: CoverKind.series,
+                id: one.id,
+              ),
+              name: one.name,
+              detail: context.plural('browse.book_count', one.bookCount),
+              progress: read.progress,
+              finished: read.finished,
+              onTap: () => _open(one),
+            );
+          },
+        ),
+        series,
       ),
     );
   }

@@ -19,8 +19,8 @@ void main() {
   final cards = find.byType(CoverCard);
 
   /// Shows [count] cards named by [nameOf], with the detail [detailOf] gives if any, in a grid
-  /// [width] wide, its text at [textScale] times the normal size; answers the indexes of the cards
-  /// tapped, in order.
+  /// [width] wide, its text at [textScale] times the normal size, scrolled by [controller]; answers
+  /// the indexes of the cards tapped, in order.
   Future<List<int>> showGrid(
     WidgetTester tester, {
     required double width,
@@ -28,6 +28,7 @@ void main() {
     String Function(int index)? nameOf,
     String Function(int index)? detailOf,
     double textScale = 1,
+    CoverGridController? controller,
   }) async {
     final taps = <int>[];
     await pumpScreen(
@@ -43,6 +44,7 @@ void main() {
               child: SizedBox(
                 width: width,
                 child: CoverGrid(
+                  controller: controller,
                   itemCount: count,
                   withDetail: detailOf != null,
                   itemBuilder: (context, index) => CoverCard(
@@ -335,5 +337,58 @@ void main() {
     await tester.tap(cards, buttons: kSecondaryButton);
 
     expect(pressed, 2);
+  });
+
+  testWidgets(
+    "a jump brings a card's row to where the first row starts, at the width the grid has then",
+    (tester) async {
+      // Width, card, the first card of its row: 4 columns at 800, 2 at 400.
+      for (final (width, index, rowStart) in [
+        (800.0, 9, 8),
+        (400.0, 9, 8),
+        (400.0, 6, 6),
+      ]) {
+        final controller = CoverGridController();
+        addTearDown(controller.dispose);
+        await showGrid(tester, width: width, count: 60, controller: controller);
+        controller.jumpTo(0);
+        await tester.pump();
+        final firstRow = tester.getTopLeft(cardNamed('card 0')).dy;
+
+        controller.jumpToIndex(index);
+        await tester.pump();
+
+        for (final card in [index, rowStart]) {
+          expect(
+            tester.getTopLeft(cardNamed('card $card')).dy,
+            moreOrLessEquals(firstRow),
+            reason: 'card $card, after a jump to card $index at $width',
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'a jump to a card of the last rows scrolls as far as the grid does',
+    (tester) async {
+      final controller = CoverGridController();
+      addTearDown(controller.dispose);
+      await showGrid(tester, width: 800, count: 60, controller: controller);
+
+      controller.jumpToIndex(59);
+      await tester.pump();
+
+      expect(controller.offset, greaterThan(0));
+      expect(controller.offset, controller.position.maxScrollExtent);
+      expect(cardNamed('card 59'), findsOneWidget);
+    },
+  );
+
+  test('a jump before the grid is laid out does nothing', () {
+    final controller = CoverGridController();
+    addTearDown(controller.dispose);
+
+    expect(() => controller.jumpToIndex(9), returnsNormally);
   });
 }

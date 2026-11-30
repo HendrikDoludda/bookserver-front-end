@@ -20,6 +20,9 @@ abstract final class Widths {
   /// The library sidebar beside the content: as wide as Material's drawer, so the list looks the
   /// same beside the content and over it.
   static const double sidebar = 304;
+
+  /// The A–Z bar beside a library's series: a letter, and room for a fingertip to slide along it.
+  static const double letterBar = 32;
 }
 
 /// Window widths at which a layout changes.

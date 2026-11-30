@@ -34,6 +34,7 @@ class Series {
     this.startYear,
     this.endYear,
     this.score,
+    this.initial,
   });
 
   final int id;
@@ -54,6 +55,10 @@ class Series {
 
   /// What its online source's users make of it, 0 to 100.
   final int? score;
+
+  /// The letter the A–Z bar lists it under, `A` to `Z` or `#`, as the server files its name; null
+  /// from a server that doesn't.
+  final String? initial;
 }
 
 /// The order a library's series come in.
@@ -336,6 +341,10 @@ class BrowseApi {
         },
         score: switch (entry) {
           {'score': int score} => score,
+          _ => null,
+        },
+        initial: switch (entry) {
+          {'initial': String initial} => initial,
           _ => null,
         },
       ),

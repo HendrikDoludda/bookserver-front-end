@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -543,5 +546,141 @@ void main() {
     expect(find.text(english.text('browse.show')), findsOneWidget);
     expect(find.text(english.text('browse.tag')), findsNothing);
     expect(find.text(english.text('browse.author')), findsNothing);
+  });
+
+  /// Series named [names], in that order, each with the letter the server files it under.
+  http.Response letteredSeries(List<String> names) => jsonAnswer([
+    for (final (index, name) in names.indexed)
+      {
+        'id': 10 + index,
+        'name': name,
+        'description': null,
+        'start_release_year': null,
+        'end_release_year': null,
+        'book_count': 1,
+        'finished_count': 0,
+        'initial': RegExp('^[A-Z]').hasMatch(name) ? name[0] : '#',
+      },
+  ]);
+
+  /// Five series for each of the letters A to H, as `A 1` to `H 5`: more than a screen holds.
+  final eightLetters = [
+    for (final letter in 'ABCDEFGH'.split(''))
+      for (var number = 1; number <= 5; number++) '$letter $number',
+  ];
+
+  void onPlatform(TargetPlatform platform) {
+    debugDefaultTargetPlatformOverride = platform;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  }
+
+  testWidgets(
+    "beside the series by name, the A–Z bar jumps to a letter's first series",
+    (tester) async {
+      await openManga(
+        tester,
+        filteringServer((_) => letteredSeries(eightLetters)),
+      );
+      await tester.pumpAndSettle();
+      final firstRow = tester.getTopLeft(cardNamed('A 1')).dy;
+
+      await tester.tap(find.text('F'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(cardNamed('F 1')).dy,
+        moreOrLessEquals(firstRow),
+      );
+
+      await tester.tap(find.text('Z'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(cardNamed('F 1')).dy,
+        moreOrLessEquals(firstRow),
+        reason: 'Z holds no series',
+      );
+
+      await tester.tap(find.text('A'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(cardNamed('A 1')).dy,
+        moreOrLessEquals(firstRow),
+      );
+    },
+  );
+
+  testWidgets('no A–Z bar while the series come by recently added', (
+    tester,
+  ) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(seriesOrder: SeriesOrder.added),
+    );
+    await preferences.load();
+    await openManga(
+      tester,
+      filteringServer((_) => letteredSeries(eightLetters)),
+      preferences: preferences,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AToZBar), findsNothing);
+
+    await openOptions(tester);
+    await choose(tester, english.text('browse.sort_name'));
+    await closeOptions(tester);
+
+    expect(find.byType(AToZBar), findsOneWidget);
+  });
+
+  testWidgets('no A–Z bar from a server that sends no letters', (tester) async {
+    await openManga(tester, filteringServer((_) => series({4: 'alpha'})));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AToZBar), findsNothing);
+    expect(find.text('alpha'), findsOneWidget);
+  });
+
+  /// Opens "Manga" on [preferences] and answers whether the A–Z bar lies left of the series.
+  Future<bool> barOnTheLeft(
+    WidgetTester tester, {
+    Handedness handedness = Handedness.right,
+  }) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = Preferences(handedness: handedness),
+    );
+    await preferences.load();
+    await openManga(
+      tester,
+      filteringServer((_) => letteredSeries(['Alpha'])),
+      preferences: preferences,
+    );
+    await tester.pumpAndSettle();
+    return tester.getCenter(find.byType(AToZBar)).dx <
+        tester.getCenter(find.byType(CoverGrid)).dx;
+  }
+
+  testWidgets('on a right-handed phone the A–Z bar sits on the right', (
+    tester,
+  ) async {
+    onPlatform(TargetPlatform.android);
+
+    expect(await barOnTheLeft(tester), isFalse);
+  });
+
+  testWidgets('on a left-handed phone the A–Z bar sits on the left', (
+    tester,
+  ) async {
+    onPlatform(TargetPlatform.android);
+
+    expect(await barOnTheLeft(tester, handedness: Handedness.left), isTrue);
+  });
+
+  testWidgets('on a desktop the A–Z bar sits on the right, whatever the hand', (
+    tester,
+  ) async {
+    onPlatform(TargetPlatform.macOS);
+
+    expect(await barOnTheLeft(tester, handedness: Handedness.left), isFalse);
   });
 }

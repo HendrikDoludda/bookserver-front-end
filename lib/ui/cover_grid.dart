@@ -5,7 +5,8 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Cover cards in a grid: as many columns as the width takes, none wider than
-/// [Covers.maxTileWidth]; a [header] above them, if given, scrolls with them.
+/// [Covers.maxTileWidth]; a [header] above them, if given, scrolls with them. A grid without a
+/// header jumps to a card through its [controller].
 class CoverGrid extends StatelessWidget {
   const CoverGrid({
     super.key,
@@ -13,7 +14,11 @@ class CoverGrid extends StatelessWidget {
     required this.itemBuilder,
     this.withDetail = false,
     this.header,
-  });
+    this.controller,
+  }) : assert(
+         header == null || controller == null,
+         "a grid with a header can't jump to a card",
+       );
 
   /// The lines a card's name gets; a longer one ends in "…".
   static const nameLines = 2;
@@ -27,6 +32,8 @@ class CoverGrid extends StatelessWidget {
   final bool withDetail;
 
   final Widget? header;
+
+  final CoverGridController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -46,8 +53,14 @@ class CoverGrid extends StatelessWidget {
               .ceil(),
         );
         final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
+        final rowHeight =
+            cardWidth / Covers.aspectRatio + Spacing.small + textHeight;
+        controller
+          ?.._columns = columns
+          .._rowStride = rowHeight + Spacing.medium;
         final header = this.header;
         return CustomScrollView(
+          controller: controller,
           slivers: [
             if (header != null)
               SliverPadding(
@@ -63,10 +76,7 @@ class CoverGrid extends StatelessWidget {
                   crossAxisCount: columns,
                   mainAxisSpacing: Spacing.medium,
                   crossAxisSpacing: Spacing.medium,
-                  mainAxisExtent:
-                      cardWidth / Covers.aspectRatio +
-                      Spacing.small +
-                      textHeight,
+                  mainAxisExtent: rowHeight,
                 ),
                 itemCount: itemCount,
                 itemBuilder: itemBuilder,
@@ -75,6 +85,25 @@ class CoverGrid extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// Scrolls a [CoverGrid] without a header to a card by its index. The grid tells it its columns
+/// and the height of a row whenever it lays out, so a jump fits the grid's width at the time.
+class CoverGridController extends ScrollController {
+  var _columns = 1;
+
+  /// A row's height and the gap under it.
+  var _rowStride = 0.0;
+
+  /// Scrolls the row of card [index] to where the first row starts, or as far as the grid scrolls.
+  void jumpToIndex(int index) {
+    if (!hasClients) {
+      return;
+    }
+    jumpTo(
+      math.min((index ~/ _columns) * _rowStride, position.maxScrollExtent),
     );
   }
 }

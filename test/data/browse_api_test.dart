@@ -720,4 +720,18 @@ void main() {
       SeriesFilters.none,
     );
   });
+
+  test("a series carries the letter the server lists it under, none from a server that doesn't", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 1, 'name': 'Über Alles', 'book_count': 1, 'initial': 'U'},
+        {'id': 2, 'name': 'ベルセルク', 'book_count': 1, 'initial': '#'},
+        {'id': 3, 'name': 'Berserk', 'book_count': 1},
+      ]),
+    );
+
+    final series = await apiFor(server).seriesOf(3, 'session-1');
+
+    expect([for (final one in series) one.initial], ['U', '#', null]);
+  });
 }
