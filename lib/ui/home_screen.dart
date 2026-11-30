@@ -6,13 +6,15 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The first screen once signed in: the server's libraries, each showing how much of it the user
-/// has read, and the way to the books they are in the middle of.
+/// has read, and the way to the books they are in the middle of. An admin's long press on a
+/// library offers to edit it.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -91,33 +93,50 @@ class _HomeScreenState extends State<HomeScreen> {
           account: widget.account,
         ),
       ],
-      builder: (context, libraries) => CoverGrid(
-        itemCount: libraries.length,
-        withDetail: true,
-        itemBuilder: (context, index) {
-          final library = libraries[index];
-          final read = finishedShare(library.finishedCount, library.bookCount);
-          return CoverCard(
-            cover: Cover(
-              session: session,
-              kind: CoverKind.library,
-              id: library.id,
-            ),
-            name: library.name,
-            detail: context.plural('browse.series_count', library.seriesCount),
-            progress: read.progress,
-            finished: read.finished,
-            onTap: () => _open(
-              SeriesScreen(
-                session: session,
-                catalogs: widget.catalogs,
-                account: widget.account,
-                library: library,
-                libraries: libraries,
+      // An admin's menu shows once the account says so.
+      builder: (context, libraries) => ListenableBuilder(
+        listenable: widget.account,
+        builder: (context, _) => CoverGrid(
+          itemCount: libraries.length,
+          withDetail: true,
+          itemBuilder: (context, index) {
+            final library = libraries[index];
+            final read = finishedShare(
+              library.finishedCount,
+              library.bookCount,
+            );
+            // The grid builds every card in its own context: the menu needs the card's.
+            return Builder(
+              builder: (cardContext) => CoverCard(
+                cover: Cover(
+                  session: session,
+                  kind: CoverKind.library,
+                  id: library.id,
+                ),
+                name: library.name,
+                detail: context.plural(
+                  'browse.series_count',
+                  library.seriesCount,
+                ),
+                progress: read.progress,
+                finished: read.finished,
+                onTap: () => _open(
+                  SeriesScreen(
+                    session: session,
+                    catalogs: widget.catalogs,
+                    account: widget.account,
+                    library: library,
+                    libraries: libraries,
+                  ),
+                ),
+                // The libraries load again by themselves once this screen is on top again.
+                onLongPress: widget.account.isAdmin
+                    ? () => offerLibraryEdit(cardContext, session, library)
+                    : null,
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

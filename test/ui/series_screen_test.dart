@@ -6,6 +6,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/manage/series_form_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_server.dart';
+import '../support/manage_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
@@ -61,11 +63,13 @@ void main() {
     },
   );
 
-  /// Starts the app signed in, on the device's [preferences], and taps the library "Manga".
+  /// Starts the app signed in, on the device's [preferences], and taps the library "Manga". The
+  /// user counts as no admin, unless [followAccount]: then the app asks [server] for the account.
   Future<void> openManga(
     WidgetTester tester,
     FakeServer server, {
     PreferencesController? preferences,
+    bool followAccount = false,
   }) async {
     await pumpApp(
       tester,
@@ -73,6 +77,7 @@ void main() {
       store: signedInStore(),
       server: server,
       preferences: preferences,
+      followAccount: followAccount,
     );
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
@@ -682,5 +687,74 @@ void main() {
     onPlatform(TargetPlatform.macOS);
 
     expect(await barOnTheLeft(tester, handedness: Handedness.left), isFalse);
+  });
+
+  testWidgets(
+    "an admin's long press on a series offers Edit, and the series load again once it saved",
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(3, 'Manga')],
+        series: [
+          seriesJson(4, 'alpha', libraryIds: [3]),
+        ],
+      );
+      await openManga(tester, server.fake, followAccount: true);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed('alpha'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('manage.edit_series')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SeriesFormScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, english.text('manage.name')),
+        'Alpha Omega',
+      );
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('manage.save')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SeriesFormScreen), findsNothing);
+      expect(cardNamed('Alpha Omega'), findsOneWidget);
+      expect(server.changes, ['PATCH /api/v1/series/4 {"name":"Alpha Omega"}']);
+    },
+  );
+
+  testWidgets('a menu closed without a choice loads nothing again', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      libraries: [libraryJson(3, 'Manga')],
+      series: [
+        seriesJson(4, 'alpha', libraryIds: [3]),
+      ],
+    );
+    int seriesLoads() => server.fake.requests
+        .where((request) => request.url.path == '/api/v1/libraries/3/series')
+        .length;
+    await openManga(tester, server.fake, followAccount: true);
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed('alpha'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(700, 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('manage.edit_series')), findsNothing);
+    expect(seriesLoads(), 1);
+  });
+
+  testWidgets("a member's long press on a series offers nothing", (
+    tester,
+  ) async {
+    await openManga(tester, filteringServer((_) => series({4: 'alpha'})));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed('alpha'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('manage.edit_series')), findsNothing);
   });
 }

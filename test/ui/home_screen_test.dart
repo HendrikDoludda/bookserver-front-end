@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_server.dart';
+import '../support/manage_server.dart';
 import '../support/memory_session_store.dart';
 import '../support/screens.dart';
 
@@ -397,4 +399,107 @@ void main() {
       expect(loads('/api/v1/libraries'), 2);
     },
   );
+
+  /// Starts the app signed in as [server]'s admin, the libraries on screen.
+  Future<void> startAsAdmin(WidgetTester tester, ManageServer server) async {
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: server.fake,
+      followAccount: true,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Long-presses the card [name] and chooses Edit in its menu.
+  Future<void> edit(WidgetTester tester, String name) async {
+    await tester.longPress(cardNamed(name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('manage.edit_library')));
+    await tester.pumpAndSettle();
+  }
+
+  Finder inSnackBar(String text) =>
+      find.descendant(of: find.byType(SnackBar), matching: find.text(text));
+
+  testWidgets(
+    "an admin's long press on a library offers Edit, which opens its form",
+    (tester) async {
+      await startAsAdmin(
+        tester,
+        ManageServer(libraries: [libraryJson(1, 'Manga', type: 'manga')]),
+      );
+
+      await edit(tester, 'Manga');
+
+      expect(find.byType(LibraryFormScreen), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Manga'), findsOneWidget);
+    },
+  );
+
+  testWidgets("a member's long press on a library offers nothing", (
+    tester,
+  ) async {
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/account' => jsonAnswer({
+          'id': 2,
+          'username': 'bob',
+          'email': 'bob@example.com',
+          'email_verified': true,
+          'role': 'member',
+          'created_at': 1700000000,
+          'last_login': null,
+        }),
+        '/api/v1/libraries' => libraries(['Manga']),
+        _ => notFound(),
+      },
+    );
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: server,
+      followAccount: true,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed('Manga'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('manage.edit_library')), findsNothing);
+  });
+
+  testWidgets(
+    'a library gone since the list loaded says so, and the libraries load again',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Manga'), libraryJson(2, 'Comics')],
+      );
+      await startAsAdmin(tester, server);
+      server.libraries.removeWhere((one) => one['id'] == 1);
+
+      await edit(tester, 'Manga');
+
+      expect(inSnackBar(english.text('errors.not_found')), findsOneWidget);
+      expect(find.byType(LibraryFormScreen), findsNothing);
+      expect(cardNamed('Manga'), findsNothing);
+      expect(cardNamed('Comics'), findsOneWidget);
+    },
+  );
+
+  testWidgets("a library that can't be fetched for its form says why", (
+    tester,
+  ) async {
+    final server = ManageServer(libraries: [libraryJson(1, 'Manga')]);
+    await startAsAdmin(tester, server);
+    server.refuse = (request) =>
+        request.url.path == '/api/v1/libraries' ? http.Response('', 503) : null;
+
+    await edit(tester, 'Manga');
+
+    expect(inSnackBar(english.text('connection.unreachable')), findsOneWidget);
+    expect(find.byType(LibraryFormScreen), findsNothing);
+  });
 }

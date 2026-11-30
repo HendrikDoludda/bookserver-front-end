@@ -108,6 +108,11 @@ class ManageServer {
         seriesId,
         add: false,
       ),
+      ('GET', ['libraries', final id, 'series']) => jsonAnswer([
+        for (final one in series)
+          if ((one['library_ids']! as List<Object?>).contains(int.parse(id)))
+            one,
+      ]),
       ('GET', ['series']) => jsonAnswer(series),
       ('PATCH', ['series', final id]) => _change(_series(id), body),
       ('DELETE', ['series', final id]) => _deleteSeries(id),

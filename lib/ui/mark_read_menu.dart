@@ -1,6 +1,7 @@
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/card_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Offers to mark [book] read, or unread once it is, in a menu over the card [cardContext] built;
@@ -11,25 +12,15 @@ Future<void> offerMark(
   Book book, {
   required VoidCallback onMarked,
 }) async {
-  final card = cardContext.findRenderObject()! as RenderBox;
-  final overlay =
-      Overlay.of(cardContext).context.findRenderObject()! as RenderBox;
   final read = !book.progress.finished;
-  final chosen = await showMenu<bool>(
-    context: cardContext,
-    position: RelativeRect.fromRect(
-      card.localToGlobal(Offset.zero, ancestor: overlay) & card.size,
-      Offset.zero & overlay.size,
-    ),
-    items: [
-      PopupMenuItem(
-        value: read,
-        child: Text(
-          cardContext.t(read ? 'browse.mark_read' : 'browse.mark_unread'),
-        ),
+  final chosen = await showCardMenu<bool>(cardContext, [
+    PopupMenuItem(
+      value: read,
+      child: Text(
+        cardContext.t(read ? 'browse.mark_read' : 'browse.mark_unread'),
       ),
-    ],
-  );
+    ),
+  ]);
   if (chosen == null || !cardContext.mounted) {
     return;
   }
