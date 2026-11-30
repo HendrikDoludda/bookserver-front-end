@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
@@ -12,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_server.dart';
+import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -91,17 +94,20 @@ void main() {
   Finder onCard(String name, Finder finder) =>
       find.descendant(of: cardNamed(name), matching: finder);
 
-  /// Starts the app signed in, opens the library "Manga" and taps its series "alpha".
+  /// Starts the app signed in, on the device's [preferences], opens the library "Manga" and taps
+  /// its series "alpha".
   Future<void> openAlpha(
     WidgetTester tester,
     FakeServer server, {
     Catalog? catalog,
+    PreferencesController? preferences,
   }) async {
     await pumpApp(
       tester,
       catalog: catalog ?? english,
       store: signedInStore(),
       server: server,
+      preferences: preferences,
     );
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
@@ -620,4 +626,102 @@ void main() {
       reason: 'a score of 0 is a score',
     );
   });
+
+  /// The query strings of the books list's loads [server] got.
+  List<Map<String, String>> bookQueries(FakeServer server) => [
+    for (final request in server.requests)
+      if (request.url.path == '/api/v1/series/4/books')
+        request.url.queryParameters,
+  ];
+
+  /// Opens the sort and filter sheet and taps its chip [label].
+  Future<void> chooseInSheet(WidgetTester tester, String label) async {
+    if (find.byType(BottomSheet).evaluate().isEmpty) {
+      await tester.tap(find.byTooltip(english.text('browse.sort_and_filter')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, label));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'the books come in the order chosen, which the device keeps, and through the filter chosen',
+    (tester) async {
+      final store = MemoryPreferencesStore();
+      final server = alphaServer(
+        () async => jsonAnswer([bookJson(1, volume: 1)]),
+      );
+      await openAlpha(
+        tester,
+        server,
+        preferences: PreferencesController(store: store),
+      );
+      await tester.pumpAndSettle();
+
+      await chooseInSheet(tester, english.text('browse.sort_title'));
+      await chooseInSheet(tester, english.text('browse.show_unfinished'));
+
+      expect(bookQueries(server), [
+        <String, String>{},
+        {'sort': 'title'},
+        {'sort': 'title', 'finished': 'false'},
+      ]);
+      expect(store.preferences?.bookOrder, BookOrder.title);
+    },
+  );
+
+  testWidgets('a series opens in the order the device keeps', (tester) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(bookOrder: BookOrder.added),
+    );
+    await preferences.load();
+    final server = alphaServer(() async => jsonAnswer([bookJson(1)]));
+
+    await openAlpha(tester, server, preferences: preferences);
+    await tester.pumpAndSettle();
+
+    expect(bookQueries(server), [
+      {'sort': 'added'},
+    ]);
+  });
+
+  testWidgets(
+    'a filter that leaves no books says so, and Clear filters shows them all again',
+    (tester) async {
+      final server = bookServer(
+        (request) async => switch (request.url.path) {
+          '/api/v1/libraries' => jsonAnswer([
+            {'id': 3, 'name': 'Manga', 'series_count': 1},
+          ]),
+          '/api/v1/libraries/3/series' => jsonAnswer([
+            {'id': 4, 'name': 'alpha', 'book_count': 1},
+          ]),
+          '/api/v1/series/4/books' =>
+            request.url.queryParameters.containsKey('finished')
+                ? jsonAnswer([])
+                : jsonAnswer([bookJson(1, volume: 1)]),
+          _ => notFound(),
+        },
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      await chooseInSheet(tester, english.text('browse.show_finished'));
+      await tester.tapAt(const Offset(400, 20));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('browse.books_none_match')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(cardNamed(volume(1)), findsOneWidget);
+      expect(bookQueries(server).last, isEmpty);
+    },
+  );
 }

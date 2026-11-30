@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
 class Library {
   const Library({
@@ -53,6 +54,78 @@ class Series {
 
   /// What its online source's users make of it, 0 to 100.
   final int? score;
+}
+
+/// The order a library's series come in.
+enum SeriesOrder {
+  /// By name, A to Z, after the names starting with a digit, a sign or another script.
+  name('name'),
+
+  /// The series whose newest book was added last first.
+  added('added');
+
+  const SeriesOrder(this.serverName);
+
+  /// What the server calls it.
+  final String serverName;
+}
+
+/// The order a series' books come in.
+enum BookOrder {
+  /// By volume, then chapter.
+  readingOrder('reading_order'),
+
+  /// By title, A to Z; the books of one title in reading order.
+  title('title'),
+
+  /// The book added last first.
+  added('added');
+
+  const BookOrder(this.serverName);
+
+  /// What the server calls it.
+  final String serverName;
+}
+
+/// Which books or series a list shows, by whether the signed-in user finished them.
+enum ReadFilter { all, unfinished, finished }
+
+/// What a library's series list leaves out: nothing, or every series a filter turns away.
+@immutable
+class SeriesFilters {
+  const SeriesFilters({this.read = ReadFilter.all, this.tag, this.author});
+
+  static const none = SeriesFilters();
+
+  final ReadFilter read;
+
+  /// Only the series with a book that has this tag.
+  final String? tag;
+
+  /// Only the series with a book by this author.
+  final String? author;
+
+  /// Whether a filter is on.
+  bool get any => read != ReadFilter.all || tag != null || author != null;
+
+  SeriesFilters withRead(ReadFilter read) =>
+      SeriesFilters(read: read, tag: tag, author: author);
+
+  SeriesFilters withTag(String? tag) =>
+      SeriesFilters(read: read, tag: tag, author: author);
+
+  SeriesFilters withAuthor(String? author) =>
+      SeriesFilters(read: read, tag: tag, author: author);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SeriesFilters &&
+      other.read == read &&
+      other.tag == tag &&
+      other.author == author;
+
+  @override
+  int get hashCode => Object.hash(read, tag, author);
 }
 
 /// A place in a book: [position], from 0, of the [total] its reader counts — pages, or a flowing
@@ -226,8 +299,19 @@ class BrowseApi {
     },
   );
 
-  Future<List<Series>> seriesOf(int libraryId, String sessionToken) => _list(
-    '/api/v1/libraries/$libraryId/series',
+  /// The series of library [libraryId] that the [filters] leave, in [order].
+  Future<List<Series>> seriesOf(
+    int libraryId,
+    String sessionToken, {
+    SeriesOrder order = SeriesOrder.name,
+    SeriesFilters filters = SeriesFilters.none,
+  }) => _list(
+    _withQuery('/api/v1/libraries/$libraryId/series', {
+      if (order != SeriesOrder.name) 'sort': order.serverName,
+      'finished': ?_finished(filters.read),
+      'tag': ?filters.tag,
+      'author': ?filters.author,
+    }),
     sessionToken,
     (entry) => switch (entry) {
       {'id': int id, 'name': String name, 'book_count': int count} => Series(
@@ -259,8 +343,47 @@ class BrowseApi {
     },
   );
 
-  Future<List<Book>> booksOf(int seriesId, String sessionToken) =>
-      _list('/api/v1/series/$seriesId/books', sessionToken, _book);
+  /// The books of series [seriesId] that [read] leaves, in [order].
+  Future<List<Book>> booksOf(
+    int seriesId,
+    String sessionToken, {
+    BookOrder order = BookOrder.readingOrder,
+    ReadFilter read = ReadFilter.all,
+  }) => _list(
+    _withQuery('/api/v1/series/$seriesId/books', {
+      if (order != BookOrder.readingOrder) 'sort': order.serverName,
+      'finished': ?_finished(read),
+    }),
+    sessionToken,
+    _book,
+  );
+
+  /// The tags of library [libraryId]'s books, each once, to filter its series by.
+  Future<List<String>> libraryTags(int libraryId, String sessionToken) =>
+      _list('/api/v1/libraries/$libraryId/tags', sessionToken, _text);
+
+  /// The authors of library [libraryId]'s books, a name each and each once, to filter its series
+  /// by.
+  Future<List<String>> libraryAuthors(int libraryId, String sessionToken) =>
+      _list('/api/v1/libraries/$libraryId/authors', sessionToken, _text);
+
+  static String _text(Object? entry) => switch (entry) {
+    final String text => text,
+    _ => throw const FormatException('Not a text.'),
+  };
+
+  /// The `finished` the server takes for [read]; none for every book or series.
+  static String? _finished(ReadFilter read) => switch (read) {
+    ReadFilter.all => null,
+    ReadFilter.unfinished => 'false',
+    ReadFilter.finished => 'true',
+  };
+
+  /// [path] with [parameters] as its query string; [path] alone without any.
+  static String _withQuery(String path, Map<String, String> parameters) =>
+      parameters.isEmpty
+      ? path
+      : Uri(path: path, queryParameters: parameters).toString();
 
   /// The books the signed-in user started and hasn't finished, the most recently read first, each
   /// with its series' name.

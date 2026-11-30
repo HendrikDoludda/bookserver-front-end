@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/json_file.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -8,12 +9,15 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text — outside the session record, so it outlasts signing out and changing servers.
+/// book's text, the order its lists come in — outside the session record, so it outlasts signing
+/// out and changing servers.
 @immutable
 class Preferences {
   const Preferences({
     this.handedness = Handedness.right,
     this.fontPercent = 100,
+    this.seriesOrder = SeriesOrder.name,
+    this.bookOrder = BookOrder.readingOrder,
   }) : assert(
          fontPercent >= smallestFont &&
              fontPercent <= largestFont &&
@@ -38,6 +42,12 @@ class Preferences {
           percent,
         _ => 100,
       },
+      seriesOrder:
+          SeriesOrder.values.asNameMap()[json['seriesOrder']] ??
+          SeriesOrder.name,
+      bookOrder:
+          BookOrder.values.asNameMap()[json['bookOrder']] ??
+          BookOrder.readingOrder,
     );
   }
 
@@ -52,25 +62,42 @@ class Preferences {
   /// The size of a flowing book's text, in percent of the normal size.
   final int fontPercent;
 
-  Preferences copyWith({Handedness? handedness, int? fontPercent}) =>
-      Preferences(
-        handedness: handedness ?? this.handedness,
-        fontPercent: fontPercent ?? this.fontPercent,
-      );
+  /// The order every library's series come in.
+  final SeriesOrder seriesOrder;
+
+  /// The order every series' books come in.
+  final BookOrder bookOrder;
+
+  Preferences copyWith({
+    Handedness? handedness,
+    int? fontPercent,
+    SeriesOrder? seriesOrder,
+    BookOrder? bookOrder,
+  }) => Preferences(
+    handedness: handedness ?? this.handedness,
+    fontPercent: fontPercent ?? this.fontPercent,
+    seriesOrder: seriesOrder ?? this.seriesOrder,
+    bookOrder: bookOrder ?? this.bookOrder,
+  );
 
   Map<String, Object?> toJson() => {
     'handedness': handedness.name,
     'fontPercent': fontPercent,
+    'seriesOrder': seriesOrder.name,
+    'bookOrder': bookOrder.name,
   };
 
   @override
   bool operator ==(Object other) =>
       other is Preferences &&
       other.handedness == handedness &&
-      other.fontPercent == fontPercent;
+      other.fontPercent == fontPercent &&
+      other.seriesOrder == seriesOrder &&
+      other.bookOrder == bookOrder;
 
   @override
-  int get hashCode => Object.hash(handedness, fontPercent);
+  int get hashCode =>
+      Object.hash(handedness, fontPercent, seriesOrder, bookOrder);
 }
 
 /// Where the app keeps its [Preferences] between launches.
@@ -121,6 +148,12 @@ class PreferencesController extends ChangeNotifier {
   /// Sets the size of a flowing book's text, one of the sizes [Preferences] names.
   Future<void> setFontPercent(int percent) =>
       _change(_preferences.copyWith(fontPercent: percent));
+
+  Future<void> setSeriesOrder(SeriesOrder order) =>
+      _change(_preferences.copyWith(seriesOrder: order));
+
+  Future<void> setBookOrder(BookOrder order) =>
+      _change(_preferences.copyWith(bookOrder: order));
 
   Future<void> _change(Preferences preferences) async {
     if (preferences == _preferences) {

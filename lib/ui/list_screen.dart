@@ -15,6 +15,7 @@ class ListScreen<T> extends StatefulWidget {
     required this.builder,
     required this.emptyKey,
     required this.reloadKey,
+    this.emptyAction,
     this.reloadInAppBar = true,
     this.actions = const [],
     this.sidebar,
@@ -31,6 +32,9 @@ class ListScreen<T> extends StatefulWidget {
 
   /// The text for an empty list.
   final String emptyKey;
+
+  /// A button under that text, such as one that clears the filters that left the list empty.
+  final Widget? emptyAction;
 
   /// The text of the Reload buttons.
   final String reloadKey;
@@ -192,7 +196,10 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
     }
     return switch (_items) {
       null => const SizedBox.shrink(),
-      [] => Notice(text: context.t(widget.emptyKey)),
+      [] => Notice(
+        text: context.t(widget.emptyKey),
+        action: widget.emptyAction,
+      ),
       final items => widget.builder(context, items),
     };
   }

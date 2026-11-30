@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -8,14 +11,16 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/mark_read_menu.dart';
+import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
+import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A series' books, in reading order, with the [libraries] to switch to beside them, and above them
-/// what is known about the series. Each book shows how far the user has read it; a long press marks
-/// it read or unread.
+/// A series' books, in the order the device keeps and through the filter chosen while the screen
+/// is open, with the [libraries] to switch to beside them, and above them what is known about the
+/// series. Each book shows how far the user has read it; a long press marks it read or unread.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -43,14 +48,42 @@ class BooksScreen extends StatefulWidget {
 }
 
 class _BooksScreenState extends State<BooksScreen> {
-  /// Loads the books again, keeping them on screen: a reader closed, or a book was marked.
+  /// Loads the books again, keeping them on screen: a reader closed, a book was marked, or another
+  /// order or filter was chosen.
   final _reloads = ValueNotifier(0);
+
+  late PreferencesController _preferences;
+  var _readFilter = ReadFilter.all;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _preferences = PreferencesScope.of(context);
+  }
 
   @override
   void dispose() {
     _reloads.dispose();
     super.dispose();
   }
+
+  void _order(BookOrder order) {
+    unawaited(_preferences.setBookOrder(order));
+    _reloads.value++;
+  }
+
+  void _filter(ReadFilter read) {
+    setState(() => _readFilter = read);
+    _reloads.value++;
+  }
+
+  void _showOptions() => showBookOptions(
+    context,
+    order: _preferences.preferences.bookOrder,
+    read: _readFilter,
+    onOrder: _order,
+    onRead: _filter,
+  );
 
   void _reload() {
     if (mounted) {
@@ -66,16 +99,30 @@ class _BooksScreenState extends State<BooksScreen> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
+    final filtered = _readFilter != ReadFilter.all;
     return ListScreen<Book>(
       title: widget.series.name,
-      emptyKey: 'browse.books_empty',
+      emptyKey: filtered ? 'browse.books_none_match' : 'browse.books_empty',
+      emptyAction: filtered
+          ? TextButton(
+              onPressed: () => _filter(ReadFilter.all),
+              child: Text(context.t('browse.clear_filters')),
+            )
+          : null,
       reloadKey: 'browse.reload',
       reloadOn: _reloads,
+      // Reads the order and the filter when it runs: a change reloads before this screen builds
+      // again.
       load: () => session.authorized(
-        (api, sessionToken) =>
-            BrowseApi(api).booksOf(widget.series.id, sessionToken),
+        (api, sessionToken) => BrowseApi(api).booksOf(
+          widget.series.id,
+          sessionToken,
+          order: _preferences.preferences.bookOrder,
+          read: _readFilter,
+        ),
       ),
       actions: [
+        SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
           session: session,
           catalogs: widget.catalogs,

@@ -82,4 +82,32 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     reloads.dispose();
   });
+
+  testWidgets('an empty list shows its action under the notice', (
+    tester,
+  ) async {
+    var pressed = 0;
+    await pumpScreen(
+      tester,
+      catalog: english,
+      screen: ListScreen<String>(
+        title: 'Things',
+        emptyKey: 'browse.series_none_match',
+        emptyAction: TextButton(
+          onPressed: () => pressed++,
+          child: Text(english.text('browse.clear_filters')),
+        ),
+        reloadKey: 'browse.reload',
+        load: () async => [],
+        builder: (context, items) => const SizedBox.shrink(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.series_none_match')), findsOneWidget);
+    await tester.tap(
+      find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+    );
+    expect(pressed, 1);
+  });
 }

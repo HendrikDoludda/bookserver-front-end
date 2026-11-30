@@ -584,4 +584,140 @@ void main() {
       expect(odd.tags, ['Drama'], reason: 'only the tags that are text');
     },
   );
+
+  test("a library's series are asked for in their order and through their filters, the defaults "
+      'left out', () async {
+    final server = FakeServer((_) async => jsonAnswer([]));
+    final api = apiFor(server);
+
+    await api.seriesOf(3, 'session-1');
+    await api.seriesOf(
+      3,
+      'session-1',
+      order: SeriesOrder.added,
+      filters: const SeriesFilters(
+        read: ReadFilter.unfinished,
+        tag: 'Dark Fantasy',
+        author: 'Naoki Urasawa',
+      ),
+    );
+    await api.seriesOf(
+      3,
+      'session-1',
+      filters: const SeriesFilters(read: ReadFilter.finished),
+    );
+
+    expect([
+      for (final request in server.requests) request.url.path,
+    ], everyElement('/api/v1/libraries/3/series'));
+    expect(server.requests[0].url.hasQuery, isFalse);
+    expect(server.requests[1].url.queryParameters, {
+      'sort': 'added',
+      'finished': 'false',
+      'tag': 'Dark Fantasy',
+      'author': 'Naoki Urasawa',
+    });
+    expect(server.requests[2].url.queryParameters, {'finished': 'true'});
+  });
+
+  test("a series' books are asked for in their order and through their filter, the defaults left "
+      'out', () async {
+    final server = FakeServer((_) async => jsonAnswer([]));
+    final api = apiFor(server);
+
+    await api.booksOf(4, 'session-1', order: BookOrder.readingOrder);
+    await api.booksOf(
+      4,
+      'session-1',
+      order: BookOrder.title,
+      read: ReadFilter.finished,
+    );
+    await api.booksOf(
+      4,
+      'session-1',
+      order: BookOrder.added,
+      read: ReadFilter.unfinished,
+    );
+
+    expect([
+      for (final request in server.requests) request.url.path,
+    ], everyElement('/api/v1/series/4/books'));
+    expect(server.requests[0].url.hasQuery, isFalse);
+    expect(server.requests[1].url.queryParameters, {
+      'sort': 'title',
+      'finished': 'true',
+    });
+    expect(server.requests[2].url.queryParameters, {
+      'sort': 'added',
+      'finished': 'false',
+    });
+  });
+
+  test("lists a library's tags and authors", () async {
+    final server = FakeServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries/3/tags' => jsonAnswer(['Action', 'Dark Fantasy']),
+        '/api/v1/libraries/3/authors' => jsonAnswer(['Kentarou Miura']),
+        _ => jsonAnswer({'error': 'not_found'}, 404),
+      },
+    );
+    final api = apiFor(server);
+
+    expect(await api.libraryTags(3, 'session-1'), ['Action', 'Dark Fantasy']);
+    expect(await api.libraryAuthors(3, 'session-1'), ['Kentarou Miura']);
+    expect(
+      [
+        for (final request in server.requests)
+          (request.method, request.url.path, request.headers['authorization']),
+      ],
+      [
+        ('GET', '/api/v1/libraries/3/tags', 'Bearer session-1'),
+        ('GET', '/api/v1/libraries/3/authors', 'Bearer session-1'),
+      ],
+    );
+  });
+
+  test('refuses tags or authors that are not all text', () async {
+    for (final answer in <Object?>[
+      ['Action', 7],
+      [null],
+      {'not': 'a list'},
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).libraryTags(3, 'session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+      await expectLater(
+        apiFor(server).libraryAuthors(3, 'session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
+  test('series filters are on while any one is, and change one at a time', () {
+    const all = SeriesFilters(
+      read: ReadFilter.unfinished,
+      tag: 'Action',
+      author: 'Kentarou Miura',
+    );
+
+    expect(SeriesFilters.none.any, isFalse);
+    expect(SeriesFilters.none.withRead(ReadFilter.finished).any, isTrue);
+    expect(SeriesFilters.none.withTag('Action').any, isTrue);
+    expect(SeriesFilters.none.withAuthor('Kentarou Miura').any, isTrue);
+    expect(
+      all.withTag(null),
+      const SeriesFilters(
+        read: ReadFilter.unfinished,
+        author: 'Kentarou Miura',
+      ),
+    );
+    expect(
+      all.withRead(ReadFilter.all).withTag(null).withAuthor(null),
+      SeriesFilters.none,
+    );
+  });
 }

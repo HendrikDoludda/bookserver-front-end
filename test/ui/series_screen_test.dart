@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
@@ -9,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_server.dart';
+import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -55,13 +58,18 @@ void main() {
     },
   );
 
-  /// Starts the app signed in and taps the library "Manga".
-  Future<void> openManga(WidgetTester tester, FakeServer server) async {
+  /// Starts the app signed in, on the device's [preferences], and taps the library "Manga".
+  Future<void> openManga(
+    WidgetTester tester,
+    FakeServer server, {
+    PreferencesController? preferences,
+  }) async {
     await pumpApp(
       tester,
       catalog: english,
       store: signedInStore(),
       server: server,
+      preferences: preferences,
     );
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
@@ -70,6 +78,61 @@ void main() {
   VoidCallback? reloadAction(WidgetTester tester) => tester
       .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh))
       .onPressed;
+
+  /// A server with the library "Manga" (id 3): its series list answers [answer] for each query
+  /// string, its tags and authors are [tags] and [authors].
+  FakeServer filteringServer(
+    http.Response Function(Map<String, String> query) answer, {
+    Future<http.Response> Function()? tags,
+    List<String> authors = const [],
+  }) => bookServer(
+    (request) async => switch (request.url.path) {
+      '/api/v1/libraries' => jsonAnswer([
+        {'id': 3, 'name': 'Manga', 'series_count': 2},
+      ]),
+      '/api/v1/libraries/3/series' => answer(request.url.queryParameters),
+      '/api/v1/libraries/3/tags' =>
+        await (tags ?? () async => jsonAnswer([]))(),
+      '/api/v1/libraries/3/authors' => jsonAnswer(authors),
+      _ => notFound(),
+    },
+  );
+
+  /// The query strings of the series list's loads [server] got.
+  List<Map<String, String>> seriesQueries(FakeServer server) => [
+    for (final request in server.requests)
+      if (request.url.path == '/api/v1/libraries/3/series')
+        request.url.queryParameters,
+  ];
+
+  Future<void> openOptions(WidgetTester tester) async {
+    await tester.tap(find.byTooltip(english.text('browse.sort_and_filter')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Taps the sheet's chip [label], scrolled into view first.
+  Future<void> choose(WidgetTester tester, String label) async {
+    final chip = find.widgetWithText(ChoiceChip, label);
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+  }
+
+  /// Closes the sheet with a tap above it.
+  Future<void> closeOptions(WidgetTester tester) async {
+    await tester.tapAt(const Offset(400, 20));
+    await tester.pumpAndSettle();
+  }
+
+  bool filterDotShows(WidgetTester tester) => tester
+      .widget<Badge>(
+        find.descendant(
+          of: find.byTooltip(english.text('browse.sort_and_filter')),
+          matching: find.byType(Badge),
+        ),
+      )
+      .isLabelVisible;
 
   testWidgets("lists the library's series under the library's name", (
     tester,
@@ -301,5 +364,184 @@ void main() {
 
     expect(find.byType(SeriesScreen), findsOneWidget);
     expect(seriesLoads(), 2);
+  });
+
+  testWidgets(
+    'an order chosen loads the series in it, and the device keeps it',
+    (tester) async {
+      final store = MemoryPreferencesStore();
+      final server = filteringServer((_) => series({4: 'alpha'}));
+      await openManga(
+        tester,
+        server,
+        preferences: PreferencesController(store: store),
+      );
+      await tester.pumpAndSettle();
+
+      await openOptions(tester);
+      await choose(tester, english.text('browse.sort_added'));
+
+      expect(seriesQueries(server), [
+        <String, String>{},
+        {'sort': 'added'},
+      ]);
+      expect(store.preferences?.seriesOrder, SeriesOrder.added);
+      expect(filterDotShows(tester), isFalse, reason: 'an order is no filter');
+    },
+  );
+
+  testWidgets('a library opens in the order the device keeps', (tester) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(seriesOrder: SeriesOrder.added),
+    );
+    await preferences.load();
+    final server = filteringServer((_) => series({4: 'alpha'}));
+    await openManga(tester, server, preferences: preferences);
+    await tester.pumpAndSettle();
+
+    expect(seriesQueries(server), [
+      {'sort': 'added'},
+    ]);
+  });
+
+  testWidgets(
+    "the sheet offers the library's tags and authors, and each choice filters at once",
+    (tester) async {
+      final server = filteringServer(
+        (query) => query.containsKey('tag')
+            ? series({5: 'beta'})
+            : series({4: 'alpha', 5: 'beta'}),
+        tags: () async => jsonAnswer(['Action', 'Horror']),
+        authors: ['Junji Ito'],
+      );
+      await openManga(tester, server);
+      await tester.pumpAndSettle();
+      expect(filterDotShows(tester), isFalse);
+
+      await openOptions(tester);
+      expect(find.widgetWithText(ChoiceChip, 'Action'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsOneWidget);
+
+      await choose(tester, 'Horror');
+      expect(seriesQueries(server).last, {'tag': 'Horror'});
+      expect(find.text('alpha'), findsNothing);
+
+      await choose(tester, 'Junji Ito');
+      await choose(tester, english.text('browse.show_unfinished'));
+      expect(seriesQueries(server).last, {
+        'finished': 'false',
+        'tag': 'Horror',
+        'author': 'Junji Ito',
+      });
+
+      await choose(tester, 'Horror');
+      expect(seriesQueries(server).last, {
+        'finished': 'false',
+        'author': 'Junji Ito',
+      }, reason: 'the chosen tag chosen again is no filter');
+
+      await closeOptions(tester);
+      expect(filterDotShows(tester), isTrue);
+    },
+  );
+
+  testWidgets(
+    'filters that leave no series say so, and Clear filters shows them all again',
+    (tester) async {
+      final server = filteringServer(
+        (query) => query.isEmpty ? series({4: 'alpha'}) : series({}),
+        tags: () async => jsonAnswer(['Horror']),
+      );
+      await openManga(tester, server);
+      await tester.pumpAndSettle();
+
+      await openOptions(tester);
+      await choose(tester, 'Horror');
+      await closeOptions(tester);
+
+      expect(
+        find.text(english.text('browse.series_none_match')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('alpha'), findsOneWidget);
+      expect(seriesQueries(server).last, isEmpty);
+      expect(filterDotShows(tester), isFalse);
+    },
+  );
+
+  testWidgets('the sheet takes every filter off at once, and keeps the order', (
+    tester,
+  ) async {
+    final server = filteringServer(
+      (_) => series({4: 'alpha'}),
+      tags: () async => jsonAnswer(['Horror']),
+    );
+    await openManga(tester, server);
+    await tester.pumpAndSettle();
+
+    await openOptions(tester);
+    await choose(tester, english.text('browse.sort_added'));
+    await choose(tester, 'Horror');
+    await choose(tester, english.text('browse.show_finished'));
+    final clear = find.widgetWithText(
+      TextButton,
+      english.text('browse.clear_filters'),
+    );
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+
+    expect(seriesQueries(server).last, {'sort': 'added'});
+    expect(tester.widget<TextButton>(clear).onPressed, isNull);
+  });
+
+  testWidgets("tags that don't load say so, with Reload", (tester) async {
+    var tagLoads = 0;
+    final server = filteringServer(
+      (_) => series({4: 'alpha'}),
+      tags: () async =>
+          ++tagLoads == 1 ? http.Response('', 503) : jsonAnswer(['Horror']),
+      authors: ['Junji Ito'],
+    );
+    await openManga(tester, server);
+    await tester.pumpAndSettle();
+
+    await openOptions(tester);
+    expect(
+      find.text(english.text('browse.filters_not_loaded')),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsNothing);
+
+    await tester.tap(
+      find.widgetWithText(TextButton, english.text('browse.reload')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.filters_not_loaded')), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Horror'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsOneWidget);
+  });
+
+  testWidgets('a library without tags or authors offers neither', (
+    tester,
+  ) async {
+    final server = filteringServer((_) => series({4: 'alpha'}));
+    await openManga(tester, server);
+    await tester.pumpAndSettle();
+
+    await openOptions(tester);
+
+    expect(find.text(english.text('browse.sort_by')), findsOneWidget);
+    expect(find.text(english.text('browse.show')), findsOneWidget);
+    expect(find.text(english.text('browse.tag')), findsNothing);
+    expect(find.text(english.text('browse.author')), findsNothing);
   });
 }

@@ -1,0 +1,383 @@
+import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The top bar's button that opens a list's sort and filter sheet, with a dot on it while a
+/// filter is on.
+class SortAndFilterButton extends StatelessWidget {
+  const SortAndFilterButton({
+    super.key,
+    required this.filtered,
+    required this.onPressed,
+  });
+
+  /// Whether a filter is on.
+  final bool filtered;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    icon: Badge(isLabelVisible: filtered, child: const Icon(Icons.tune)),
+    tooltip: context.t('browse.sort_and_filter'),
+    onPressed: onPressed,
+  );
+}
+
+/// Shows the sort and filter sheet of library [libraryId]'s series: their [order] and [filters]
+/// at once, the library's tags and authors to filter by once they have loaded. Each choice goes to
+/// [onOrder] or [onFilters] as it is made.
+Future<void> showSeriesOptions(
+  BuildContext context, {
+  required SessionController session,
+  required int libraryId,
+  required SeriesOrder order,
+  required SeriesFilters filters,
+  required ValueChanged<SeriesOrder> onOrder,
+  required ValueChanged<SeriesFilters> onFilters,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  builder: (_) => _SeriesOptions(
+    session: session,
+    libraryId: libraryId,
+    order: order,
+    filters: filters,
+    onOrder: onOrder,
+    onFilters: onFilters,
+  ),
+);
+
+/// Shows the sort and filter sheet of a series' books: their [order] and which of them [read]
+/// shows. Each choice goes to [onOrder] or [onRead] as it is made.
+Future<void> showBookOptions(
+  BuildContext context, {
+  required BookOrder order,
+  required ReadFilter read,
+  required ValueChanged<BookOrder> onOrder,
+  required ValueChanged<ReadFilter> onRead,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  builder: (_) =>
+      _BookOptions(order: order, read: read, onOrder: onOrder, onRead: onRead),
+);
+
+class _SeriesOptions extends StatefulWidget {
+  const _SeriesOptions({
+    required this.session,
+    required this.libraryId,
+    required this.order,
+    required this.filters,
+    required this.onOrder,
+    required this.onFilters,
+  });
+
+  final SessionController session;
+  final int libraryId;
+  final SeriesOrder order;
+  final SeriesFilters filters;
+  final ValueChanged<SeriesOrder> onOrder;
+  final ValueChanged<SeriesFilters> onFilters;
+
+  @override
+  State<_SeriesOptions> createState() => _SeriesOptionsState();
+}
+
+class _SeriesOptionsState extends State<_SeriesOptions> {
+  late var _order = widget.order;
+  late var _filters = widget.filters;
+
+  /// The library's tags and authors; null while they load.
+  ({List<String> tags, List<String> authors})? _choices;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _reload() {
+    setState(() => _failed = false);
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final choices = await widget.session.authorized((api, token) async {
+        final browse = BrowseApi(api);
+        return (
+          tags: await browse.libraryTags(widget.libraryId, token),
+          authors: await browse.libraryAuthors(widget.libraryId, token),
+        );
+      });
+      if (mounted) {
+        setState(() => _choices = choices);
+      }
+    } on Exception {
+      if (mounted) {
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  void _chooseOrder(SeriesOrder order) {
+    setState(() => _order = order);
+    widget.onOrder(order);
+  }
+
+  void _filter(SeriesFilters filters) {
+    setState(() => _filters = filters);
+    widget.onFilters(filters);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = _choices;
+    return _Sheet(
+      children: [
+        _Choices<SeriesOrder>(
+          titleKey: 'browse.sort_by',
+          values: SeriesOrder.values,
+          labelOf: (order) => context.t(switch (order) {
+            SeriesOrder.name => 'browse.sort_name',
+            SeriesOrder.added => 'browse.sort_added',
+          }),
+          chosen: _order,
+          onChosen: (order) {
+            if (order != null) {
+              _chooseOrder(order);
+            }
+          },
+        ),
+        _ReadChoices(
+          chosen: _filters.read,
+          onChosen: (read) => _filter(_filters.withRead(read)),
+        ),
+        if (_failed)
+          _NotLoaded(onReload: _reload)
+        else if (choices == null)
+          const LinearProgressIndicator()
+        else ...[
+          if (choices.tags.isNotEmpty)
+            _Choices<String>(
+              titleKey: 'browse.tag',
+              values: choices.tags,
+              labelOf: (tag) => tag,
+              chosen: _filters.tag,
+              canUnselect: true,
+              onChosen: (tag) => _filter(_filters.withTag(tag)),
+            ),
+          if (choices.authors.isNotEmpty)
+            _Choices<String>(
+              titleKey: 'browse.author',
+              values: choices.authors,
+              labelOf: (author) => author,
+              chosen: _filters.author,
+              canUnselect: true,
+              onChosen: (author) => _filter(_filters.withAuthor(author)),
+            ),
+        ],
+        _ClearFilters(
+          onPressed: _filters.any ? () => _filter(SeriesFilters.none) : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _BookOptions extends StatefulWidget {
+  const _BookOptions({
+    required this.order,
+    required this.read,
+    required this.onOrder,
+    required this.onRead,
+  });
+
+  final BookOrder order;
+  final ReadFilter read;
+  final ValueChanged<BookOrder> onOrder;
+  final ValueChanged<ReadFilter> onRead;
+
+  @override
+  State<_BookOptions> createState() => _BookOptionsState();
+}
+
+class _BookOptionsState extends State<_BookOptions> {
+  late var _order = widget.order;
+  late var _read = widget.read;
+
+  void _chooseOrder(BookOrder order) {
+    setState(() => _order = order);
+    widget.onOrder(order);
+  }
+
+  void _chooseRead(ReadFilter read) {
+    setState(() => _read = read);
+    widget.onRead(read);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _Sheet(
+      children: [
+        _Choices<BookOrder>(
+          titleKey: 'browse.sort_by',
+          values: BookOrder.values,
+          labelOf: (order) => context.t(switch (order) {
+            BookOrder.readingOrder => 'browse.sort_reading_order',
+            BookOrder.title => 'browse.sort_title',
+            BookOrder.added => 'browse.sort_added',
+          }),
+          chosen: _order,
+          onChosen: (order) {
+            if (order != null) {
+              _chooseOrder(order);
+            }
+          },
+        ),
+        _ReadChoices(chosen: _read, onChosen: _chooseRead),
+        _ClearFilters(
+          onPressed: _read != ReadFilter.all
+              ? () => _chooseRead(ReadFilter.all)
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
+/// A sheet's sections, one under the other, scrolling when they don't fit.
+class _Sheet extends StatelessWidget {
+  const _Sheet({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.large,
+        0,
+        Spacing.large,
+        Spacing.medium,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Spacing.large,
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// The choice between all of a list, only what the user hasn't finished, and only what they have.
+class _ReadChoices extends StatelessWidget {
+  const _ReadChoices({required this.chosen, required this.onChosen});
+
+  final ReadFilter chosen;
+  final ValueChanged<ReadFilter> onChosen;
+
+  @override
+  Widget build(BuildContext context) => _Choices<ReadFilter>(
+    titleKey: 'browse.show',
+    values: ReadFilter.values,
+    labelOf: (read) => context.t(switch (read) {
+      ReadFilter.all => 'browse.show_all',
+      ReadFilter.unfinished => 'browse.show_unfinished',
+      ReadFilter.finished => 'browse.show_finished',
+    }),
+    chosen: chosen,
+    onChosen: (read) {
+      if (read != null) {
+        onChosen(read);
+      }
+    },
+  );
+}
+
+/// One of [values] chosen under a title, as chips; choosing the [chosen] one again unselects it,
+/// which chooses null, when [canUnselect].
+class _Choices<T> extends StatelessWidget {
+  const _Choices({
+    required this.titleKey,
+    required this.values,
+    required this.labelOf,
+    required this.chosen,
+    required this.onChosen,
+    this.canUnselect = false,
+  });
+
+  final String titleKey;
+  final List<T> values;
+  final String Function(T value) labelOf;
+  final T? chosen;
+  final ValueChanged<T?> onChosen;
+  final bool canUnselect;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: Spacing.small,
+    children: [
+      Text(context.t(titleKey), style: Theme.of(context).textTheme.titleSmall),
+      Wrap(
+        spacing: Spacing.small,
+        runSpacing: Spacing.small,
+        children: [
+          for (final value in values)
+            ChoiceChip(
+              label: Text(labelOf(value)),
+              selected: value == chosen,
+              onSelected: (selected) {
+                if (selected) {
+                  onChosen(value);
+                } else if (canUnselect) {
+                  onChosen(null);
+                }
+              },
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Why the tags and authors aren't there, with Reload under it.
+class _NotLoaded extends StatelessWidget {
+  const _NotLoaded({required this.onReload});
+
+  final VoidCallback onReload;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: Spacing.small,
+    children: [
+      Text(
+        context.t('browse.filters_not_loaded'),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      TextButton(onPressed: onReload, child: Text(context.t('browse.reload'))),
+    ],
+  );
+}
+
+/// Takes every filter off; null [onPressed] while none is on.
+class _ClearFilters extends StatelessWidget {
+  const _ClearFilters({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: TextButton(
+      onPressed: onPressed,
+      child: Text(context.t('browse.clear_filters')),
+    ),
+  );
+}

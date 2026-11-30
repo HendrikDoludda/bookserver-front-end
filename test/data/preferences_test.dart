@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,6 +51,37 @@ void main() {
           100,
           reason: '$value',
         );
+      }
+    });
+
+    test(
+      'sort series by name and books in reading order until told otherwise',
+      () {
+        expect(const Preferences().seriesOrder, SeriesOrder.name);
+        expect(const Preferences().bookOrder, BookOrder.readingOrder);
+      },
+    );
+
+    test('read back every order they wrote', () {
+      for (final seriesOrder in SeriesOrder.values) {
+        for (final bookOrder in BookOrder.values) {
+          final preferences = Preferences(
+            seriesOrder: seriesOrder,
+            bookOrder: bookOrder,
+          );
+          expect(Preferences.fromJson(preferences.toJson()), preferences);
+        }
+      }
+    });
+
+    test('read an order they do not know, or none, as the default', () {
+      for (final value in <Object?>['newest', 'reading_order', 1, null]) {
+        final preferences = Preferences.fromJson({
+          'seriesOrder': value,
+          'bookOrder': value,
+        });
+        expect(preferences.seriesOrder, SeriesOrder.name, reason: '$value');
+        expect(preferences.bookOrder, BookOrder.readingOrder, reason: '$value');
       }
     });
 
@@ -155,6 +187,27 @@ void main() {
           Handedness.right,
           reason: 'the other preferences as they were',
         );
+      },
+    );
+
+    test(
+      'an order shows at once, is kept, and a launch after starts with it',
+      () async {
+        final store = MemoryPreferencesStore();
+        final controller = PreferencesController(store: store);
+        var notified = 0;
+        controller.addListener(() => notified++);
+
+        await controller.setSeriesOrder(SeriesOrder.added);
+        await controller.setBookOrder(BookOrder.title);
+
+        expect(controller.preferences.seriesOrder, SeriesOrder.added);
+        expect(controller.preferences.bookOrder, BookOrder.title);
+        expect(notified, 2);
+        final nextLaunch = PreferencesController(store: store);
+        await nextLaunch.load();
+        expect(nextLaunch.preferences.seriesOrder, SeriesOrder.added);
+        expect(nextLaunch.preferences.bookOrder, BookOrder.title);
       },
     );
 
