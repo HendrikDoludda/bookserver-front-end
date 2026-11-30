@@ -35,6 +35,8 @@ class Series {
     this.endYear,
     this.score,
     this.initial,
+    this.authors = const [],
+    this.tags = const [],
   });
 
   final int id;
@@ -59,6 +61,11 @@ class Series {
   /// The letter the A–Z bar lists it under, `A` to `Z` or `#`, as the server files its name; null
   /// from a server that doesn't.
   final String? initial;
+
+  /// Its books' authors, a name each, and their tags: each once, in the order its books first name
+  /// them. Only a series' own answer carries them; a list's series have none.
+  final List<String> authors;
+  final List<String> tags;
 }
 
 /// The order a library's series come in.
@@ -275,8 +282,8 @@ String bookFilePath(int bookId) => '/api/v1/books/$bookId/file';
 String pagePath(int bookId, int number) =>
     '/api/v1/books/$bookId/pages/$number';
 
-/// The way from the libraries to a book: the libraries, a library's series, a series' books in
-/// reading order, a book's details and the pages of a book made of images; and the mode a series
+/// The way from the libraries to a book: the libraries, a library's series, a series and its books
+/// in reading order, a book's details and the pages of a book made of images; and the mode a series
 /// is read in.
 class BrowseApi {
   BrowseApi(this._client);
@@ -318,39 +325,61 @@ class BrowseApi {
       'author': ?filters.author,
     }),
     sessionToken,
-    (entry) => switch (entry) {
-      {'id': int id, 'name': String name, 'book_count': int count} => Series(
-        id: id,
-        name: name,
-        bookCount: count,
-        finishedCount: switch (entry) {
-          {'finished_count': int finished} => finished,
-          _ => 0,
-        },
-        description: switch (entry) {
-          {'description': String description} => description,
-          _ => null,
-        },
-        startYear: switch (entry) {
-          {'start_release_year': int year} => year,
-          _ => null,
-        },
-        endYear: switch (entry) {
-          {'end_release_year': int year} => year,
-          _ => null,
-        },
-        score: switch (entry) {
-          {'score': int score} => score,
-          _ => null,
-        },
-        initial: switch (entry) {
-          {'initial': String initial} => initial,
-          _ => null,
-        },
-      ),
-      _ => throw const FormatException('Not a series.'),
-    },
+    _series,
   );
+
+  /// The series [seriesId] as its own answer has it: with its description, and its books' authors
+  /// and tags.
+  Future<Series> series(int seriesId, String sessionToken) async => _series(
+    await _client.getJson('/api/v1/series/$seriesId', bearer: sessionToken),
+  );
+
+  static Series _series(Object? entry) => switch (entry) {
+    {'id': int id, 'name': String name, 'book_count': int count} => Series(
+      id: id,
+      name: name,
+      bookCount: count,
+      finishedCount: switch (entry) {
+        {'finished_count': int finished} => finished,
+        _ => 0,
+      },
+      description: switch (entry) {
+        {'description': String description} => description,
+        _ => null,
+      },
+      startYear: switch (entry) {
+        {'start_release_year': int year} => year,
+        _ => null,
+      },
+      endYear: switch (entry) {
+        {'end_release_year': int year} => year,
+        _ => null,
+      },
+      score: switch (entry) {
+        {'score': int score} => score,
+        _ => null,
+      },
+      initial: switch (entry) {
+        {'initial': String initial} => initial,
+        _ => null,
+      },
+      authors: switch (entry) {
+        {'authors': List<Object?> authors} => [
+          for (final author in authors)
+            if (author is String) author,
+        ],
+        _ => const [],
+      },
+      tags: switch (entry) {
+        {'tags': List<Object?> tags} => [
+          for (final tag in tags)
+            if (tag is String) tag,
+        ],
+        _ => const [],
+      },
+    ),
+    _ => throw const FormatException('Not a series.'),
+  };
 
   /// The books of series [seriesId] that [read] leaves, in [order].
   Future<List<Book>> booksOf(

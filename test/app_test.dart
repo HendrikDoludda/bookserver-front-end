@@ -193,6 +193,11 @@ void main() {
           '/api/v1/libraries/3/series' => jsonAnswer([
             {'id': 4, 'name': 'alpha', 'book_count': 1},
           ]),
+          '/api/v1/series/4' => jsonAnswer({
+            'id': 4,
+            'name': 'alpha',
+            'book_count': 1,
+          }),
           '/api/v1/series/4/books' =>
             ++bookLists == 1 ? jsonAnswer([]) : refused,
           '/api/v1/auth/refresh' => refused,

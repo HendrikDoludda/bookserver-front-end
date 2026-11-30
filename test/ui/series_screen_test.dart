@@ -300,6 +300,11 @@ void main() {
           {'id': 3, 'name': 'Manga', 'series_count': 1},
         ]),
         '/api/v1/libraries/3/series' => series({4: 'alpha', 5: 'beta'}),
+        '/api/v1/series/5' => jsonAnswer({
+          'id': 5,
+          'name': 'beta',
+          'book_count': 0,
+        }),
         '/api/v1/series/5/books' => jsonAnswer([]),
         _ => notFound(),
       },
@@ -312,7 +317,10 @@ void main() {
 
     expect(find.byType(BooksScreen), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'beta'), findsOneWidget);
-    expect(requestedPaths(server).last, '/api/v1/series/5/books');
+    expect(requestedPaths(server).skip(2), [
+      '/api/v1/series/5',
+      '/api/v1/series/5/books',
+    ]);
   });
 
   testWidgets(
@@ -353,6 +361,11 @@ void main() {
           {'id': 3, 'name': 'Manga', 'series_count': 1},
         ]),
         '/api/v1/libraries/3/series' => series({4: 'alpha'}),
+        '/api/v1/series/4' => jsonAnswer({
+          'id': 4,
+          'name': 'alpha',
+          'book_count': 0,
+        }),
         '/api/v1/series/4/books' => jsonAnswer([]),
         _ => notFound(),
       },

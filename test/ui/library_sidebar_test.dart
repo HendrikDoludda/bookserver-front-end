@@ -31,6 +31,11 @@ void main() {
       '/api/v1/libraries/2/series' => jsonAnswer([
         {'id': 5, 'name': 'beta', 'book_count': 0},
       ]),
+      '/api/v1/series/4' => jsonAnswer({
+        'id': 4,
+        'name': 'alpha',
+        'book_count': 0,
+      }),
       '/api/v1/series/4/books' => jsonAnswer([]),
       _ => notFound(),
     },

@@ -734,4 +734,71 @@ void main() {
 
     expect([for (final one in series) one.initial], ['U', '#', null]);
   });
+
+  test("a series' own answer brings its description and its books' authors and tags", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({
+        'id': 4,
+        'name': 'Pluto',
+        'description': 'A robot detective.',
+        'start_release_year': 2003,
+        'end_release_year': 2009,
+        'book_count': 3,
+        'finished_count': 2,
+        'score': 87,
+        'authors': ['Naoki Urasawa', 'Takashi Nagasaki'],
+        'tags': ['Sci-Fi', 7, 'Mystery'],
+      }),
+    );
+
+    final series = await apiFor(server).series(4, 'session-1');
+
+    expectGet(server, '/api/v1/series/4');
+    expect(
+      (
+        series.id,
+        series.name,
+        series.description,
+        series.startYear,
+        series.endYear,
+        series.bookCount,
+        series.finishedCount,
+        series.score,
+      ),
+      (4, 'Pluto', 'A robot detective.', 2003, 2009, 3, 2, 87),
+    );
+    expect(series.authors, ['Naoki Urasawa', 'Takashi Nagasaki']);
+    expect(series.tags, [
+      'Sci-Fi',
+      'Mystery',
+    ], reason: 'only the tags that are text');
+  });
+
+  test("a list's series carry no authors or tags", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 4, 'name': 'Pluto', 'book_count': 3},
+      ]),
+    );
+
+    final [series] = await apiFor(server).seriesOf(3, 'session-1');
+
+    expect(series.authors, isEmpty);
+    expect(series.tags, isEmpty);
+  });
+
+  test('refuses a series of another shape', () async {
+    for (final answer in <Object?>[
+      [],
+      {'id': 4},
+      {'id': '4', 'name': 'Pluto', 'book_count': 1},
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).series(4, 'session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
 }

@@ -75,6 +75,9 @@ void main() {
           {'id': 4, 'name': 'alpha', 'book_count': 1},
         ]),
       ),
+      '/api/v1/series/4' => Future.value(
+        jsonAnswer({'id': 4, 'name': 'alpha', 'book_count': 1}),
+      ),
       '/api/v1/series/4/books' => answer(),
       final path when mark != null && path.endsWith('/progress') => mark(
         request,
@@ -478,31 +481,41 @@ void main() {
     expect(bookLoads(server), 2);
   });
 
-  /// A server like [alphaServer] whose series "alpha" has [description] and the years [start] to
-  /// [end], and holds [books].
+  /// A server like [alphaServer] whose series "alpha" has, in its own answer, [description], the
+  /// years [start] to [end], [score], [authors] and [tags]; it holds [books], or those [booksFor]
+  /// gives for the query a books list asks with.
   FakeServer describedServer({
     String? description,
     int? start,
     int? end,
     int? score,
-    required List<Map<String, Object?>> books,
+    List<String> authors = const [],
+    List<String> tags = const [],
+    List<Map<String, Object?>> books = const [],
+    List<Map<String, Object?>> Function(Map<String, String> query)? booksFor,
   }) => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([
         {'id': 3, 'name': 'Manga', 'series_count': 1},
       ]),
       '/api/v1/libraries/3/series' => jsonAnswer([
-        {
-          'id': 4,
-          'name': 'alpha',
-          'description': description,
-          'start_release_year': start,
-          'end_release_year': end,
-          'score': score,
-          'book_count': books.length,
-        },
+        {'id': 4, 'name': 'alpha', 'book_count': books.length},
       ]),
-      '/api/v1/series/4/books' => jsonAnswer(books),
+      '/api/v1/series/4' => jsonAnswer({
+        'id': 4,
+        'name': 'alpha',
+        'description': description,
+        'start_release_year': start,
+        'end_release_year': end,
+        'book_count': books.length,
+        'finished_count': 0,
+        'score': score,
+        'authors': authors,
+        'tags': tags,
+      }),
+      '/api/v1/series/4/books' => jsonAnswer(
+        booksFor?.call(request.url.queryParameters) ?? books,
+      ),
       _ => notFound(),
     },
   );
@@ -514,18 +527,18 @@ void main() {
   ]) => {...bookJson(id, volume: id), 'author': author, 'tags': tags};
 
   testWidgets(
-    'above its books, a series shows its years, authors, description and tags, each once',
+    "above its books, a series shows its years, score, authors, description and tags from its own answer",
     (tester) async {
       final server = describedServer(
         description: 'His name is Guts, the Black Swordsman.',
         start: 1989,
         end: 2021,
         score: 93,
+        authors: ['Kentarou Miura', 'Studio Gaga'],
+        tags: ['Action', 'Seinen', 'Drama'],
         books: [
-          writtenBy(1, 'Kentarou Miura', ['Action', 'Seinen']),
-          writtenBy(2, 'Kentarou Miura', ['action', 'Drama']),
-          writtenBy(3, 'Unknown Author'),
-          writtenBy(4, 'Studio Gaga', [' ']),
+          writtenBy(1, 'Someone Else', ['Horror']),
+          writtenBy(2, 'Kentarou Miura'),
         ],
       );
 
@@ -544,7 +557,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Kentarou Miura, Studio Gaga'), findsOneWidget);
-      expect(find.textContaining('Unknown Author'), findsNothing);
+      expect(
+        find.textContaining('Someone Else'),
+        findsNothing,
+        reason: "its own answer's authors, not its books'",
+      );
       expect(description, findsOneWidget);
       expect(
         find.text(english.text('browse.more')),
@@ -594,19 +611,22 @@ void main() {
     },
   );
 
-  testWidgets('a series with nothing known about it shows its books alone', (
-    tester,
-  ) async {
-    final server = describedServer(
-      books: [writtenBy(1, 'Unknown Author'), writtenBy(2, '  ')],
-    );
+  testWidgets(
+    'a series its own answer knows nothing about shows its books alone, whatever they name',
+    (tester) async {
+      final server = describedServer(
+        books: [
+          writtenBy(1, 'Kentarou Miura', ['Action']),
+        ],
+      );
 
-    await openAlpha(tester, server);
-    await tester.pumpAndSettle();
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
 
-    expect(find.byType(SeriesDetails), findsNothing);
-    expect(cardNamed(volume(1)), findsOneWidget);
-  });
+      expect(find.byType(SeriesDetails), findsNothing);
+      expect(cardNamed(volume(1)), findsOneWidget);
+    },
+  );
 
   testWidgets('a series known only by its score shows that above its books', (
     tester,
@@ -697,6 +717,11 @@ void main() {
           '/api/v1/libraries/3/series' => jsonAnswer([
             {'id': 4, 'name': 'alpha', 'book_count': 1},
           ]),
+          '/api/v1/series/4' => jsonAnswer({
+            'id': 4,
+            'name': 'alpha',
+            'book_count': 1,
+          }),
           '/api/v1/series/4/books' =>
             request.url.queryParameters.containsKey('finished')
                 ? jsonAnswer([])
@@ -724,4 +749,65 @@ void main() {
       expect(bookQueries(server).last, isEmpty);
     },
   );
+
+  testWidgets('the header stays whole while a filter leaves only some books', (
+    tester,
+  ) async {
+    final server = describedServer(
+      authors: ['Kentarou Miura'],
+      tags: ['Action', 'Drama'],
+      booksFor: (query) => [
+        if (!query.containsKey('finished'))
+          writtenBy(1, 'Kentarou Miura', ['Action']),
+        writtenBy(2, 'Kentarou Miura', ['Drama']),
+      ],
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    await chooseInSheet(tester, english.text('browse.show_unfinished'));
+    await tester.tapAt(const Offset(400, 20));
+    await tester.pumpAndSettle();
+
+    expect(cardNamed(volume(1)), findsNothing);
+    expect(cardNamed(volume(2)), findsOneWidget);
+    for (final tag in ['Action', 'Drama']) {
+      expect(find.widgetWithText(Chip, tag), findsOneWidget, reason: tag);
+    }
+  });
+
+  testWidgets("a series that doesn't load says why, with Reload under it", (
+    tester,
+  ) async {
+    var seriesLoads = 0;
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries' => jsonAnswer([
+          {'id': 3, 'name': 'Manga', 'series_count': 1},
+        ]),
+        '/api/v1/libraries/3/series' => jsonAnswer([
+          {'id': 4, 'name': 'alpha', 'book_count': 1},
+        ]),
+        '/api/v1/series/4' =>
+          ++seriesLoads == 1
+              ? http.Response('', 503)
+              : jsonAnswer({'id': 4, 'name': 'alpha', 'book_count': 1}),
+        '/api/v1/series/4/books' => jsonAnswer([bookJson(1, volume: 1)]),
+        _ => notFound(),
+      },
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('connection.unreachable')), findsOneWidget);
+    expect(cardNamed(volume(1)), findsNothing);
+
+    await tester.tap(
+      find.widgetWithText(FilledButton, english.text('browse.reload')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(cardNamed(volume(1)), findsOneWidget);
+    expect(find.text(english.text('connection.unreachable')), findsNothing);
+  });
 }

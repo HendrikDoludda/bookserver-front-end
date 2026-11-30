@@ -55,6 +55,12 @@ class _BooksScreenState extends State<BooksScreen> {
   late PreferencesController _preferences;
   var _readFilter = ReadFilter.all;
 
+  /// The series as the latest load found it, for the header; null until one is in.
+  Series? _details;
+
+  /// Counts the loads: a series that comes in for any but the latest is out of date.
+  var _loads = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -91,6 +97,32 @@ class _BooksScreenState extends State<BooksScreen> {
     }
   }
 
+  /// Loads the series, then its books; keeps the series of the latest load only, as the list keeps
+  /// its books.
+  // Reads the order and the filter when it runs: a change reloads before this screen builds again.
+  Future<List<Book>> _load() async {
+    final load = ++_loads;
+    final (series, books) = await widget.session.authorized((
+      api,
+      sessionToken,
+    ) async {
+      final browse = BrowseApi(api);
+      return (
+        await browse.series(widget.series.id, sessionToken),
+        await browse.booksOf(
+          widget.series.id,
+          sessionToken,
+          order: _preferences.preferences.bookOrder,
+          read: _readFilter,
+        ),
+      );
+    });
+    if (load == _loads) {
+      _details = series;
+    }
+    return books;
+  }
+
   Future<void> _read(Book book) async {
     await openBook(context, widget.session, book);
     _reload();
@@ -111,16 +143,7 @@ class _BooksScreenState extends State<BooksScreen> {
           : null,
       reloadKey: 'browse.reload',
       reloadOn: _reloads,
-      // Reads the order and the filter when it runs: a change reloads before this screen builds
-      // again.
-      load: () => session.authorized(
-        (api, sessionToken) => BrowseApi(api).booksOf(
-          widget.series.id,
-          sessionToken,
-          order: _preferences.preferences.bookOrder,
-          read: _readFilter,
-        ),
-      ),
+      load: _load,
       actions: [
         SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
@@ -137,7 +160,10 @@ class _BooksScreenState extends State<BooksScreen> {
         current: widget.library,
       ),
       builder: (context, books) => CoverGrid(
-        header: SeriesDetails.of(widget.series, books),
+        header: switch (_details) {
+          final details? => SeriesDetails.of(details),
+          null => null,
+        },
         itemCount: books.length,
         itemBuilder: (context, index) {
           final book = books[index];
@@ -159,13 +185,10 @@ class _BooksScreenState extends State<BooksScreen> {
   }
 }
 
-// The server's author of a book whose file names none.
-const _unknownAuthor = 'Unknown Author';
-
 const _descriptionLines = 4;
 
-/// What is known about a series: its years of release and score, its books' authors, its
-/// description and its books' tags, each author and tag once.
+/// What is known about a series, as its own answer has it: its years of release and score, its
+/// books' authors, its description and its books' tags.
 class SeriesDetails extends StatelessWidget {
   const SeriesDetails._({
     required this.years,
@@ -175,40 +198,22 @@ class SeriesDetails extends StatelessWidget {
     required this.tags,
   });
 
-  /// The details of [series] and its [books]; null when there are none to show.
-  static SeriesDetails? of(Series series, List<Book> books) {
-    final authors = <String>[];
-    final tags = <String>[];
-    for (final book in books) {
-      final author = book.author?.trim() ?? '';
-      if (author.isNotEmpty &&
-          author != _unknownAuthor &&
-          !authors.contains(author)) {
-        authors.add(author);
-      }
-      for (final tag in book.tags) {
-        final known = tags.any(
-          (seen) => seen.toLowerCase() == tag.toLowerCase(),
-        );
-        if (tag.trim().isNotEmpty && !known) {
-          tags.add(tag);
-        }
-      }
-    }
+  /// The details of [series]; null when there are none to show.
+  static SeriesDetails? of(Series series) {
     final description = series.description?.trim() ?? '';
     final details = SeriesDetails._(
       years: (series.startYear, series.endYear),
       score: series.score,
-      authors: authors,
+      authors: series.authors,
       description: description.isEmpty ? null : description,
-      tags: tags,
+      tags: series.tags,
     );
     final none =
         series.startYear == null &&
         series.score == null &&
-        authors.isEmpty &&
+        series.authors.isEmpty &&
         details.description == null &&
-        tags.isEmpty;
+        series.tags.isEmpty;
     return none ? null : details;
   }
 
