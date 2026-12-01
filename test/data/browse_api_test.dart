@@ -202,6 +202,68 @@ void main() {
     },
   );
 
+  test(
+    "a book's own answer brings its description, and a blank one none",
+    () async {
+      for (final (description, expected) in <(Object?, String?)>[
+        ('Guts returns.', 'Guts returns.'),
+        ('  \n ', null),
+        (null, null),
+      ]) {
+        final server = FakeServer(
+          (_) async =>
+              jsonAnswer({...detailsJson(), 'description': description}),
+        );
+
+        final details = await apiFor(server).book(7, 'session-1');
+
+        expect(details.description, expected, reason: '$description');
+      }
+      final older = FakeServer((_) async => jsonAnswer(detailsJson()));
+      expect((await apiFor(older).book(7, 'session-1')).description, isNull);
+    },
+  );
+
+  test(
+    "a list's book says whether it has a description; an older server, no",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {
+            'id': 1,
+            'title': 'A',
+            'format': 'cbz',
+            'volume_number': 1,
+            'chapter_number': null,
+            'has_description': true,
+          },
+          {
+            'id': 2,
+            'title': 'A',
+            'format': 'cbz',
+            'volume_number': 2,
+            'chapter_number': null,
+            'has_description': false,
+          },
+          {
+            'id': 3,
+            'title': 'A',
+            'format': 'cbz',
+            'volume_number': 3,
+            'chapter_number': null,
+          },
+        ]),
+      );
+
+      final books = await apiFor(server).booksOf(2, 'session-1');
+
+      expect(
+        [for (final book in books) book.hasDescription],
+        [true, false, false],
+      );
+    },
+  );
+
   test('a book outside any series has no series id', () async {
     final server = FakeServer(
       (_) async => jsonAnswer(detailsJson(series: null, mode: 'continuous')),

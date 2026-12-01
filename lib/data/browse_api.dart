@@ -205,12 +205,16 @@ class Book {
     this.seriesName,
     this.author,
     this.tags = const [],
+    this.hasDescription = false,
   });
 
   final int id;
   final String title;
   final BookFormat format;
   final int? volume;
+
+  /// Whether it has a description, which only the book's own answer carries ([BookDetails]).
+  final bool hasDescription;
 
   /// As the server stores it: the server's `Unknown Author` when its file names none.
   final String? author;
@@ -248,6 +252,7 @@ class BookDetails {
     required this.seriesId,
     required this.mode,
     this.progress = Progress.none,
+    this.description,
   });
 
   /// Null for a book outside any series.
@@ -259,6 +264,9 @@ class BookDetails {
 
   /// The signed-in user's progress in it.
   final Progress progress;
+
+  /// What the book is about, as plain text; null for none.
+  final String? description;
 }
 
 /// One page of a CBZ or image-folder book.
@@ -467,12 +475,16 @@ class BrowseApi {
           ],
           _ => const [],
         },
+        hasDescription: switch (entry) {
+          {'has_description': true} => true,
+          _ => false,
+        },
       ),
     _ => throw const FormatException('Not a book.'),
   };
 
-  /// The series of the book [bookId], the mode the signed-in user reads it in, and their progress
-  /// in it.
+  /// The series of the book [bookId], the mode the signed-in user reads it in, their progress in
+  /// it, and its description.
   Future<BookDetails> book(int bookId, String sessionToken) async {
     final json = await _client.getJson(
       '/api/v1/books/$bookId',
@@ -486,6 +498,12 @@ class BrowseApi {
         seriesId: series,
         mode: ReadingMode.fromServer(mode),
         progress: _progressIn(json),
+        description: switch (json) {
+          {'description': final String description}
+              when description.trim().isNotEmpty =>
+            description,
+          _ => null,
+        },
       );
     }
     throw const FormatException('Not a book.');

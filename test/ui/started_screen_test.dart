@@ -26,13 +26,14 @@ void main() {
     required int volume,
     String? seriesName,
     int position = 3,
+    bool hasDescription = false,
   }) => {
     'id': id,
     'title': 'Berserk',
     'author': 'Kentaro Miura',
     'format': 'cbz',
     'tags': <String>[],
-    'description': null,
+    'has_description': hasDescription,
     'language': null,
     'page_count': null,
     'series': seriesName == null ? null : 4,
@@ -46,14 +47,18 @@ void main() {
   };
 
   /// A server without libraries whose started books come from [started]; a book marked read or
-  /// unread goes to [mark].
+  /// unread goes to [mark], and book 7's own answer is [details].
   FakeServer startedServer(
     List<Map<String, Object?>> Function() started, {
     Future<http.Response> Function(http.Request request)? mark,
+    Map<String, Object?>? details,
   }) => bookServer(
     (request) => switch (request.url.path) {
       '/api/v1/libraries' => Future.value(jsonAnswer([])),
       '/api/v1/books/started' => Future.value(jsonAnswer(started())),
+      '/api/v1/books/7' when details != null => Future.value(
+        jsonAnswer(details),
+      ),
       final path when mark != null && path.endsWith('/progress') => mark(
         request,
       ),
@@ -181,5 +186,32 @@ void main() {
       {'finished': true},
     ]);
     expect(find.text(english.text('home.continue_empty')), findsOneWidget);
+  });
+
+  testWidgets('a started book with a description offers Info there too', (
+    tester,
+  ) async {
+    final described = startedJson(
+      7,
+      volume: 3,
+      seriesName: 'Berserk',
+      hasDescription: true,
+    );
+    final server = startedServer(
+      () => [described],
+      details: {
+        ...described,
+        'description': 'Guts returns to the Band.',
+        'reading_mode': 'rtl',
+      },
+    );
+    await openStarted(tester, server);
+
+    await tester.longPress(cardNamed(volume(3)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('browse.info')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Guts returns to the Band.'), findsOneWidget);
   });
 }

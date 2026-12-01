@@ -35,6 +35,7 @@ void main() {
     int? volume,
     num? chapter,
     String format = 'cbz',
+    bool hasDescription = false,
     Map<String, Object?> progress = const {
       'position': null,
       'total': null,
@@ -46,7 +47,7 @@ void main() {
     'author': 'Unknown Author',
     'format': format,
     'tags': <String>[],
-    'description': null,
+    'has_description': hasDescription,
     'language': null,
     'page_count': null,
     'series': 4,
@@ -59,10 +60,12 @@ void main() {
   };
 
   /// A server with the library "Manga" (id 3), its one series "alpha" (id 4), and that series'
-  /// books from [answer]; a book marked read or unread goes to [mark]. Nothing has a cover.
+  /// books from [answer]; a book marked read or unread goes to [mark], and book 7's own answer
+  /// comes from [details]. Nothing has a cover.
   FakeServer alphaServer(
     Future<http.Response> Function() answer, {
     Future<http.Response> Function(http.Request request)? mark,
+    Future<http.Response> Function()? details,
   }) => bookServer(
     (request) => switch (request.url.path) {
       '/api/v1/libraries' => Future.value(
@@ -79,6 +82,7 @@ void main() {
         jsonAnswer({'id': 4, 'name': 'alpha', 'book_count': 1}),
       ),
       '/api/v1/series/4/books' => answer(),
+      '/api/v1/books/7' when details != null => details(),
       final path when mark != null && path.endsWith('/progress') => mark(
         request,
       ),
@@ -413,6 +417,108 @@ void main() {
       );
     },
   );
+
+  /// Book 7's own answer, described by [description].
+  http.Response detailsOf(String? description) => jsonAnswer({
+    ...bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
+    'description': description,
+    'reading_mode': 'rtl',
+  });
+
+  testWidgets(
+    'a book with a description offers Info, whose sheet shows its title, volume and description',
+    (tester) async {
+      final server = alphaServer(
+        () async => jsonAnswer([
+          bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
+          bookJson(8, title: 'Berserk', volume: 4),
+        ]),
+        details: () async => detailsOf('Guts returns to the Band.'),
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed(volume(4)));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(english.text('browse.info')),
+        findsNothing,
+        reason: 'a book without a description has none to show',
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed(volume(3)));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('browse.mark_read')), findsOneWidget);
+      await tester.tap(find.text(english.text('browse.info')));
+      await tester.pumpAndSettle();
+
+      final sheet = find.byType(BottomSheet);
+      for (final text in ['Berserk', volume(3), 'Guts returns to the Band.']) {
+        expect(
+          find.descendant(of: sheet, matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+      expect(
+        server.requests.where(
+          (request) => request.url.path == '/api/v1/books/7',
+        ),
+        hasLength(1),
+        reason: 'the list carries no description: the sheet asks the book',
+      );
+    },
+  );
+
+  /// Opens Info on book 7, whose own answer is [answer], and answers the sheet.
+  Future<Finder> infoOf(WidgetTester tester, http.Response answer) async {
+    final server = alphaServer(
+      () async => jsonAnswer([
+        bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
+      ]),
+      details: () async => answer,
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+    await tester.longPress(cardNamed(volume(3)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('browse.info')));
+    await tester.pumpAndSettle();
+    return find.byType(BottomSheet);
+  }
+
+  testWidgets('an Info sheet whose description fails to load says why', (
+    tester,
+  ) async {
+    final sheet = await infoOf(
+      tester,
+      jsonAnswer({'error': 'internal_error'}, 500),
+    );
+
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.text(english.text('errors.internal_error')),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an Info sheet whose description is gone since says so', (
+    tester,
+  ) async {
+    final sheet = await infoOf(tester, detailsOf(null));
+
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.text(english.text('browse.no_description')),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a finished book offers to mark it unread', (tester) async {
     final marks = <Object?>[];

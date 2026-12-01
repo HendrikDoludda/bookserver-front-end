@@ -10,7 +10,7 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/mark_read_menu.dart';
+import 'package:bookserver/ui/book_menu.dart';
 import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -178,7 +178,7 @@ class _BooksScreenState extends State<BooksScreen> {
               finished: book.progress.finished,
               onTap: () => _read(book),
               onLongPress: () =>
-                  offerMark(cardContext, session, book, onMarked: _reload),
+                  offerBookMenu(cardContext, session, book, onMarked: _reload),
             ),
           );
         },

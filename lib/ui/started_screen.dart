@@ -7,7 +7,7 @@ import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/mark_read_menu.dart';
+import 'package:bookserver/ui/book_menu.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
@@ -84,7 +84,7 @@ class _StartedScreenState extends State<StartedScreen> {
               finished: book.progress.finished,
               onTap: () => _read(book),
               onLongPress: () =>
-                  offerMark(cardContext, session, book, onMarked: _reload),
+                  offerBookMenu(cardContext, session, book, onMarked: _reload),
             ),
           );
         },
