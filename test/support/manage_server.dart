@@ -10,8 +10,10 @@ import 'screens.dart';
 /// library, series and folder calls from its own lists, which those calls change as the server
 /// would.
 /// A series' books come from [books], and the covers it has are the paths in [covers]; choosing
-/// or resetting a cover only answers 204. A search of a series' online source finds what
-/// [candidates] holds for its query, and matching a series to an entry only answers 204.
+/// or resetting a cover only answers 204. The online sources are [providers]; a series may be
+/// looked up through [seriesProviders], the first its own. A search finds what [candidates] holds
+/// for `source:query`, else for its query alone, and matching a series to an entry only answers
+/// 204.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -20,6 +22,8 @@ class ManageServer {
     this.books = const {},
     this.covers = const {},
     this.candidates = const {},
+    this.providers = defaultProviders,
+    this.seriesProviders = const ['anilist'],
   }) : libraries = [
          for (final one in libraries) {...one},
        ],
@@ -53,6 +57,12 @@ class ManageServer {
   /// The entries an online source finds, by the query, as
   /// `GET /api/v1/series/{id}/metadata/candidates` sends them; any other query finds none.
   final Map<String, List<Map<String, Object?>>> candidates;
+
+  /// The online sources as `GET /api/v1/metadata/providers` sends them.
+  final List<Map<String, Object?>> providers;
+
+  /// The sources a series may be looked up through, its own first.
+  final List<String> seriesProviders;
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -123,7 +133,9 @@ class ManageServer {
       ('GET', ['series', final id, 'metadata', 'candidates']) => _found(
         id,
         request.url.queryParameters['query'],
+        request.url.queryParameters['provider'],
       ),
+      ('GET', ['metadata', 'providers']) => jsonAnswer(providers),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
       ('POST', ['libraries', final id, 'metadata', final pass])
@@ -140,6 +152,7 @@ class ManageServer {
                   'unmatched': 0,
                   'sensitive': 0,
                   'no_provider': 0,
+                  'key_missing': 0,
                   'failed': 0,
                 },
                 'last': null,
@@ -175,17 +188,21 @@ class ManageServer {
   Map<String, Object?>? _series(String id) =>
       series.where((one) => '${one['id']}' == id).firstOrNull;
 
-  /// What the online source finds for [query], by default the series' name.
-  http.Response _found(String id, String? query) {
+  /// What [provider] — by default the series' own — finds for [query], by default the series'
+  /// name.
+  http.Response _found(String id, String? query, String? provider) {
     final one = _series(id);
     if (one == null) {
       return notFound();
     }
     final searched = query ?? one['name']! as String;
+    final asked = provider ?? seriesProviders.first;
     return jsonAnswer({
-      'provider': 'anilist',
+      'provider': asked,
+      'providers': seriesProviders,
       'query': searched,
-      'candidates': candidates[searched] ?? const [],
+      'candidates':
+          candidates['$asked:$searched'] ?? candidates[searched] ?? const [],
     });
   }
 
@@ -372,13 +389,74 @@ Map<String, Object?> libraryJson(
   String type = 'books',
   String? description,
   bool adultMetadata = false,
+  String? metadataProvider,
 }) => {
   'id': id,
   'name': name,
   'library_type': type,
   'description': description,
   'adult_metadata': adultMetadata,
+  'metadata_provider': metadataProvider,
 };
+
+/// An online source as `GET /api/v1/metadata/providers` sends it.
+Map<String, Object?> providerJson(
+  String name,
+  List<String> libraryTypes, {
+  bool needsKey = false,
+  bool keySet = false,
+}) => {
+  'name': name,
+  'library_types': libraryTypes,
+  'needs_key': needsKey,
+  'key_set': keySet,
+};
+
+/// The online sources as the server lists them today.
+const defaultProviders = [
+  {
+    'name': 'anilist',
+    'library_types': ['manga'],
+    'needs_key': false,
+    'key_set': false,
+  },
+  {
+    'name': 'mangadex',
+    'library_types': ['manga'],
+    'needs_key': false,
+    'key_set': false,
+  },
+  {
+    'name': 'mangaupdates',
+    'library_types': ['manga'],
+    'needs_key': false,
+    'key_set': false,
+  },
+  {
+    'name': 'metron',
+    'library_types': ['comics'],
+    'needs_key': true,
+    'key_set': false,
+  },
+  {
+    'name': 'comicvine',
+    'library_types': ['comics'],
+    'needs_key': true,
+    'key_set': true,
+  },
+  {
+    'name': 'openlibrary',
+    'library_types': ['books'],
+    'needs_key': false,
+    'key_set': false,
+  },
+  {
+    'name': 'wikidata',
+    'library_types': ['books', 'comics', 'manga'],
+    'needs_key': false,
+    'key_set': false,
+  },
+];
 
 /// A folder as `GET /api/v1/directories` sends it.
 Map<String, Object?> directoryJson(int id, String path, {int? libraryId}) => {

@@ -11,6 +11,8 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/mark_read_menu.dart';
+import 'package:bookserver/ui/metadata_source.dart';
+import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
@@ -188,7 +190,7 @@ class _BooksScreenState extends State<BooksScreen> {
 const _descriptionLines = 4;
 
 /// What is known about a series, as its own answer has it: its years of release and score, its
-/// books' authors, its description and its books' tags.
+/// books' authors, its description and its books' tags, and the online source they came from.
 class SeriesDetails extends StatelessWidget {
   const SeriesDetails._({
     required this.years,
@@ -196,10 +198,16 @@ class SeriesDetails extends StatelessWidget {
     required this.authors,
     required this.description,
     required this.tags,
+    required this.provider,
+    required this.openLink,
   });
 
-  /// The details of [series]; null when there are none to show.
-  static SeriesDetails? of(Series series) {
+  /// The details of [series], the credit to its source opening links through [openLink]; null
+  /// when there are none to show.
+  static SeriesDetails? of(
+    Series series, {
+    OpenLink openLink = openExternally,
+  }) {
     final description = series.description?.trim() ?? '';
     final details = SeriesDetails._(
       years: (series.startYear, series.endYear),
@@ -207,13 +215,16 @@ class SeriesDetails extends StatelessWidget {
       authors: series.authors,
       description: description.isEmpty ? null : description,
       tags: series.tags,
+      provider: series.metadataProvider,
+      openLink: openLink,
     );
     final none =
         series.startYear == null &&
         series.score == null &&
         series.authors.isEmpty &&
         details.description == null &&
-        series.tags.isEmpty;
+        series.tags.isEmpty &&
+        series.metadataProvider == null;
     return none ? null : details;
   }
 
@@ -222,6 +233,10 @@ class SeriesDetails extends StatelessWidget {
   final List<String> authors;
   final String? description;
   final List<String> tags;
+
+  /// The server's name of the online source the details came from; null for none.
+  final String? provider;
+  final OpenLink openLink;
 
   @override
   Widget build(BuildContext context) {
@@ -258,6 +273,8 @@ class SeriesDetails extends StatelessWidget {
                     ),
                 ],
               ),
+            if (provider case final provider?)
+              SourceCredit(provider: provider, openLink: openLink),
           ],
         ),
       ),

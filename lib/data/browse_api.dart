@@ -34,6 +34,7 @@ class Series {
     this.startYear,
     this.endYear,
     this.score,
+    this.metadataProvider,
     this.initial,
     this.authors = const [],
     this.tags = const [],
@@ -57,6 +58,10 @@ class Series {
 
   /// What its online source's users make of it, 0 to 100.
   final int? score;
+
+  /// The server's name of the online source its details came from; null for none. Only a series'
+  /// own answer carries it.
+  final String? metadataProvider;
 
   /// The letter the A–Z bar lists it under, `A` to `Z` or `#`, as the server files its name; null
   /// from a server that doesn't.
@@ -357,6 +362,10 @@ class BrowseApi {
       },
       score: switch (entry) {
         {'score': int score} => score,
+        _ => null,
+      },
+      metadataProvider: switch (entry) {
+        {'metadata_provider': String provider} => provider,
         _ => null,
       },
       initial: switch (entry) {

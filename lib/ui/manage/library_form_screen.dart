@@ -1,3 +1,4 @@
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -6,13 +7,15 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
+import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A library's name, type, description, cover and series: for [library], or for a new one when it
-/// is null. A library the server holds also has whether its lookups find adult entries, and starts
-/// the pass that fetches its series' details online. Saving or deleting closes the form with `true`.
+/// is null. A library the server holds also has the online source its series are looked up
+/// through and whether its lookups find adult entries, and starts the pass that fetches its
+/// series' details online. Saving or deleting closes the form with `true`.
 class LibraryFormScreen extends StatefulWidget {
   const LibraryFormScreen({super.key, required this.session, this.library});
 
@@ -32,6 +35,14 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   );
   late var _type = widget.library?.type ?? LibraryType.books;
   late var _adult = widget.library?.adultMetadata ?? false;
+
+  /// The online source picked for the library; null for its type's default, as after a change of
+  /// type.
+  late String? _provider = widget.library?.metadataProvider;
+
+  /// Every online source the server can look series up through; none from a server from before
+  /// the choice.
+  var _sources = const <MetadataProvider>[];
 
   /// The library as the server holds it: the one being edited, or the one this form created
   /// before a later call failed — so saving again changes it instead of creating a second one.
@@ -76,6 +87,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
       final series = await widget.session.authorized(
         (api, token) => ManageApi(api).allSeries(token),
       );
+      final sources = await _loadSources();
       final libraryId = widget.library?.id;
       final held = {
         for (final one in series)
@@ -89,6 +101,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
           ];
           _held = held;
           _chosen = {...held};
+          _sources = sources;
           _loadErrorKey = null;
         });
       }
@@ -104,6 +117,26 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
       }
     }
   }
+
+  /// Every online source; none from a server from before the choice, which doesn't know the call.
+  Future<List<MetadataProvider>> _loadSources() async {
+    try {
+      return await widget.session.authorized(
+        (api, token) => ManageApi(api).metadataProviders(token),
+      );
+    } on ApiException catch (error) {
+      if (error.status == 404) {
+        return const [];
+      }
+      rethrow;
+    }
+  }
+
+  /// The online sources a library of [_type] may use, its default first.
+  List<MetadataProvider> get _sourcesOfType => [
+    for (final source in _sources)
+      if (source.libraryTypes.contains(_type)) source,
+  ];
 
   /// Picks the cover among the ticked series: saving adds them before it sets the cover.
   Future<void> _chooseCover() async {
@@ -138,6 +171,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         : _description.text;
     final type = _type;
     final adult = _adult;
+    final provider = _provider;
     setState(() {
       _busy = true;
       _errorKey = null;
@@ -157,10 +191,15 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         _saved = library;
       } else {
         library = saved;
+        // Only a source the admin picked is sent: after a change of type, the server drops a
+        // choice the new type lacks by itself.
+        final pickedSource =
+            provider != null && provider != saved.metadataProvider;
         if (name != saved.name ||
             type != saved.type ||
             description != saved.description ||
-            adult != saved.adultMetadata) {
+            adult != saved.adultMetadata ||
+            pickedSource) {
           await widget.session.authorized(
             (api, token) => ManageApi(api).changeLibrary(
               token,
@@ -171,6 +210,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
                   ? Change(description)
                   : null,
               adultMetadata: adult != saved.adultMetadata ? adult : null,
+              metadataProvider: pickedSource ? provider : null,
             ),
           );
           _saved = ManagedLibrary(
@@ -180,6 +220,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
             description: description,
             seriesCount: saved.seriesCount,
             adultMetadata: adult,
+            metadataProvider: provider ?? saved.metadataProvider,
           );
         }
       }
@@ -405,8 +446,25 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               ],
               onChanged: _busy
                   ? null
-                  : (type) => setState(() => _type = type ?? _type),
+                  : (type) => setState(() {
+                      if (type != null && type != _type) {
+                        _type = type;
+                        _provider = null;
+                      }
+                    }),
             ),
+            if (_saved != null && _sourcesOfType.isNotEmpty) ...[
+              const SizedBox(height: Spacing.medium),
+              _SourcePicker(
+                // Built anew for each type: a field takes its first value only once.
+                key: ValueKey(_type),
+                sources: _sourcesOfType,
+                picked: _provider,
+                onPicked: _busy
+                    ? null
+                    : (name) => setState(() => _provider = name),
+              ),
+            ],
             const SizedBox(height: Spacing.medium),
             TextField(
               controller: _description,
@@ -494,6 +552,57 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The online sources a library may use, [picked] chosen — the first, its type's default, when it
+/// is none of them.
+class _SourcePicker extends StatelessWidget {
+  const _SourcePicker({
+    super.key,
+    required this.sources,
+    required this.picked,
+    required this.onPicked,
+  });
+
+  final List<MetadataProvider> sources;
+  final String? picked;
+  final ValueChanged<String>? onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final onPicked = this.onPicked;
+    return DropdownButtonFormField<String>(
+      initialValue: sources.any((source) => source.name == picked)
+          ? picked
+          : sources.first.name,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: context.t('manage.metadata_provider'),
+        helperText: context.t('manage.metadata_provider_help'),
+        helperMaxLines: 3,
+      ),
+      items: [
+        for (final source in sources)
+          DropdownMenuItem(
+            value: source.name,
+            child: Text(
+              source.needsKey && !source.keySet
+                  ? context.t('manage.metadata_provider_no_key', {
+                      'provider': sourceName(context, source.name),
+                    })
+                  : sourceName(context, source.name),
+            ),
+          ),
+      ],
+      onChanged: onPicked == null
+          ? null
+          : (name) {
+              if (name != null) {
+                onPicked(name);
+              }
+            },
     );
   }
 }

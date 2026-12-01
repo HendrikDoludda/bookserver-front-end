@@ -211,7 +211,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(server.changes, [
-        'PUT /api/v1/series/4/metadata_source {"external_id":"30002"}',
+        // The entry's id is the searched source's, whatever the series' own is by now.
+        'PUT /api/v1/series/4/metadata_source {"external_id":"30002","provider":"anilist"}',
       ]);
       expect(find.text(english.text('manage.find_metadata')), findsNothing);
       expect(find.text(english.text('manage.edit_series')), findsNothing);
@@ -357,4 +358,131 @@ void main() {
     expect(loaded, ['https://s4.anilist.co/file/bx1.jpg']);
     expect(find.byType(Card), findsNWidgets(3));
   });
+
+  Finder sourcePicker() => find.widgetWithText(
+    DropdownButtonFormField<String>,
+    english.text('manage.metadata_provider'),
+  );
+
+  /// What each search asked the server for: its source and query.
+  List<(String?, String?)> sourceSearches(ManageServer server) => [
+    for (final request in server.fake.requests)
+      if (request.url.path.endsWith('/metadata/candidates'))
+        (
+          request.url.queryParameters['provider'],
+          request.url.queryParameters['query'],
+        ),
+  ];
+
+  ManageServer severalSources() => ManageServer(
+    libraries: [libraryJson(1, 'Manga', type: 'manga')],
+    series: [
+      seriesJson(4, 'Berserk', libraryIds: [1]),
+    ],
+    seriesProviders: const ['anilist', 'mangadex', 'mangaupdates', 'wikidata'],
+    candidates: {
+      'Berserk': [candidateJson('30002', 'Berserk', exactMatch: true)],
+      'mangadex:Berserk': [
+        candidateJson(
+          '801513ba',
+          'Berserk',
+          description: 'Guts, known as the Black Swordsman.',
+          exactMatch: true,
+        ),
+      ],
+      'mangadex:Berserk Max': [candidateJson('42', 'Berserk Max')],
+    },
+  );
+
+  testWidgets(
+    'a series with several sources offers them, its own shown, and another searched when picked',
+    (tester) async {
+      final server = severalSources();
+      await openSearch(tester, server, 'Berserk');
+
+      expect(
+        tester.state<FormFieldState<String>>(sourcePicker()).value,
+        'anilist',
+      );
+      await tester.tap(sourcePicker());
+      await tester.pumpAndSettle();
+      for (final name in ['MangaDex', 'MangaUpdates', 'Wikidata']) {
+        expect(find.text(name), findsOneWidget, reason: name);
+      }
+      await tester.tap(find.text('MangaDex'));
+      await tester.pumpAndSettle();
+
+      expect(sourceSearches(server), [
+        (null, 'Berserk'),
+        ('mangadex', 'Berserk'),
+      ], reason: 'the first asks the series\' own source');
+      expect(onCard('Guts, known as the Black Swordsman.'), findsOneWidget);
+
+      await tester.enterText(searchField(), 'Berserk Max');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(sourceSearches(server).last, (
+        'mangadex',
+        'Berserk Max',
+      ), reason: 'a new search keeps the source picked');
+      expect(onCard('Berserk Max'), findsOneWidget);
+    },
+  );
+
+  testWidgets('using an entry of a source picked names that source', (
+    tester,
+  ) async {
+    final server = severalSources();
+    await openSearch(tester, server, 'Berserk');
+    await tester.tap(sourcePicker());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MangaDex'));
+    await tester.pumpAndSettle();
+
+    await pick(tester, 'Berserk');
+    await tester.tap(
+      find.widgetWithText(FilledButton, english.text('manage.use_metadata')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(server.changes, [
+      'PUT /api/v1/series/4/metadata_source {"external_id":"801513ba","provider":"mangadex"}',
+    ]);
+  });
+
+  testWidgets('a series with one source has no source to pick', (tester) async {
+    await openSearch(tester, berserkServer(), 'Berserk');
+
+    expect(onCard('Berserk'), findsOneWidget);
+    expect(sourcePicker(), findsNothing);
+  });
+
+  testWidgets(
+    'a source that refuses says why, and the picker stays to pick another',
+    (tester) async {
+      final server = severalSources()
+        ..refuse = (request) =>
+            request.url.queryParameters['provider'] == 'wikidata'
+            ? jsonAnswer({'error': 'provider_unavailable'}, 502)
+            : null;
+      await openSearch(tester, server, 'Berserk');
+      await tester.tap(sourcePicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wikidata'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('errors.provider_unavailable')),
+        findsOneWidget,
+      );
+      expect(find.byType(Card), findsNothing);
+      await tester.tap(sourcePicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MangaDex').last);
+      await tester.pumpAndSettle();
+
+      expect(onCard('Guts, known as the Black Swordsman.'), findsOneWidget);
+    },
+  );
 }

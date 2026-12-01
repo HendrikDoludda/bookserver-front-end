@@ -746,12 +746,15 @@ void main() {
         'book_count': 3,
         'finished_count': 2,
         'score': 87,
+        'metadata_provider': 'mangaupdates',
         'authors': ['Naoki Urasawa', 'Takashi Nagasaki'],
         'tags': ['Sci-Fi', 7, 'Mystery'],
       }),
     );
 
     final series = await apiFor(server).series(4, 'session-1');
+
+    expect(series.metadataProvider, 'mangaupdates');
 
     expectGet(server, '/api/v1/series/4');
     expect(
@@ -785,6 +788,7 @@ void main() {
 
     expect(series.authors, isEmpty);
     expect(series.tags, isEmpty);
+    expect(series.metadataProvider, isNull, reason: 'nor a source');
   });
 
   test('refuses a series of another shape', () async {

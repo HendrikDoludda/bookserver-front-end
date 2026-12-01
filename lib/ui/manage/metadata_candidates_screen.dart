@@ -5,12 +5,13 @@ import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What the online source of [series] finds: searched for by the series' name at first, then by
-/// what the admin types. Picking an entry asks, then matches the series to it and closes the screen
-/// with `true`.
+/// What an online source finds for [series]: its own source at first, then the one the admin picks
+/// among those it may use; searched for by the series' name at first, then by what the admin
+/// types. Picking an entry asks, then matches the series to it and closes the screen with `true`.
 class MetadataCandidatesScreen extends StatefulWidget {
   const MetadataCandidatesScreen({
     super.key,
@@ -31,6 +32,13 @@ class _MetadataCandidatesScreenState extends State<MetadataCandidatesScreen> {
 
   /// What the last search found; null before it answered, and after it failed.
   List<MetadataCandidate>? _found;
+
+  /// The source searched; null for the series' own, until the first answer names it.
+  String? _provider;
+
+  /// Every source the series may be looked up through, its own first, as the first answer lists
+  /// them.
+  var _providers = const <String>[];
   var _busy = false;
   String? _errorKey;
 
@@ -48,15 +56,32 @@ class _MetadataCandidatesScreenState extends State<MetadataCandidatesScreen> {
 
   Future<void> _search() => _run(() async {
     final query = _query.text;
+    final provider = _provider;
     final found = await widget.session.authorized(
-      (api, token) =>
-          ManageApi(api)
-              .metadataCandidates(token, widget.series.id, query: query),
+      (api, token) => ManageApi(api).metadataCandidates(
+        token,
+        widget.series.id,
+        query: query,
+        provider: provider,
+      ),
     );
     if (mounted) {
-      setState(() => _found = found);
+      setState(() {
+        _found = found.candidates;
+        _provider = found.provider;
+        _providers = found.providers;
+      });
     }
   }, onFailure: () => _found = null);
+
+  /// Searches [provider] instead, for what the search field holds.
+  void _switchTo(String provider) {
+    if (provider == _provider) {
+      return;
+    }
+    setState(() => _provider = provider);
+    _search();
+  }
 
   Future<void> _use(MetadataCandidate candidate) async {
     final confirmed = await confirmDelete(
@@ -69,11 +94,15 @@ class _MetadataCandidatesScreenState extends State<MetadataCandidatesScreen> {
     if (!confirmed || !mounted) {
       return;
     }
+    final provider = _provider;
     await _run(() async {
       await widget.session.authorized(
-        (api, token) => ManageApi(
-          api,
-        ).chooseMetadataSource(token, widget.series.id, candidate.externalId),
+        (api, token) => ManageApi(api).chooseMetadataSource(
+          token,
+          widget.series.id,
+          candidate.externalId,
+          provider: provider,
+        ),
       );
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -122,6 +151,32 @@ class _MetadataCandidatesScreenState extends State<MetadataCandidatesScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(Spacing.medium),
                 children: [
+                  if (_providers.length > 1) ...[
+                    DropdownButtonFormField<String>(
+                      // Built anew for each source: a field takes its first value only once.
+                      key: ValueKey(_provider),
+                      initialValue: _provider,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: context.t('manage.metadata_provider'),
+                      ),
+                      items: [
+                        for (final provider in _providers)
+                          DropdownMenuItem(
+                            value: provider,
+                            child: Text(sourceName(context, provider)),
+                          ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (provider) {
+                              if (provider != null) {
+                                _switchTo(provider);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: Spacing.medium),
+                  ],
                   TextField(
                     controller: _query,
                     enabled: !_busy,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/two_factor_setup_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

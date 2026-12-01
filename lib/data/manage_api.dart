@@ -24,6 +24,7 @@ class ManagedLibrary {
     required this.description,
     required this.seriesCount,
     this.adultMetadata = false,
+    this.metadataProvider,
   });
 
   final int id;
@@ -34,6 +35,11 @@ class ManagedLibrary {
 
   /// Online lookups of its series also find entries the source marks as adult.
   final bool adultMetadata;
+
+  /// The server's name of the online source its series are looked up through: the one an admin
+  /// chose, else its type's default; null for a type no source covers, and from a server from
+  /// before the choice.
+  final String? metadataProvider;
 }
 
 /// A series as an admin manages it.
@@ -74,6 +80,40 @@ class ManagedDirectory {
 
   /// The library its series join; null for none.
   final int? libraryId;
+}
+
+/// An online source the server can look series up through, as an admin picks one.
+class MetadataProvider {
+  const MetadataProvider({
+    required this.name,
+    required this.libraryTypes,
+    required this.needsKey,
+    required this.keySet,
+  });
+
+  /// The server's name for it, such as `anilist`.
+  final String name;
+
+  /// The library types whose series it may describe.
+  final List<LibraryType> libraryTypes;
+
+  /// It answers only with the admin's own key, and whether one is set.
+  final bool needsKey;
+  final bool keySet;
+}
+
+/// What a series' online source found: the source asked, every source the series may be looked up
+/// through — its own first — and the entries, best first.
+class MetadataCandidates {
+  const MetadataCandidates({
+    required this.provider,
+    required this.providers,
+    required this.candidates,
+  });
+
+  final String provider;
+  final List<String> providers;
+  final List<MetadataCandidate> candidates;
 }
 
 /// An entry a series' online source found for it, as an admin picks one.
@@ -160,6 +200,7 @@ class ManageApi {
     LibraryType? type,
     Change<String?>? description,
     bool? adultMetadata,
+    String? metadataProvider,
   }) async {
     await _client.patchJson(
       '/api/v1/libraries/$libraryId',
@@ -169,6 +210,7 @@ class ManageApi {
         // A `Change(null)` sends null, which clears the description.
         if (description != null) 'description': description.value,
         'adult_metadata': ?adultMetadata,
+        'metadata_provider': ?metadataProvider,
       },
       bearer: sessionToken,
     );
@@ -318,42 +360,67 @@ class ManageApi {
     );
   }
 
-  /// What the series' online source finds for [query] — the series' name when null — best first.
-  /// Refused with `sensitive_item` or `no_metadata_provider` for a series that is never looked up
-  /// online, `invalid_query` for a query of no or over 200 characters, and
-  /// `provider_rate_limited` or `provider_unavailable` while the source can't be asked.
-  Future<List<MetadataCandidate>> metadataCandidates(
+  /// Every online source the server can look series up through, the most specialised first. A
+  /// server from before the choice answers `not_found`.
+  Future<List<MetadataProvider>> metadataProviders(String sessionToken) =>
+      _list('/api/v1/metadata/providers', sessionToken, _provider);
+
+  /// What [provider] — the series' own source when null — finds for [query] — the series' name
+  /// when null. Refused with `sensitive_item` or `no_metadata_provider` for a series that is never
+  /// looked up online, `invalid_metadata_provider` for a source the series may not use,
+  /// `provider_key_missing` for one without its key, `invalid_query` for a query of no or over 200
+  /// characters, and `provider_rate_limited`, `provider_unavailable` or `provider_key_refused`
+  /// while the source can't be asked.
+  Future<MetadataCandidates> metadataCandidates(
     String sessionToken,
     int seriesId, {
     String? query,
+    String? provider,
   }) async {
+    final parameters = {'query': ?query, 'provider': ?provider};
     final path = Uri(
       path: '/api/v1/series/$seriesId/metadata/candidates',
-      queryParameters: query == null ? null : {'query': query},
+      // An empty map would still write the `?`.
+      queryParameters: parameters.isEmpty ? null : parameters,
     ).toString();
     final answer = await _client
         .withTimeout(sourceTimeout)
         .getJson(path, bearer: sessionToken);
     return switch (answer) {
-      {'candidates': final List<Object?> candidates} => [
-        for (final candidate in candidates) _candidate(candidate),
-      ],
+      {
+        'provider': final String asked,
+        'candidates': final List<Object?> candidates,
+      } =>
+        MetadataCandidates(
+          provider: asked,
+          // A server from before the choice names only the series' own source.
+          providers: switch (answer) {
+            {'providers': final List<Object?> providers} => _texts(providers),
+            {'providers': _} => throw const FormatException('Not sources.'),
+            _ => [asked],
+          },
+          candidates: [
+            for (final candidate in candidates) _candidate(candidate),
+          ],
+        ),
       _ => throw const FormatException('Not a list of candidates.'),
     };
   }
 
-  /// Matches the series to the entry [externalId] of its online source: every detail the entry
-  /// has replaces the series' and its books', and its cover becomes the series' cover.
+  /// Matches the series to the entry [externalId] of [provider] — its own source when null: every
+  /// detail the entry has replaces the series' and its books', and its cover becomes the series'
+  /// cover.
   Future<void> chooseMetadataSource(
     String sessionToken,
     int seriesId,
-    String externalId,
-  ) async {
+    String externalId, {
+    String? provider,
+  }) async {
     await _client
         .withTimeout(sourceTimeout)
         .putJson(
           '/api/v1/series/$seriesId/metadata_source',
-          body: {'external_id': externalId},
+          body: {'external_id': externalId, 'provider': ?provider},
           bearer: sessionToken,
         );
   }
@@ -421,8 +488,30 @@ class ManageApi {
           {'adult_metadata': final bool on} => on,
           _ => false,
         },
+        metadataProvider: switch (json) {
+          {'metadata_provider': final String provider} => provider,
+          _ => null,
+        },
       ),
     _ => throw const FormatException('Not a library.'),
+  };
+
+  static MetadataProvider _provider(Object? json) => switch (json) {
+    {
+      'name': final String name,
+      'library_types': final List<Object?> types,
+      'needs_key': final bool needsKey,
+      'key_set': final bool keySet,
+    } =>
+      MetadataProvider(
+        name: name,
+        libraryTypes: [
+          for (final type in _texts(types)) LibraryType.fromServer(type),
+        ],
+        needsKey: needsKey,
+        keySet: keySet,
+      ),
+    _ => throw const FormatException('Not an online source.'),
   };
 
   static ManagedSeries _series(Object? json) => switch (json) {

@@ -3,19 +3,13 @@ import 'package:bookserver/data/two_factor_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/form_page.dart';
+import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/qr_code.dart';
 import 'package:bookserver/ui/recovery_codes_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-/// Opens [link] in the app that handles it; `false` when no app does.
-typedef OpenLink = Future<bool> Function(Uri link);
-
-Future<bool> _openExternally(Uri link) =>
-    launchUrl(link, mode: LaunchMode.externalApplication);
 
 /// Turns two-factor authentication on: starts a setup, shows it as a QR code and as a setup key,
 /// and turns it on with a code from the app and the password. Goes on to the recovery codes.
@@ -23,7 +17,7 @@ class TwoFactorSetupScreen extends StatefulWidget {
   const TwoFactorSetupScreen({
     super.key,
     required this.session,
-    this.openLink = _openExternally,
+    this.openLink = openExternally,
   });
 
   final SessionController session;

@@ -93,6 +93,23 @@ void main() {
     );
   });
 
+  test('a library names the source its series are looked up through; an older server, none', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {...library(), 'metadata_provider': 'wikidata'},
+        {...library(id: 4, type: 'others'), 'metadata_provider': null},
+        library(id: 5),
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect(
+      [for (final one in libraries) one.metadataProvider],
+      ['wikidata', null, null],
+    );
+  });
+
   test('fetchLibraryMetadata starts the library\'s pass with a POST', () async {
     final server = FakeServer(
       (_) async => jsonAnswer({'current': null, 'last': null}, 202),
@@ -132,6 +149,7 @@ void main() {
         return switch (request.method) {
           'PUT' => http.Response('', 204),
           _ when request.url.path.endsWith('/candidates') => jsonAnswer({
+            'provider': 'anilist',
             'candidates': [],
           }),
           _ => jsonAnswer([library()]),
@@ -145,7 +163,10 @@ void main() {
         ),
       );
 
-      expect(await api.metadataCandidates('session-1', 4), isEmpty);
+      expect(
+        (await api.metadataCandidates('session-1', 4)).candidates,
+        isEmpty,
+      );
       await api.chooseMetadataSource('session-1', 4, '30002');
       await expectLater(
         api.libraries('session-1'),
@@ -207,6 +228,11 @@ void main() {
       (
         (api) => api.changeLibrary('session-1', 3, adultMetadata: false),
         {'adult_metadata': false},
+      ),
+      (
+        (api) =>
+            api.changeLibrary('session-1', 3, metadataProvider: 'mangadex'),
+        {'metadata_provider': 'mangadex'},
       ),
     ]) {
       final server = FakeServer((_) async => jsonAnswer(library()));
@@ -541,8 +567,13 @@ void main() {
       }),
     );
 
-    final [berserk, prototype] = await apiFor(server)
-        .metadataCandidates('session-1', 4);
+    final found = await apiFor(server).metadataCandidates('session-1', 4);
+    final [berserk, prototype] = found.candidates;
+
+    expect(found.provider, 'anilist');
+    expect(found.providers, [
+      'anilist',
+    ], reason: 'a server from before the choice names only the series\' own');
 
     expect(berserk.externalId, '30002');
     expect(berserk.title, 'Berserk');
@@ -578,7 +609,7 @@ void main() {
       final found = await apiFor(server)
           .metadataCandidates('session-1', 4, query: 'Berserk & co?=#1 ベルセルク');
 
-      expect(found, isEmpty);
+      expect(found.candidates, isEmpty);
       expect(
         onlyRequest(server).url.path,
         '/api/v1/series/4/metadata/candidates',
@@ -600,21 +631,127 @@ void main() {
     expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
   });
 
+  test('metadataCandidates asks the source given, and reads the sources the series may use', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({
+        'provider': 'mangadex',
+        'providers': ['anilist', 'mangadex', 'mangaupdates', 'wikidata'],
+        'query': 'Berserk',
+        'candidates': [candidate()],
+      }),
+    );
+
+    final found = await apiFor(server)
+        .metadataCandidates('session-1', 4, provider: 'mangadex');
+
+    expect(found.provider, 'mangadex');
+    expect(found.providers, [
+      'anilist',
+      'mangadex',
+      'mangaupdates',
+      'wikidata',
+    ]);
+    expect(found.candidates.single.externalId, '30002');
+    expect(onlyRequest(server).url.queryParameters, {'provider': 'mangadex'});
+  });
+
+  test(
+    'chooseMetadataSource names the source given, and none when not',
+    () async {
+      for (final (provider, body) in <(String?, Object)>[
+        ('mangadex', {'external_id': '30002', 'provider': 'mangadex'}),
+        (null, {'external_id': '30002'}),
+      ]) {
+        final server = FakeServer((_) async => http.Response('', 204));
+
+        await apiFor(server)
+            .chooseMetadataSource('session-1', 4, '30002', provider: provider);
+
+        expect(jsonDecode(onlyRequest(server).body), body, reason: '$provider');
+      }
+    },
+  );
+
+  test(
+    'metadataProviders reads each source with its library types and key',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {
+            'name': 'anilist',
+            'library_types': ['manga'],
+            'needs_key': false,
+            'key_set': false,
+          },
+          {
+            'name': 'metron',
+            'library_types': ['comics', 'atlases'],
+            'needs_key': true,
+            'key_set': true,
+          },
+        ]),
+      );
+
+      final [anilist, metron] = await apiFor(server)
+          .metadataProviders('session-1');
+
+      expect(anilist.name, 'anilist');
+      expect(anilist.libraryTypes, [LibraryType.manga]);
+      expect((anilist.needsKey, anilist.keySet), (false, false));
+      expect(metron.libraryTypes, [LibraryType.comics, LibraryType.others]);
+      expect((metron.needsKey, metron.keySet), (true, true));
+      expect(onlyRequest(server).url.path, '/api/v1/metadata/providers');
+      expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+    },
+  );
+
+  test('sources in the wrong shape are a FormatException', () async {
+    for (final answer in <Object?>[
+      {'name': 'anilist'},
+      [
+        {
+          'name': 'anilist',
+          'library_types': 'manga',
+          'needs_key': false,
+          'key_set': false,
+        },
+      ],
+      [
+        {
+          'name': 'anilist',
+          'library_types': ['manga'],
+          'needs_key': 'no',
+          'key_set': false,
+        },
+      ],
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).metadataProviders('session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
   test('candidates in the wrong shape are a FormatException', () async {
     for (final answer in <Object?>[
       [candidate()],
-      {'candidates': null},
+      {'provider': 'anilist', 'candidates': null},
       {
+        'provider': 'anilist',
         'candidates': [
           {...candidate(), 'external_id': 30002},
         ],
       },
       {
+        'provider': 'anilist',
         'candidates': [
           {...candidate(), 'authors': 'Kentarou Miura'},
         ],
       },
       {
+        'provider': 'anilist',
         'candidates': [
           {
             ...candidate(),
@@ -623,9 +760,18 @@ void main() {
         ],
       },
       {
+        'provider': 'anilist',
         'candidates': [
           {...candidate()}..remove('exact_match'),
         ],
+      },
+      {'candidates': []},
+      {'provider': 3, 'candidates': []},
+      {'provider': 'anilist', 'providers': 'anilist', 'candidates': []},
+      {
+        'provider': 'anilist',
+        'providers': [1],
+        'candidates': [],
       },
     ]) {
       final server = FakeServer((_) async => jsonAnswer(answer));

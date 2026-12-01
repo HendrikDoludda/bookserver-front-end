@@ -1,4 +1,5 @@
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -362,7 +363,13 @@ void main() {
 
   ManageServer mangaServer({bool adultMetadata = false}) => ManageServer(
     libraries: [
-      libraryJson(1, 'Manga', type: 'manga', adultMetadata: adultMetadata),
+      libraryJson(
+        1,
+        'Manga',
+        type: 'manga',
+        adultMetadata: adultMetadata,
+        metadataProvider: 'anilist',
+      ),
     ],
     series: [
       seriesJson(4, 'Berserk', libraryIds: [1]),
@@ -571,4 +578,147 @@ void main() {
     );
     expect(find.text(english.text('manage.edit_library')), findsOneWidget);
   });
+
+  Finder sourcePicker() => find.widgetWithText(
+    DropdownButtonFormField<String>,
+    english.text('manage.metadata_provider'),
+  );
+
+  /// The source the form's picker holds.
+  String? pickedSource(WidgetTester tester) =>
+      tester.state<FormFieldState<String>>(sourcePicker()).value;
+
+  Future<void> pickInForm(
+    WidgetTester tester,
+    Finder field,
+    String text,
+  ) async {
+    await tapInForm(tester, field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(text).last);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'a saved library offers its type\'s sources, its own picked, one without its key marked',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [
+          libraryJson(
+            1,
+            'Funnies',
+            type: 'comics',
+            metadataProvider: 'wikidata',
+          ),
+        ],
+      );
+      await openLibraries(tester, server);
+      await tester.tap(find.text('Funnies'));
+      await tester.pumpAndSettle();
+
+      expect(pickedSource(tester), 'wikidata');
+      expect(
+        find.text(english.text('manage.metadata_provider_help')),
+        findsOneWidget,
+      );
+      await tapInForm(tester, sourcePicker());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          english.text('manage.metadata_provider_no_key', {
+            'provider': 'Metron',
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Comic Vine'), findsOneWidget, reason: 'its key is set');
+      expect(find.text('AniList'), findsNothing, reason: 'no comics source');
+    },
+  );
+
+  testWidgets('a source picked is sent with the form, and only then', (
+    tester,
+  ) async {
+    final server = mangaServer();
+    await openManga(tester, server);
+    expect(pickedSource(tester), 'anilist');
+
+    await pickInForm(tester, sourcePicker(), 'MangaDex');
+    expect(server.changes, isEmpty, reason: 'nothing is sent before Save');
+    await save(tester);
+
+    expect(server.changes, [
+      'PATCH /api/v1/libraries/1 {"metadata_provider":"mangadex"}',
+    ]);
+  });
+
+  testWidgets(
+    'a new type offers its own sources, its default first, and sends no source unless one is picked',
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+      final typeField = find.widgetWithText(
+        DropdownButtonFormField<LibraryType>,
+        english.text('manage.type'),
+      );
+
+      await pickInForm(tester, typeField, english.text('manage.type_books'));
+
+      expect(pickedSource(tester), 'openlibrary');
+      await save(tester);
+      expect(server.changes, [
+        'PATCH /api/v1/libraries/1 {"library_type":"books"}',
+      ], reason: 'the server drops a source the new type lacks by itself');
+    },
+  );
+
+  testWidgets(
+    'a type no source covers, and a new library, have no source to pick',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Papers', type: 'documents')],
+      );
+      await openLibraries(tester, server);
+      await tester.tap(find.text('Papers'));
+      await tester.pumpAndSettle();
+
+      expect(adultSwitch(), findsOneWidget, reason: 'the form is there');
+      expect(sourcePicker(), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await newLibrary(tester, 'More manga');
+      expect(sourcePicker(), findsNothing);
+    },
+  );
+
+  testWidgets('a server from before the choice has no source to pick', (
+    tester,
+  ) async {
+    final older = mangaServer()
+      ..refuse = (request) =>
+          request.url.path == '/api/v1/metadata/providers' ? notFound() : null;
+    await openManga(tester, older);
+
+    expect(adultSwitch(), findsOneWidget, reason: 'the form is there');
+    expect(sourcePicker(), findsNothing);
+  });
+
+  testWidgets(
+    'a list of sources that fails for another reason fails the form',
+    (tester) async {
+      final failing = mangaServer()
+        ..refuse = (request) => request.url.path == '/api/v1/metadata/providers'
+            ? jsonAnswer({'error': 'internal_error'}, 500)
+            : null;
+      await openManga(tester, failing);
+
+      expect(find.text(english.text('errors.internal_error')), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, english.text('manage.reload')),
+        findsOneWidget,
+      );
+    },
+  );
 }

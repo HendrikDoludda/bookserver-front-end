@@ -489,6 +489,7 @@ void main() {
     int? start,
     int? end,
     int? score,
+    String? metadataProvider,
     List<String> authors = const [],
     List<String> tags = const [],
     List<Map<String, Object?>> books = const [],
@@ -510,6 +511,7 @@ void main() {
         'book_count': books.length,
         'finished_count': 0,
         'score': score,
+        'metadata_provider': metadataProvider,
         'authors': authors,
         'tags': tags,
       }),
@@ -627,6 +629,27 @@ void main() {
       expect(cardNamed(volume(1)), findsOneWidget);
     },
   );
+
+  testWidgets('a series credits the online source its details came from', (
+    tester,
+  ) async {
+    await openAlpha(
+      tester,
+      describedServer(
+        description: 'His name is Guts.',
+        metadataProvider: 'mangaupdates',
+        books: [writtenBy(1, 'Miura Kentaro')],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        english.text('browse.details_from', {'provider': 'MangaUpdates'}),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a series known only by its score shows that above its books', (
     tester,
