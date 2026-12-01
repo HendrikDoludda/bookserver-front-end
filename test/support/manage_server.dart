@@ -13,7 +13,8 @@ import 'screens.dart';
 /// or resetting a cover only answers 204. The online sources are [providers]; a series may be
 /// looked up through [seriesProviders], the first its own. A search finds what [candidates] holds
 /// for `source:query`, else for its query alone, and matching a series to an entry only answers
-/// 204.
+/// 204. The contact is [appContact], else [serverContact]; unless [knowsContact] is false, as on
+/// a server from before it, whose contact calls answer 404.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -24,6 +25,9 @@ class ManageServer {
     this.candidates = const {},
     List<Map<String, Object?>> providers = defaultProviders,
     this.seriesProviders = const ['anilist'],
+    this.serverContact,
+    this.appContact,
+    this.knowsContact = true,
   }) : providers = [
          for (final one in providers) {...one},
        ],
@@ -67,6 +71,15 @@ class ManageServer {
 
   /// The sources a series may be looked up through, its own first.
   final List<String> seriesProviders;
+
+  /// The contact the server was started with.
+  final String? serverContact;
+
+  /// The contact set in the app; setting or removing it changes this.
+  String? appContact;
+
+  /// Whether it knows `/api/v1/metadata/contact`.
+  final bool knowsContact;
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -147,6 +160,18 @@ class ManageServer {
       ('DELETE', ['metadata', 'providers', final name, 'key']) => _removeKey(
         name,
       ),
+      ('GET', ['metadata', 'contact']) when knowsContact => jsonAnswer({
+        'contact': appContact ?? serverContact,
+        'from': appContact != null
+            ? 'app'
+            : serverContact != null
+            ? 'server'
+            : null,
+      }),
+      ('PUT', ['metadata', 'contact']) when knowsContact => _setContact(
+        body['contact'],
+      ),
+      ('DELETE', ['metadata', 'contact']) when knowsContact => _removeContact(),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
       ('POST', ['libraries', final id, 'metadata', final pass])
@@ -227,15 +252,37 @@ class ManageServer {
     if (source == null) {
       return notFound();
     }
-    final trimmed = key is String ? key.trim() : '';
-    final printable = trimmed.codeUnits.every(
-      (unit) => unit >= 0x20 && unit <= 0x7e,
-    );
-    if (trimmed.isEmpty || trimmed.length > 200 || !printable) {
+    if (_checked(key) == null) {
       return jsonAnswer({'error': 'invalid_provider_key'}, 400);
     }
     source['key_set'] = true;
     return http.Response('', 204);
+  }
+
+  /// Takes [contact] as the server does, as it takes a key.
+  http.Response _setContact(Object? contact) {
+    final checked = _checked(contact);
+    if (checked == null) {
+      return jsonAnswer({'error': 'invalid_metadata_contact'}, 400);
+    }
+    appContact = checked;
+    return http.Response('', 204);
+  }
+
+  http.Response _removeContact() {
+    appContact = null;
+    return http.Response('', 204);
+  }
+
+  /// [given] trimmed, when it is 1 to 200 printable ASCII characters.
+  static String? _checked(Object? given) {
+    final trimmed = given is String ? given.trim() : '';
+    final printable = trimmed.codeUnits.every(
+      (unit) => unit >= 0x20 && unit <= 0x7e,
+    );
+    return trimmed.isEmpty || trimmed.length > 200 || !printable
+        ? null
+        : trimmed;
   }
 
   http.Response _removeKey(String name) {

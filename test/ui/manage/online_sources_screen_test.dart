@@ -1,5 +1,6 @@
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/manage/metadata_contact_screen.dart';
 import 'package:bookserver/ui/manage/provider_key_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,15 +61,6 @@ void main() {
         findsOneWidget,
       );
       expect(
-        rowSays(
-          'Wikidata',
-          english.text('manage.source_types', {
-            'types': 'Books, Comics, Manga',
-          }),
-        ),
-        findsOneWidget,
-      );
-      expect(
         rowSays('Metron', english.text('manage.key_missing')),
         findsOneWidget,
       );
@@ -88,6 +80,17 @@ void main() {
         find.byType(ProviderKeyScreen),
         findsNothing,
         reason: 'it has no key to set',
+      );
+
+      await tester.scrollUntilVisible(row('Wikidata'), 100);
+      expect(
+        rowSays(
+          'Wikidata',
+          english.text('manage.source_types', {
+            'types': 'Books, Comics, Manga',
+          }),
+        ),
+        findsOneWidget,
       );
     },
   );
@@ -182,6 +185,171 @@ void main() {
       findsOneWidget,
     );
   });
+
+  String contactName() => english.text('manage.contact');
+
+  Finder contactRow() => row(contactName());
+
+  Finder contactField() =>
+      find.widgetWithText(TextField, english.text('manage.contact_field'));
+
+  Finder removeContact() => find.widgetWithText(
+    OutlinedButton,
+    english.text('manage.remove_contact'),
+  );
+
+  testWidgets(
+    'Your contact comes first, and says while there is none that lookups go slower',
+    (tester) async {
+      await openSources(tester, ManageServer());
+
+      expect(
+        rowSays(contactName(), english.text('manage.contact_none')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(contactRow()).dy,
+        lessThan(tester.getTopLeft(row('AniList')).dy),
+      );
+    },
+  );
+
+  testWidgets(
+    'setting a contact sends it as typed, closes the screen, and the list shows it as set in the app',
+    (tester) async {
+      final server = ManageServer();
+      await openSources(tester, server);
+      await tester.tap(contactRow());
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, english.text('manage.save')),
+            )
+            .onPressed,
+        isNull,
+        reason: 'nothing typed yet',
+      );
+      expect(removeContact(), findsNothing, reason: 'none to remove');
+      expect(
+        tester.widget<TextField>(contactField()).obscureText,
+        isFalse,
+        reason: 'a contact is no secret',
+      );
+      await tester.enterText(contactField(), ' alice@example.org ');
+      await tester.pump();
+      await save(tester);
+
+      expect(server.changes, [
+        'PUT /api/v1/metadata/contact {"contact":" alice@example.org "}',
+      ]);
+      expect(find.byType(MetadataContactScreen), findsNothing);
+      expect(rowSays(contactName(), 'alice@example.org'), findsOneWidget);
+      expect(
+        rowSays(contactName(), english.text('manage.contact_from_app')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('a contact the server refuses says why, and the screen stays', (
+    tester,
+  ) async {
+    final server = ManageServer();
+    await openSources(tester, server);
+    await tester.tap(contactRow());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(contactField(), 'jörg@example.org');
+    await tester.pump();
+    await save(tester);
+
+    expect(
+      find.text(english.text('errors.invalid_metadata_contact')),
+      findsOneWidget,
+    );
+    expect(find.byType(MetadataContactScreen), findsOneWidget);
+    expect(server.appContact, isNull);
+  });
+
+  testWidgets(
+    'the start-up setting\'s contact is shown with a note, the field starts empty, and there is nothing to remove',
+    (tester) async {
+      await openSources(
+        tester,
+        ManageServer(serverContact: 'server@example.org'),
+      );
+      expect(rowSays(contactName(), 'server@example.org'), findsOneWidget);
+      expect(
+        rowSays(contactName(), english.text('manage.contact_from_server')),
+        findsOneWidget,
+      );
+
+      await tester.tap(contactRow());
+      await tester.pumpAndSettle();
+
+      expect(find.text('server@example.org'), findsOneWidget);
+      expect(
+        find.text(english.text('manage.contact_server_note')),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(contactField()).controller!.text, '');
+      expect(removeContact(), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'removing the app\'s contact asks first, and then the start-up setting\'s counts again',
+    (tester) async {
+      final server = ManageServer(
+        serverContact: 'server@example.org',
+        appContact: 'app@example.org',
+      );
+      await openSources(tester, server);
+      await tester.tap(contactRow());
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(contactField()).controller!.text,
+        'app@example.org',
+        reason: 'the app\'s own starts in the field',
+      );
+
+      await tester.tap(removeContact());
+      await tester.pumpAndSettle();
+      expect(
+        find.text(english.text('manage.remove_contact_question')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+      expect(server.changes, isEmpty);
+
+      await tester.tap(removeContact());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('manage.remove')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(server.changes, ['DELETE /api/v1/metadata/contact']);
+      expect(rowSays(contactName(), 'server@example.org'), findsOneWidget);
+      expect(
+        rowSays(contactName(), english.text('manage.contact_from_server')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'a server from before the contact lists its sources without a contact row',
+    (tester) async {
+      await openSources(tester, ManageServer(knowsContact: false));
+
+      expect(contactRow(), findsNothing);
+      expect(row('AniList'), findsOneWidget);
+    },
+  );
 
   /// The key screen of [source] alone, its links opened into [opened].
   Future<void> keyScreen(

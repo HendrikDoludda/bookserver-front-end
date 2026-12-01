@@ -731,6 +731,74 @@ void main() {
     },
   );
 
+  test('metadataContact reads the contact and where it comes from, and none as null', () async {
+    for (final (answer, expected)
+        in <(Map<String, Object?>, (String, ContactSource)?)>[
+          ({'contact': null, 'from': null}, null),
+          (
+            {'contact': 'a@example.org', 'from': 'app'},
+            ('a@example.org', ContactSource.app),
+          ),
+          (
+            {'contact': 's@example.org', 'from': 'server'},
+            ('s@example.org', ContactSource.server),
+          ),
+        ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+
+      final contact = await apiFor(server).metadataContact('session-1');
+
+      expect(
+        contact == null ? null : (contact.contact, contact.from),
+        expected,
+        reason: '$answer',
+      );
+      expect(onlyRequest(server).url.path, '/api/v1/metadata/contact');
+      expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+    }
+  });
+
+  test('a contact in the wrong shape is a FormatException', () async {
+    for (final answer in <Object?>[
+      <Object?>[],
+      {'contact': 'a@example.org'},
+      {'contact': 'a@example.org', 'from': null},
+      {'contact': null, 'from': 'app'},
+      {'contact': 'a@example.org', 'from': 'environment'},
+      {'contact': 7, 'from': 'app'},
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).metadataContact('session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
+  test('setMetadataContact puts the contact as typed', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).setMetadataContact('session-1', ' a@example.org ');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'PUT');
+    expect(request.url.path, '/api/v1/metadata/contact');
+    expect(jsonDecode(request.body), {'contact': ' a@example.org '});
+    expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('removeMetadataContact deletes the contact set in the app', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).removeMetadataContact('session-1');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'DELETE');
+    expect(request.url.path, '/api/v1/metadata/contact');
+    expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
   test('sources in the wrong shape are a FormatException', () async {
     for (final answer in <Object?>[
       {'name': 'anilist'},

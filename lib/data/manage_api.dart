@@ -102,6 +102,25 @@ class MetadataProvider {
   final bool keySet;
 }
 
+/// Where the contact the online sources are told comes from.
+enum ContactSource {
+  /// An admin set it in the app.
+  app,
+
+  /// The server's start-up setting.
+  server,
+}
+
+/// The contact Open Library and Wikimedia are told whoever runs the server is reached at, and
+/// where it comes from.
+class MetadataContact {
+  const MetadataContact({required this.contact, required this.from});
+
+  /// An email address or website.
+  final String contact;
+  final ContactSource from;
+}
+
 /// What a series' online source found: the source asked, every source the series may be looked up
 /// through — its own first — and the entries, best first.
 class MetadataCandidates {
@@ -390,6 +409,30 @@ class ManageApi {
     );
   }
 
+  /// The contact Open Library and Wikimedia are told, and where it comes from; null without one.
+  /// A server from before the contact could be set in the app answers `not_found`.
+  Future<MetadataContact?> metadataContact(String sessionToken) async =>
+      _contact(
+        await _client.getJson('/api/v1/metadata/contact', bearer: sessionToken),
+      );
+
+  /// Sets [contact] as the one the app gives, in place of any before and over the server's
+  /// start-up setting. Refused with `invalid_metadata_contact` for one that isn't 1 to 200
+  /// printable ASCII characters once trimmed.
+  Future<void> setMetadataContact(String sessionToken, String contact) async {
+    await _client.putJson(
+      '/api/v1/metadata/contact',
+      body: {'contact': contact},
+      bearer: sessionToken,
+    );
+  }
+
+  /// Removes the contact set in the app, if there is one: the server's start-up setting counts
+  /// again.
+  Future<void> removeMetadataContact(String sessionToken) async {
+    await _client.deleteJson('/api/v1/metadata/contact', bearer: sessionToken);
+  }
+
   /// What [provider] — the series' own source when null — finds for [query] — the series' name
   /// when null. Refused with `sensitive_item` or `no_metadata_provider` for a series that is never
   /// looked up online, `invalid_metadata_provider` for a source the series may not use,
@@ -537,6 +580,19 @@ class ManageApi {
         keySet: keySet,
       ),
     _ => throw const FormatException('Not an online source.'),
+  };
+
+  static MetadataContact? _contact(Object? json) => switch (json) {
+    {'contact': null, 'from': null} => null,
+    {'contact': final String contact, 'from': 'app'} => MetadataContact(
+      contact: contact,
+      from: ContactSource.app,
+    ),
+    {'contact': final String contact, 'from': 'server'} => MetadataContact(
+      contact: contact,
+      from: ContactSource.server,
+    ),
+    _ => throw const FormatException('Not a contact.'),
   };
 
   static ManagedSeries _series(Object? json) => switch (json) {
