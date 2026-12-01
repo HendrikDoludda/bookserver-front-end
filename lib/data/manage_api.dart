@@ -365,6 +365,31 @@ class ManageApi {
   Future<List<MetadataProvider>> metadataProviders(String sessionToken) =>
       _list('/api/v1/metadata/providers', sessionToken, _provider);
 
+  /// Sets [key] as the key the online source [provider] answers with, in place of any before; the
+  /// server keeps it sealed and never answers it. Refused with `invalid_provider_key` for one that
+  /// isn't 1 to 200 printable ASCII characters once trimmed, and `not_found` for a source that
+  /// takes no key.
+  Future<void> setProviderKey(
+    String sessionToken,
+    String provider,
+    String key,
+  ) async {
+    await _client.putJson(
+      '/api/v1/metadata/providers/${Uri.encodeComponent(provider)}/key',
+      body: {'key': key},
+      bearer: sessionToken,
+    );
+  }
+
+  /// Removes the key of the online source [provider], if it has one; its lookups are refused until
+  /// a new one is set. Refused with `not_found` for a source that takes no key.
+  Future<void> removeProviderKey(String sessionToken, String provider) async {
+    await _client.deleteJson(
+      '/api/v1/metadata/providers/${Uri.encodeComponent(provider)}/key',
+      bearer: sessionToken,
+    );
+  }
+
   /// What [provider] — the series' own source when null — finds for [query] — the series' name
   /// when null. Refused with `sensitive_item` or `no_metadata_provider` for a series that is never
   /// looked up online, `invalid_metadata_provider` for a source the series may not use,

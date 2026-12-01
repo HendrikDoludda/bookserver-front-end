@@ -22,9 +22,12 @@ class ManageServer {
     this.books = const {},
     this.covers = const {},
     this.candidates = const {},
-    this.providers = defaultProviders,
+    List<Map<String, Object?>> providers = defaultProviders,
     this.seriesProviders = const ['anilist'],
-  }) : libraries = [
+  }) : providers = [
+         for (final one in providers) {...one},
+       ],
+       libraries = [
          for (final one in libraries) {...one},
        ],
        directories = [
@@ -58,7 +61,8 @@ class ManageServer {
   /// `GET /api/v1/series/{id}/metadata/candidates` sends them; any other query finds none.
   final Map<String, List<Map<String, Object?>>> candidates;
 
-  /// The online sources as `GET /api/v1/metadata/providers` sends them.
+  /// The online sources as `GET /api/v1/metadata/providers` sends them; setting or removing a key
+  /// changes its source's `key_set`.
   final List<Map<String, Object?>> providers;
 
   /// The sources a series may be looked up through, its own first.
@@ -136,6 +140,13 @@ class ManageServer {
         request.url.queryParameters['provider'],
       ),
       ('GET', ['metadata', 'providers']) => jsonAnswer(providers),
+      ('PUT', ['metadata', 'providers', final name, 'key']) => _setKey(
+        name,
+        body['key'],
+      ),
+      ('DELETE', ['metadata', 'providers', final name, 'key']) => _removeKey(
+        name,
+      ),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
       ('POST', ['libraries', final id, 'metadata', final pass])
@@ -204,6 +215,36 @@ class ManageServer {
       'candidates':
           candidates['$asked:$searched'] ?? candidates[searched] ?? const [],
     });
+  }
+
+  Map<String, Object?>? _keyed(String name) => providers
+      .where((one) => one['name'] == name && one['needs_key'] == true)
+      .firstOrNull;
+
+  /// Takes [key] as the server does: trimmed, 1 to 200 printable ASCII characters.
+  http.Response _setKey(String name, Object? key) {
+    final source = _keyed(name);
+    if (source == null) {
+      return notFound();
+    }
+    final trimmed = key is String ? key.trim() : '';
+    final printable = trimmed.codeUnits.every(
+      (unit) => unit >= 0x20 && unit <= 0x7e,
+    );
+    if (trimmed.isEmpty || trimmed.length > 200 || !printable) {
+      return jsonAnswer({'error': 'invalid_provider_key'}, 400);
+    }
+    source['key_set'] = true;
+    return http.Response('', 204);
+  }
+
+  http.Response _removeKey(String name) {
+    final source = _keyed(name);
+    if (source == null) {
+      return notFound();
+    }
+    source['key_set'] = false;
+    return http.Response('', 204);
   }
 
   http.Response _create(Map<String, Object?> body) {

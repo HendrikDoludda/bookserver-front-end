@@ -672,6 +672,32 @@ void main() {
     },
   );
 
+  test('setProviderKey puts the key as typed, for the source named', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).setProviderKey('session-1', 'metron', ' m-token ');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'PUT');
+    expect(request.url.path, '/api/v1/metadata/providers/metron/key');
+    expect(jsonDecode(request.body), {'key': ' m-token '});
+    expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('removeProviderKey deletes the source\'s key, its name kept to one path segment', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).removeProviderKey('session-1', 'comic/vine');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'DELETE');
+    expect(
+      request.url.path,
+      '/api/v1/metadata/providers/comic%2Fvine/key',
+      reason: 'a name is no path',
+    );
+  });
+
   test(
     'metadataProviders reads each source with its library types and key',
     () async {

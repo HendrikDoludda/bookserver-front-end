@@ -34,6 +34,14 @@ Uri? sourceSite(String name) => switch (name) {
   _ => null,
 };
 
+/// The page of the online source the server calls [name] where a signed-in account makes or shows
+/// its key; null for one that takes none, or that this version of the app doesn't know.
+Uri? sourceKeyPage(String name) => switch (name) {
+  'comicvine' => Uri.parse('https://comicvine.gamespot.com/api/'),
+  'metron' => Uri.parse('https://metron.cloud/accounts/tokens/'),
+  _ => null,
+};
+
 /// Where a series' details came from, under them: "Details from {source}", opening the source's
 /// website, and for Wikidata's and Metron's the licence their texts come under, opening it.
 class SourceCredit extends StatelessWidget {
