@@ -260,7 +260,7 @@ class _PdfReaderState extends State<PdfReader> {
     final opened = document != null && _errorKey == null;
     return ReaderFrame(
       key: _frame,
-      title: widget.book.title,
+      title: widget.book.shownTitle,
       controls: [
         if (opened)
           ReadingModeButton(

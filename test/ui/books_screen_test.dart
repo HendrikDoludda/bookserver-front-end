@@ -32,6 +32,7 @@ void main() {
   Map<String, Object?> bookJson(
     int id, {
     String title = 'Alpha',
+    String? displayTitle,
     int? volume,
     num? chapter,
     String format = 'cbz',
@@ -44,12 +45,14 @@ void main() {
   }) => {
     'id': id,
     'title': title,
+    'display_title': displayTitle,
     'author': 'Unknown Author',
     'format': format,
     'tags': <String>[],
     'has_description': hasDescription,
     'language': null,
     'page_count': null,
+    'word_count': null,
     'series': 4,
     'volume_number': volume,
     'chapter_number': chapter,
@@ -418,66 +421,82 @@ void main() {
     },
   );
 
-  /// Book 7's own answer, described by [description].
-  http.Response detailsOf(String? description) => jsonAnswer({
+  /// Book 7's own answer: a CBZ described by [description], with [overrides].
+  http.Response detailsOf(
+    String? description, [
+    Map<String, Object?> overrides = const {},
+  ]) => jsonAnswer({
     ...bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
     'description': description,
     'reading_mode': 'rtl',
+    'file_name': 'Berserk v03.cbz',
+    'file_size': 45230000,
+    'page_count': 212,
+    ...overrides,
   });
 
-  testWidgets(
-    'a book with a description offers Info, whose sheet shows its title, volume and description',
-    (tester) async {
-      final server = alphaServer(
-        () async => jsonAnswer([
-          bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
-          bookJson(8, title: 'Berserk', volume: 4),
-        ]),
-        details: () async => detailsOf('Guts returns to the Band.'),
-      );
-      await openAlpha(tester, server);
-      await tester.pumpAndSettle();
+  String sizeOf(String key, String size) =>
+      english.text('browse.$key', {'size': size});
 
-      await tester.longPress(cardNamed(volume(4)));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(english.text('browse.info')),
-        findsNothing,
-        reason: 'a book without a description has none to show',
-      );
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
-
-      await tester.longPress(cardNamed(volume(3)));
-      await tester.pumpAndSettle();
-      expect(find.text(english.text('browse.mark_read')), findsOneWidget);
-      await tester.tap(find.text(english.text('browse.info')));
-      await tester.pumpAndSettle();
-
-      final sheet = find.byType(BottomSheet);
-      for (final text in ['Berserk', volume(3), 'Guts returns to the Band.']) {
-        expect(
-          find.descendant(of: sheet, matching: find.text(text)),
-          findsOneWidget,
-          reason: text,
-        );
-      }
-      expect(
-        server.requests.where(
-          (request) => request.url.path == '/api/v1/books/7',
+  testWidgets('every book offers Info, whose sheet shows its title, volume, file and length, then its '
+      'description', (tester) async {
+    final server = alphaServer(
+      () async => jsonAnswer([
+        bookJson(
+          7,
+          title: 'Berserk',
+          displayTitle: 'The Black Swordsman',
+          volume: 3,
+          hasDescription: true,
         ),
-        hasLength(1),
-        reason: 'the list carries no description: the sheet asks the book',
+      ]),
+      details: () async => detailsOf('Guts returns to the Band.'),
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed(volume(3)));
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('browse.mark_read')), findsOneWidget);
+    await tester.tap(find.text(english.text('browse.info')));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet);
+    for (final text in [
+      'The Black Swordsman',
+      volume(3),
+      english.text('browse.info_file'),
+      'Berserk v03.cbz',
+      english.text('browse.info_format'),
+      english.text('browse.format_cbz'),
+      english.text('browse.info_size'),
+      sizeOf('size_mb', '45'),
+      english.text('browse.info_length'),
+      english.plural('browse.page_count', 212),
+      'Guts returns to the Band.',
+    ]) {
+      expect(
+        find.descendant(of: sheet, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
       );
-    },
-  );
+    }
+    expect(
+      tester.getTopLeft(find.text('Berserk v03.cbz')).dy,
+      lessThan(tester.getTopLeft(find.text('Guts returns to the Band.')).dy),
+      reason: 'the file above the description',
+    );
+    expect(
+      server.requests.where((request) => request.url.path == '/api/v1/books/7'),
+      hasLength(1),
+      reason: 'the list carries neither file nor description: the sheet asks the book',
+    );
+  });
 
   /// Opens Info on book 7, whose own answer is [answer], and answers the sheet.
   Future<Finder> infoOf(WidgetTester tester, http.Response answer) async {
     final server = alphaServer(
-      () async => jsonAnswer([
-        bookJson(7, title: 'Berserk', volume: 3, hasDescription: true),
-      ]),
+      () async => jsonAnswer([bookJson(7, title: 'Berserk', volume: 3)]),
       details: () async => answer,
     );
     await openAlpha(tester, server);
@@ -489,7 +508,7 @@ void main() {
     return find.byType(BottomSheet);
   }
 
-  testWidgets('an Info sheet whose description fails to load says why', (
+  testWidgets('an Info sheet whose book fails to load says why', (
     tester,
   ) async {
     final sheet = await infoOf(
@@ -506,19 +525,129 @@ void main() {
     );
   });
 
-  testWidgets('an Info sheet whose description is gone since says so', (
-    tester,
-  ) async {
-    final sheet = await infoOf(tester, detailsOf(null));
+  testWidgets(
+    'the Info sheet of a book without a description shows its file alone',
+    (tester) async {
+      final sheet = await infoOf(tester, detailsOf(null));
+
+      expect(
+        find.descendant(of: sheet, matching: find.text('Berserk v03.cbz')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text(english.text('browse.no_description')),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets("a flowing EPUB's Info shows its words, a small file one decimal, and a length not counted "
+      'yet none', (tester) async {
+    final epub = await infoOf(
+      tester,
+      detailsOf(null, {
+        'format': 'epub',
+        'file_name': 'The Bell Jar.epub',
+        'file_size': 412000,
+        'page_count': null,
+        'word_count': 69859,
+      }),
+    );
+
+    for (final text in [
+      english.text('browse.format_epub'),
+      sizeOf('size_kb', '412'),
+      english.plural('browse.word_count', 69859),
+    ]) {
+      expect(
+        find.descendant(of: epub, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+  });
+
+  testWidgets(
+    "a PDF not counted yet shows no length, and a size below ten one decimal",
+    (tester) async {
+      final pdf = await infoOf(
+        tester,
+        detailsOf(null, {
+          'format': 'pdf',
+          'file_name': 'Article.pdf',
+          'file_size': 4250000,
+          'page_count': null,
+        }),
+      );
+
+      expect(
+        find.descendant(of: pdf, matching: find.text(sizeOf('size_mb', '4.3'))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: pdf,
+          matching: find.text(english.text('browse.info_length')),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('a numbered book shows its display title under its volume, and one without a number as its '
+      'name', (tester) async {
+    final server = alphaServer(
+      () async => jsonAnswer([
+        bookJson(
+          7,
+          title: 'Harry Potter',
+          displayTitle: "Harry Potter and the Philosopher's Stone",
+          volume: 1,
+        ),
+        bookJson(8, title: 'Harry Potter', volume: 2),
+        bookJson(
+          9,
+          title: 'Harry Potter extras',
+          displayTitle: 'The Tales of Beedle the Bard',
+        ),
+      ]),
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
 
     expect(
-      find.descendant(
-        of: sheet,
-        matching: find.text(english.text('browse.no_description')),
-      ),
+      onCard(volume(1), find.text("Harry Potter and the Philosopher's Stone")),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: cardNamed(volume(2)), matching: find.byType(Text)),
+      findsOneWidget,
+      reason: 'a book without one has no line under its volume',
+    );
+    expect(cardNamed('The Tales of Beedle the Bard'), findsOneWidget);
+    expect(find.text('Harry Potter extras'), findsNothing);
+    expect(tester.widget<CoverGrid>(find.byType(CoverGrid)).withDetail, isTrue);
   });
+
+  testWidgets(
+    "a series' books without display titles have no line under them",
+    (tester) async {
+      final server = alphaServer(
+        () async =>
+            jsonAnswer([bookJson(7, volume: 1), bookJson(8, volume: 2)]),
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<CoverGrid>(find.byType(CoverGrid)).withDetail,
+        isFalse,
+      );
+    },
+  );
 
   testWidgets('a finished book offers to mark it unread', (tester) async {
     final marks = <Object?>[];

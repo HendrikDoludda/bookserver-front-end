@@ -224,45 +224,93 @@ void main() {
     },
   );
 
+  test("a list's book brings its display title, shown in place of its title; a blank one and an "
+      "older server's none", () async {
+    Map<String, Object?> book(int id, [Object? displayTitle = 'absent']) => {
+      'id': id,
+      'title': 'Harry Potter',
+      'format': 'epub',
+      'volume_number': id,
+      'chapter_number': null,
+      if (displayTitle != 'absent') 'display_title': displayTitle,
+    };
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        book(1, "Harry Potter and the Philosopher's Stone"),
+        book(2, null),
+        book(3, '  '),
+        book(4),
+      ]),
+    );
+
+    final books = await apiFor(server).booksOf(2, 'session-1');
+
+    expect(
+      [for (final book in books) (book.displayTitle, book.shownTitle)],
+      [
+        (
+          "Harry Potter and the Philosopher's Stone",
+          "Harry Potter and the Philosopher's Stone",
+        ),
+        (null, 'Harry Potter'),
+        (null, 'Harry Potter'),
+        (null, 'Harry Potter'),
+      ],
+    );
+  });
+
   test(
-    "a list's book says whether it has a description; an older server, no",
+    "a book's own answer brings its file's name, format, size and length",
     () async {
       final server = FakeServer(
-        (_) async => jsonAnswer([
-          {
-            'id': 1,
-            'title': 'A',
-            'format': 'cbz',
-            'volume_number': 1,
-            'chapter_number': null,
-            'has_description': true,
-          },
-          {
-            'id': 2,
-            'title': 'A',
-            'format': 'cbz',
-            'volume_number': 2,
-            'chapter_number': null,
-            'has_description': false,
-          },
-          {
-            'id': 3,
-            'title': 'A',
-            'format': 'cbz',
-            'volume_number': 3,
-            'chapter_number': null,
-          },
-        ]),
+        (_) async => jsonAnswer({
+          ...detailsJson(),
+          'format': 'cbz',
+          'file_name': 'Hellboy V1.cbz',
+          'file_size': 45200000,
+          'page_count': 212,
+          'word_count': null,
+        }),
       );
 
-      final books = await apiFor(server).booksOf(2, 'session-1');
+      final details = await apiFor(server).book(7, 'session-1');
 
       expect(
-        [for (final book in books) book.hasDescription],
-        [true, false, false],
+        (
+          details.format,
+          details.fileName,
+          details.fileSize,
+          details.pageCount,
+          details.wordCount,
+        ),
+        (BookFormat.cbz, 'Hellboy V1.cbz', 45200000, 212, null),
       );
     },
   );
+
+  test("a flowing EPUB's own answer brings its words; an older server's none of the file's details", () async {
+    final flowing = FakeServer(
+      (_) async => jsonAnswer({
+        ...detailsJson(),
+        'format': 'epub',
+        'page_count': null,
+        'word_count': 69859,
+      }),
+    );
+    final older = FakeServer(
+      (_) async =>
+          jsonAnswer({'series': 2, 'reading_mode': 'rtl', 'format': 'cbr'}),
+    );
+
+    final epub = await apiFor(flowing).book(7, 'session-1');
+    final old = await apiFor(older).book(7, 'session-1');
+
+    expect((epub.pageCount, epub.wordCount), (null, 69859));
+    expect(
+      (old.format, old.fileName, old.fileSize, old.pageCount, old.wordCount),
+      (BookFormat.unsupported, null, null, null, null),
+    );
+  });
 
   test('a book outside any series has no series id', () async {
     final server = FakeServer(

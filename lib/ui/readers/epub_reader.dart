@@ -308,7 +308,7 @@ class _EpubReaderState extends State<EpubReader> {
         : _contents(epub);
     return ReaderFrame(
       key: _frame,
-      title: widget.book.title,
+      title: widget.book.shownTitle,
       controls: [
         if (contents.isNotEmpty) ContentsButton(rows: contents),
         if (_fixedLayout != null && _errorKey == null)

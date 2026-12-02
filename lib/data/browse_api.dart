@@ -199,22 +199,28 @@ class Book {
     required this.id,
     required this.title,
     required this.format,
+    this.displayTitle,
     this.volume,
     this.chapter,
     this.progress = Progress.none,
     this.seriesName,
     this.author,
     this.tags = const [],
-    this.hasDescription = false,
   });
 
   final int id;
+
+  /// Parsed from its file's name: it places the book in its series.
   final String title;
+
+  /// The title its file or its online source gives it; null while neither does, and from a server
+  /// too old to send one.
+  final String? displayTitle;
   final BookFormat format;
   final int? volume;
 
-  /// Whether it has a description, which only the book's own answer carries ([BookDetails]).
-  final bool hasDescription;
+  /// What the book is called: its display title, else [title].
+  String get shownTitle => displayTitle ?? title;
 
   /// As the server stores it: the server's `Unknown Author` when its file names none.
   final String? author;
@@ -253,10 +259,31 @@ class BookDetails {
     required this.mode,
     this.progress = Progress.none,
     this.description,
+    this.format = BookFormat.unsupported,
+    this.fileName,
+    this.fileSize,
+    this.pageCount,
+    this.wordCount,
   });
 
   /// Null for a book outside any series.
   final int? seriesId;
+
+  final BookFormat format;
+
+  /// The last part of its file's path — `Hellboy V1.cbz`, an image folder's own name; null from a
+  /// server too old to send it.
+  final String? fileName;
+
+  /// In bytes; null when the server couldn't tell.
+  final int? fileSize;
+
+  /// Its pages: a PDF's, a comic's, a fixed-layout EPUB's; null for a flowing EPUB, and while the
+  /// server hasn't counted them.
+  final int? pageCount;
+
+  /// A flowing EPUB's words; null for any other book, and while the server hasn't counted them.
+  final int? wordCount;
 
   /// The mode the signed-in user reads the book in; null for one this version of the app doesn't
   /// know, which a reader reads as its own default.
@@ -456,6 +483,7 @@ class BrowseApi {
       Book(
         id: id,
         title: title,
+        displayTitle: _textAt(entry, 'display_title'),
         format: BookFormat.fromServer(format),
         volume: volume,
         chapter: chapter,
@@ -475,16 +503,25 @@ class BrowseApi {
           ],
           _ => const [],
         },
-        hasDescription: switch (entry) {
-          {'has_description': true} => true,
-          _ => false,
-        },
       ),
     _ => throw const FormatException('Not a book.'),
   };
 
+  /// The text a book's answer carries under [key]; null for none, a blank one, and an answer
+  /// without it.
+  static String? _textAt(Object? entry, String key) {
+    final value = entry is Map ? entry[key] : null;
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  /// The count a book's answer carries under [key]; null for none, and an answer without it.
+  static int? _countAt(Object? entry, String key) {
+    final value = entry is Map ? entry[key] : null;
+    return value is int && value >= 0 ? value : null;
+  }
+
   /// The series of the book [bookId], the mode the signed-in user reads it in, their progress in
-  /// it, and its description.
+  /// it, its description, and its file: its name, format, size and length.
   Future<BookDetails> book(int bookId, String sessionToken) async {
     final json = await _client.getJson(
       '/api/v1/books/$bookId',
@@ -498,12 +535,15 @@ class BrowseApi {
         seriesId: series,
         mode: ReadingMode.fromServer(mode),
         progress: _progressIn(json),
-        description: switch (json) {
-          {'description': final String description}
-              when description.trim().isNotEmpty =>
-            description,
-          _ => null,
+        description: _textAt(json, 'description'),
+        format: switch (json) {
+          {'format': final String format} => BookFormat.fromServer(format),
+          _ => BookFormat.unsupported,
         },
+        fileName: _textAt(json, 'file_name'),
+        fileSize: _countAt(json, 'file_size'),
+        pageCount: _countAt(json, 'page_count'),
+        wordCount: _countAt(json, 'word_count'),
       );
     }
     throw const FormatException('Not a book.');

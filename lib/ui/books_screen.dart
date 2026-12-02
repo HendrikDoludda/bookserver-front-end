@@ -167,6 +167,7 @@ class _BooksScreenState extends State<BooksScreen> {
           null => null,
         },
         itemCount: books.length,
+        withDetail: books.any((book) => _titleLine(book) != null),
         itemBuilder: (context, index) {
           final book = books[index];
           // The grid builds every card in its own context: the menu needs the card's.
@@ -174,6 +175,7 @@ class _BooksScreenState extends State<BooksScreen> {
             builder: (cardContext) => CoverCard(
               cover: Cover(session: session, kind: CoverKind.book, id: book.id),
               name: bookName(context, book),
+              detail: _titleLine(book),
               progress: readShare(book.progress),
               finished: book.progress.finished,
               onTap: () => _read(book),
@@ -353,7 +355,8 @@ double? readShare(Progress progress) => switch (progress) {
   _ => null,
 };
 
-/// A book's name within its series: its volume and chapter, or its title when it has neither.
+/// A book's name within its series: its volume and chapter, or its title when it has neither —
+/// its display title, else the one its file name gives.
 String bookName(BuildContext context, Book book) =>
     switch ((book.volume, book.chapter)) {
       (final volume?, final chapter?) => context.t('browse.volume_chapter', {
@@ -366,5 +369,10 @@ String bookName(BuildContext context, Book book) =>
       (null, final chapter?) => context.t('browse.chapter', {
         'number': context.number(chapter),
       }),
-      (null, null) => book.title,
+      (null, null) => book.shownTitle,
     };
+
+/// The line under a book's name in its series: its display title, when its name is its number;
+/// null otherwise.
+String? _titleLine(Book book) =>
+    book.volume == null && book.chapter == null ? null : book.displayTitle;

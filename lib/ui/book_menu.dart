@@ -10,9 +10,9 @@ import 'package:material_ui/material_ui.dart';
 /// What a book card's menu does.
 enum _BookAction { info, markRead, markUnread }
 
-/// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, when it
-/// has a description, and marking it read, or unread once it is. Once the server has a mark,
-/// [onMarked] runs; a save the server refuses says so.
+/// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, and
+/// marking it read, or unread once it is. Once the server has a mark, [onMarked] runs; a save the
+/// server refuses says so.
 Future<void> offerBookMenu(
   BuildContext cardContext,
   SessionController session,
@@ -23,11 +23,10 @@ Future<void> offerBookMenu(
       ? _BookAction.markUnread
       : _BookAction.markRead;
   final chosen = await showCardMenu<_BookAction>(cardContext, [
-    if (book.hasDescription)
-      PopupMenuItem(
-        value: _BookAction.info,
-        child: Text(cardContext.t('browse.info')),
-      ),
+    PopupMenuItem(
+      value: _BookAction.info,
+      child: Text(cardContext.t('browse.info')),
+    ),
     PopupMenuItem(
       value: mark,
       child: Text(
@@ -70,8 +69,9 @@ Future<void> offerBookMenu(
   }
 }
 
-/// [book]'s title, its volume or chapter, and its description, which it loads from the book's own
-/// answer: no list carries it.
+/// [book]'s title and its volume or chapter, then its file — its name, format and size — its
+/// length and its description, which it loads from the book's own answer: no list carries all of
+/// them.
 class _BookInfo extends StatefulWidget {
   const _BookInfo({required this.session, required this.book});
 
@@ -91,6 +91,7 @@ class _BookInfoState extends State<_BookInfo> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final book = widget.book;
+    final title = book.shownTitle;
     final name = bookName(context, book);
     return ConstrainedBox(
       // A long description scrolls inside the sheet rather than covering the whole screen.
@@ -108,9 +109,8 @@ class _BookInfoState extends State<_BookInfo> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: Spacing.small,
           children: [
-            Text(book.title, style: theme.textTheme.titleLarge),
-            if (name != book.title)
-              Text(name, style: theme.textTheme.titleSmall),
+            Text(title, style: theme.textTheme.titleLarge),
+            if (name != title) Text(name, style: theme.textTheme.titleSmall),
             FutureBuilder(
               future: _details,
               builder: (context, snapshot) => switch (snapshot) {
@@ -118,13 +118,7 @@ class _BookInfoState extends State<_BookInfo> {
                   context.t(errorTextKey(error, CatalogScope.of(context))),
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
-                AsyncSnapshot(data: BookDetails(:final description?)) => Text(
-                  description,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                AsyncSnapshot(hasData: true) => Text(
-                  context.t('browse.no_description'),
-                ),
+                AsyncSnapshot(data: final details?) => _FileInfo(details),
                 _ => const LinearProgressIndicator(),
               },
             ),
@@ -134,3 +128,100 @@ class _BookInfoState extends State<_BookInfo> {
     );
   }
 }
+
+/// A book's file and length in lines of a label and its value — what the server knows of each —
+/// then its description when it has one.
+class _FileInfo extends StatelessWidget {
+  const _FileInfo(this.details);
+
+  final BookDetails details;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final lines = <(String, String)>[
+      if (details.fileName case final name?) ('browse.info_file', name),
+      if (_formatName(context, details.format) case final format?)
+        ('browse.info_format', format),
+      if (details.fileSize case final size?)
+        ('browse.info_size', _fileSize(context, size)),
+      if (_length(context, details) case final length?)
+        ('browse.info_length', length),
+    ];
+    final labelStyle = theme.textTheme.labelLarge?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final description = details.description;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Spacing.medium,
+      children: [
+        if (lines.isNotEmpty)
+          Table(
+            columnWidths: const {
+              0: IntrinsicColumnWidth(),
+              1: FlexColumnWidth(),
+            },
+            defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              for (final (label, value) in lines)
+                TableRow(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: Spacing.medium,
+                        bottom: Spacing.small,
+                      ),
+                      child: Text(context.t(label), style: labelStyle),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Spacing.small),
+                      child: Text(value),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        if (description != null)
+          Text(description, style: theme.textTheme.bodyMedium),
+      ],
+    );
+  }
+}
+
+/// [format]'s name as the catalog writes it; null for one this version of the app doesn't know.
+String? _formatName(BuildContext context, BookFormat format) =>
+    switch (format) {
+      BookFormat.pdf => context.t('browse.format_pdf'),
+      BookFormat.epub => context.t('browse.format_epub'),
+      BookFormat.cbz => context.t('browse.format_cbz'),
+      BookFormat.imageComic => context.t('browse.format_image_comic'),
+      BookFormat.unsupported => null,
+    };
+
+/// [bytes] as a file's size: in kilo-, mega- or gigabytes, with one decimal below 10.
+String _fileSize(BuildContext context, int bytes) {
+  // Units of 1000, as macOS, iOS and Android write a file's size.
+  final (key, unit) = switch (bytes) {
+    >= 1000000000 => ('browse.size_gb', 1e9),
+    >= 1000000 => ('browse.size_mb', 1e6),
+    _ => ('browse.size_kb', 1e3),
+  };
+  final value = bytes / unit;
+  final shown = value < 10 ? (value * 10).round() / 10 : value.round();
+  return context.t(key, {'size': context.number(shown)});
+}
+
+/// A book's length: its pages, else a flowing EPUB's words; null while the server counted neither.
+String? _length(BuildContext context, BookDetails details) => switch (details) {
+  BookDetails(pageCount: final pages?) => context.plural(
+    'browse.page_count',
+    pages,
+  ),
+  BookDetails(wordCount: final words?) => context.plural(
+    'browse.word_count',
+    words,
+  ),
+  _ => null,
+};

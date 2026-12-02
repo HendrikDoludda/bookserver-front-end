@@ -23,13 +23,15 @@ void main() {
   /// page [position] of 10.
   Map<String, Object?> startedJson(
     int id, {
-    required int volume,
+    required int? volume,
     String? seriesName,
+    String? displayTitle,
     int position = 3,
     bool hasDescription = false,
   }) => {
     'id': id,
     'title': 'Berserk',
+    'display_title': displayTitle,
     'author': 'Kentaro Miura',
     'format': 'cbz',
     'tags': <String>[],
@@ -188,9 +190,7 @@ void main() {
     expect(find.text(english.text('home.continue_empty')), findsOneWidget);
   });
 
-  testWidgets('a started book with a description offers Info there too', (
-    tester,
-  ) async {
+  testWidgets('a started book offers Info there too', (tester) async {
     final described = startedJson(
       7,
       volume: 3,
@@ -214,4 +214,44 @@ void main() {
 
     expect(find.text('Guts returns to the Band.'), findsOneWidget);
   });
+
+  testWidgets(
+    "a started book without a number shows its display title, its series' name under it",
+    (tester) async {
+      final server = startedServer(
+        () => [
+          startedJson(
+            7,
+            volume: null,
+            seriesName: 'Harry Potter',
+            displayTitle: 'The Tales of Beedle the Bard',
+          ),
+          startedJson(
+            8,
+            volume: 1,
+            seriesName: 'Harry Potter',
+            displayTitle: "Harry Potter and the Philosopher's Stone",
+          ),
+        ],
+      );
+
+      await openStarted(tester, server);
+
+      expect(
+        find.descendant(
+          of: cardNamed('The Tales of Beedle the Bard'),
+          matching: find.text('Harry Potter'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: cardNamed(volume(1)),
+          matching: find.text('Harry Potter'),
+        ),
+        findsOneWidget,
+        reason: 'a numbered book keeps its volume, and its series under it',
+      );
+    },
+  );
 }

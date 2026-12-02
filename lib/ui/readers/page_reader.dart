@@ -114,7 +114,7 @@ class _PageReaderState extends State<PageReader> {
     final count = _pages?.length ?? 0;
     return ReaderFrame(
       key: _frame,
-      title: widget.book.title,
+      title: widget.book.shownTitle,
       controls: [
         if (count > 0)
           ReadingModeButton(

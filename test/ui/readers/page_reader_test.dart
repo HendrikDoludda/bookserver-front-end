@@ -100,7 +100,11 @@ void main() {
   });
 
   /// Starts the app signed in and opens the book the way a tap on its card does.
-  Future<void> openReader(WidgetTester tester, FakeServer server) async {
+  Future<void> openReader(
+    WidgetTester tester,
+    FakeServer server, {
+    Book opened = book,
+  }) async {
     final session = await pumpApp(
       tester,
       catalog: english,
@@ -108,7 +112,7 @@ void main() {
       server: server,
     );
     await tester.pumpAndSettle();
-    openBook(tester.element(find.byType(HomeScreen)), session, book);
+    openBook(tester.element(find.byType(HomeScreen)), session, opened);
     await finishTransition(tester);
   }
 
@@ -218,6 +222,27 @@ void main() {
     );
     expect(request.headers['authorization'], 'Bearer session-1');
   });
+
+  testWidgets(
+    "a book with a display title shows it in the top bar in place of its title",
+    (tester) async {
+      final server = readerServer(() async => pageList(3));
+      await openReader(
+        tester,
+        server,
+        opened: const Book(
+          id: 7,
+          title: 'Demo Comic',
+          displayTitle: 'The First Night',
+          format: BookFormat.cbz,
+          volume: 1,
+        ),
+      );
+
+      expect(find.widgetWithText(AppBar, 'The First Night'), findsOneWidget);
+      expect(find.text('Demo Comic'), findsNothing);
+    },
+  );
 
   testWidgets('loads the page on screen and the next one, with the session', (
     tester,
