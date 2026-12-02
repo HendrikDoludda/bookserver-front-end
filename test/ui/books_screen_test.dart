@@ -535,11 +535,14 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: sheet,
-          matching: find.text(english.text('browse.no_description')),
-        ),
-        findsNothing,
+        tester
+            .widgetList<Text>(
+              find.descendant(of: sheet, matching: find.byType(Text)),
+            )
+            .last
+            .data,
+        english.plural('browse.page_count', 212),
+        reason: 'nothing under its length stands in for a description',
       );
     },
   );
@@ -648,6 +651,20 @@ void main() {
       );
     },
   );
+
+  testWidgets("a member's long press on a book offers no Edit", (tester) async {
+    final server = alphaServer(
+      () async => jsonAnswer([bookJson(7, volume: 1)]),
+    );
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed(volume(1)));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.info')), findsOneWidget);
+    expect(find.text(english.text('manage.edit_book')), findsNothing);
+  });
 
   testWidgets('a finished book offers to mark it unread', (tester) async {
     final marks = <Object?>[];

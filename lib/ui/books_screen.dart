@@ -22,7 +22,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// A series' books, in the order the device keeps and through the filter chosen while the screen
 /// is open, with the [libraries] to switch to beside them, and above them what is known about the
-/// series. Each book shows how far the user has read it; a long press marks it read or unread.
+/// series. Each book shows how far the user has read it; a long press marks it read or unread, and
+/// lets an admin edit it.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -179,8 +180,13 @@ class _BooksScreenState extends State<BooksScreen> {
               progress: readShare(book.progress),
               finished: book.progress.finished,
               onTap: () => _read(book),
-              onLongPress: () =>
-                  offerBookMenu(cardContext, session, book, onMarked: _reload),
+              onLongPress: () => offerBookMenu(
+                cardContext,
+                session,
+                book,
+                isAdmin: widget.account.isAdmin,
+                onChanged: _reload,
+              ),
             ),
           );
         },

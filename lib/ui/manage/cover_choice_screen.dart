@@ -92,9 +92,13 @@ class CoverField extends StatelessWidget {
     required this.candidates,
     required this.choice,
     required this.onTap,
+    this.note,
   });
 
   final SessionController session;
+
+  /// What to say under the cover while no new one is chosen; null for nothing.
+  final String? note;
 
   /// The cover on show now; null for a library not created yet.
   final ({CoverKind kind, int id})? current;
@@ -131,7 +135,10 @@ class CoverField extends StatelessWidget {
       subtitle: switch (choice) {
         PickedCover(:final name) => Text(name),
         AutomaticCover() => Text(context.t('manage.cover_automatic')),
-        null => null,
+        null => switch (note) {
+          final note? => Text(note),
+          null => null,
+        },
       },
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,

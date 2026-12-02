@@ -335,6 +335,48 @@ void main() {
     },
   );
 
+  test(
+    'changeBook sends only the fields given, Change(null) as null, to the book',
+    () async {
+      final server = FakeServer((_) async => jsonAnswer(const {}));
+
+      await apiFor(server).changeBook(
+        'session-1',
+        7,
+        authors: const Change(['Kentaro Miura', 'Kouji Mori']),
+        description: const Change(null),
+        tags: const Change(null),
+        chapter: const Change(12.5),
+      );
+
+      final request = onlyRequest(server);
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/books/7');
+      expect(request.headers['authorization'], 'Bearer session-1');
+      expect(jsonDecode(request.body), {
+        'authors': ['Kentaro Miura', 'Kouji Mori'],
+        'description': null,
+        'tags': null,
+        'chapter_number': 12.5,
+      });
+    },
+  );
+
+  test("changeBook passes the server's refusal on", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'invalid_book_details'}, 400),
+    );
+
+    await expectLater(
+      apiFor(server).changeBook('session-1', 7, volume: const Change(-1)),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.status, 'status', 400)
+            .having((e) => e.key, 'key', 'invalid_book_details'),
+      ),
+    );
+  });
+
   test('deleting passes the server\'s refusal on', () async {
     final server = FakeServer(
       (_) async => jsonAnswer({'error': 'series_not_empty'}, 409),

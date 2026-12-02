@@ -312,6 +312,60 @@ void main() {
     );
   });
 
+  test("a book's own answer brings its details and the fields set by hand, but the names this app "
+      "doesn't know", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({
+        ...detailsJson(),
+        'display_title': 'The Black Swordsman',
+        'author': 'Kentaro Miura, Kouji Mori',
+        'tags': ['Seinen', 7, 'Dark Fantasy'],
+        'volume_number': 41,
+        'chapter_number': 351.5,
+        'hand_edited': ['authors', 'volume_number', 'a_field_to_come', 3],
+      }),
+    );
+
+    final details = await apiFor(server).book(7, 'session-1');
+
+    expect(
+      (details.displayTitle, details.author, details.volume, details.chapter),
+      ('The Black Swordsman', 'Kentaro Miura, Kouji Mori', 41, 351.5),
+    );
+    expect(details.tags, [
+      'Seinen',
+      'Dark Fantasy',
+    ], reason: 'only the tags that are text');
+    expect(details.handEdited, {HandField.authors, HandField.volume});
+  });
+
+  test(
+    "an older server's book answer brings no details and nothing set by hand",
+    () async {
+      final server = FakeServer(
+        (_) async =>
+            jsonAnswer({'series': 2, 'reading_mode': 'rtl', 'format': 'cbz'}),
+      );
+
+      final details = await apiFor(server).book(7, 'session-1');
+
+      expect(
+        (details.displayTitle, details.author, details.volume, details.chapter),
+        (null, null, null, null),
+      );
+      expect(details.tags, isEmpty);
+      expect(details.handEdited, isEmpty);
+    },
+  );
+
+  test('every field the server sets by hand has its name', () {
+    expect({
+      for (final field in HandField.values)
+        HandField.fromServer(field.serverName),
+    }, HandField.values.toSet());
+    expect(HandField.fromServer('title'), isNull);
+  });
+
   test('a book outside any series has no series id', () async {
     final server = FakeServer(
       (_) async => jsonAnswer(detailsJson(series: null, mode: 'continuous')),
@@ -885,6 +939,32 @@ void main() {
       'Sci-Fi',
       'Mystery',
     ], reason: 'only the tags that are text');
+  });
+
+  test("a series' own answer names its fields set by hand; a list's series have none", () async {
+    final own = FakeServer(
+      (_) async => jsonAnswer({
+        'id': 4,
+        'name': 'Pluto',
+        'book_count': 3,
+        'hand_edited': ['description', 'cover', 'start_release_year'],
+      }),
+    );
+    final list = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 4, 'name': 'Pluto', 'book_count': 3},
+      ]),
+    );
+
+    final series = await apiFor(own).series(4, 'session-1');
+    final [listed] = await apiFor(list).seriesOf(3, 'session-1');
+
+    expect(series.handEdited, {
+      HandField.description,
+      HandField.cover,
+      HandField.startYear,
+    });
+    expect(listed.handEdited, isEmpty);
   });
 
   test("a list's series carry no authors or tags", () async {

@@ -38,6 +38,7 @@ class Series {
     this.initial,
     this.authors = const [],
     this.tags = const [],
+    this.handEdited = const {},
   });
 
   final int id;
@@ -71,6 +72,32 @@ class Series {
   /// them. Only a series' own answer carries them; a list's series have none.
   final List<String> authors;
   final List<String> tags;
+
+  /// Its fields an admin set by hand. Only a series' own answer carries them.
+  final Set<HandField> handEdited;
+}
+
+/// A field of a book or a series an admin set by hand, which no scan or online source changes
+/// until it is emptied.
+enum HandField {
+  displayTitle('display_title'),
+  authors('authors'),
+  description('description'),
+  tags('tags'),
+  volume('volume_number'),
+  chapter('chapter_number'),
+  startYear('start_release_year'),
+  endYear('end_release_year'),
+  cover('cover');
+
+  const HandField(this.serverName);
+
+  /// What the server calls it.
+  final String serverName;
+
+  /// The field the server calls [name]; null for one this version of the app doesn't know.
+  static HandField? fromServer(String name) =>
+      values.where((field) => field.serverName == name).firstOrNull;
 }
 
 /// The order a library's series come in.
@@ -264,6 +291,12 @@ class BookDetails {
     this.fileSize,
     this.pageCount,
     this.wordCount,
+    this.displayTitle,
+    this.author,
+    this.tags = const [],
+    this.volume,
+    this.chapter,
+    this.handEdited = const {},
   });
 
   /// Null for a book outside any series.
@@ -294,6 +327,19 @@ class BookDetails {
 
   /// What the book is about, as plain text; null for none.
   final String? description;
+
+  /// The title its file, its online source or an admin gives it; null while none does.
+  final String? displayTitle;
+
+  /// Its authors' names joined by ", ", as the server stores them: the server's `Unknown Author`
+  /// when none is known.
+  final String? author;
+  final List<String> tags;
+  final int? volume;
+  final num? chapter;
+
+  /// Its fields an admin set by hand; none from a server too old to send them.
+  final Set<HandField> handEdited;
 }
 
 /// One page of a CBZ or image-folder book.
@@ -421,8 +467,19 @@ class BrowseApi {
         ],
         _ => const [],
       },
+      handEdited: _handEditedIn(entry),
     ),
     _ => throw const FormatException('Not a series.'),
+  };
+
+  /// The fields an answer names as set by hand, but those this version of the app doesn't know;
+  /// none for an answer without them.
+  static Set<HandField> _handEditedIn(Object? entry) => switch (entry) {
+    {'hand_edited': List<Object?> names} => {
+      for (final name in names)
+        if (name is String) ?HandField.fromServer(name),
+    },
+    _ => const {},
   };
 
   /// The books of series [seriesId] that [read] leaves, in [order].
@@ -521,7 +578,8 @@ class BrowseApi {
   }
 
   /// The series of the book [bookId], the mode the signed-in user reads it in, their progress in
-  /// it, its description, and its file: its name, format, size and length.
+  /// it, its details — title, authors, description, tags and numbers, and which an admin set by
+  /// hand — and its file: its name, format, size and length.
   Future<BookDetails> book(int bookId, String sessionToken) async {
     final json = await _client.getJson(
       '/api/v1/books/$bookId',
@@ -544,6 +602,24 @@ class BrowseApi {
         fileSize: _countAt(json, 'file_size'),
         pageCount: _countAt(json, 'page_count'),
         wordCount: _countAt(json, 'word_count'),
+        displayTitle: _textAt(json, 'display_title'),
+        author: _textAt(json, 'author'),
+        tags: switch (json) {
+          {'tags': List<Object?> tags} => [
+            for (final tag in tags)
+              if (tag is String) tag,
+          ],
+          _ => const [],
+        },
+        volume: switch (json) {
+          {'volume_number': final int volume} => volume,
+          _ => null,
+        },
+        chapter: switch (json) {
+          {'chapter_number': final num chapter} => chapter,
+          _ => null,
+        },
+        handEdited: _handEditedIn(json),
       );
     }
     throw const FormatException('Not a book.');

@@ -9,8 +9,10 @@ import 'screens.dart';
 /// Stands in for a server an admin manages: it answers the account as an admin's, and the
 /// library, series and folder calls from its own lists, which those calls change as the server
 /// would.
-/// A series' books come from [books], and the covers it has are the paths in [covers]; choosing
-/// or resetting a cover only answers 204. The online sources are [providers]; a series may be
+/// A series' own answer is its row, its fields set by hand under `hand_edited` when a test gives
+/// them. A series' books come from [books], and a book's own answer from its row there; a change
+/// to a book changes its row as the server would. The covers it has are the paths in [covers];
+/// choosing or resetting a cover only answers 204. The online sources are [providers]; a series may be
 /// looked up through [seriesProviders], the first its own. A search finds what [candidates] holds
 /// for `source:query`, else for its query alone, and matching a series to an entry only answers
 /// 204. The contact is [appContact], else [serverContact]; unless [knowsContact] is false, as on
@@ -20,7 +22,7 @@ class ManageServer {
     List<Map<String, Object?>> libraries = const [],
     List<Map<String, Object?>> series = const [],
     List<Map<String, Object?>> directories = const [],
-    this.books = const {},
+    Map<int, List<Map<String, Object?>>> books = const {},
     this.covers = const {},
     this.candidates = const {},
     List<Map<String, Object?>> providers = defaultProviders,
@@ -37,6 +39,12 @@ class ManageServer {
        directories = [
          for (final one in directories) {...one},
        ],
+       books = {
+         for (final MapEntry(key: seriesId, value: list) in books.entries)
+           seriesId: [
+             for (final one in list) {...one},
+           ],
+       },
        series = [
          for (final one in series)
            {
@@ -141,6 +149,15 @@ class ManageServer {
             one,
       ]),
       ('GET', ['series']) => jsonAnswer(series),
+      ('GET', ['series', final id]) => switch (_series(id)) {
+        final one? => jsonAnswer(one),
+        null => notFound(),
+      },
+      ('GET', ['books', final id]) => switch (_book(id)) {
+        (final seriesId, final book) => jsonAnswer(_details(seriesId, book)),
+        null => notFound(),
+      },
+      ('PATCH', ['books', final id]) => _changeBook(id, body),
       ('PATCH', ['series', final id]) => _change(_series(id), body),
       ('DELETE', ['series', final id]) => _deleteSeries(id),
       ('POST', ['series', final id, 'merges']) => _mergeSeries(id, body),
@@ -223,6 +240,60 @@ class ManageServer {
 
   Map<String, Object?>? _series(String id) =>
       series.where((one) => '${one['id']}' == id).firstOrNull;
+
+  /// The book [id] and the series that holds it.
+  (int, Map<String, Object?>)? _book(String id) {
+    for (final MapEntry(key: seriesId, value: list) in books.entries) {
+      if (list.where((one) => '${one['id']}' == id).firstOrNull
+          case final book?) {
+        return (seriesId, book);
+      }
+    }
+    return null;
+  }
+
+  /// [book] as `GET /api/v1/books/{id}` answers it.
+  static Map<String, Object?> _details(
+    int seriesId,
+    Map<String, Object?> book,
+  ) => {
+    'author': 'Unknown Author',
+    'tags': const <String>[],
+    'hand_edited': const <String>[],
+    ...book,
+    'series': seriesId,
+    'reading_mode': 'ltr',
+  }..remove('id');
+
+  /// Changes the book [id] as the server does: a value sets its field and marks it set by hand,
+  /// null empties the field — authors back to `Unknown Author` — and clears its mark.
+  http.Response _changeBook(String id, Map<String, Object?> body) {
+    final found = _book(id);
+    if (found == null) {
+      return notFound();
+    }
+    final (seriesId, book) = found;
+    final marks = {...?book['hand_edited'] as List<Object?>?};
+    for (final MapEntry(:key, :value) in body.entries) {
+      switch (key) {
+        case 'authors':
+          book['author'] = value == null
+              ? 'Unknown Author'
+              : (value as List<Object?>).join(', ');
+        case 'tags':
+          book['tags'] = value ?? const <String>[];
+        default:
+          book[key] = value;
+      }
+      if (value == null) {
+        marks.remove(key);
+      } else {
+        marks.add(key);
+      }
+    }
+    book['hand_edited'] = [...marks];
+    return jsonAnswer(_details(seriesId, book));
+  }
 
   /// What [provider] — by default the series' own — finds for [query], by default the series'
   /// name.

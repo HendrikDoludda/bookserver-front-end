@@ -83,8 +83,13 @@ class _StartedScreenState extends State<StartedScreen> {
               progress: readShare(book.progress),
               finished: book.progress.finished,
               onTap: () => _read(book),
-              onLongPress: () =>
-                  offerBookMenu(cardContext, session, book, onMarked: _reload),
+              onLongPress: () => offerBookMenu(
+                cardContext,
+                session,
+                book,
+                isAdmin: widget.account.isAdmin,
+                onChanged: _reload,
+              ),
             ),
           );
         },

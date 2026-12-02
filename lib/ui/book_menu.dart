@@ -4,20 +4,22 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/card_menu.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/manage/book_form_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What a book card's menu does.
-enum _BookAction { info, markRead, markUnread }
+enum _BookAction { info, markRead, markUnread, edit }
 
-/// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, and
-/// marking it read, or unread once it is. Once the server has a mark, [onMarked] runs; a save the
-/// server refuses says so.
+/// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, marking
+/// it read, or unread once it is, and for an admin Edit. Once the server has a mark or a saved
+/// edit, [onChanged] runs; a mark the server refuses says so.
 Future<void> offerBookMenu(
   BuildContext cardContext,
   SessionController session,
   Book book, {
-  required VoidCallback onMarked,
+  required bool isAdmin,
+  required VoidCallback onChanged,
 }) async {
   final mark = book.progress.finished
       ? _BookAction.markUnread
@@ -37,8 +39,19 @@ Future<void> offerBookMenu(
         ),
       ),
     ),
+    if (isAdmin)
+      PopupMenuItem(
+        value: _BookAction.edit,
+        child: Text(cardContext.t('manage.edit_book')),
+      ),
   ]);
   if (chosen == null || !cardContext.mounted) {
+    return;
+  }
+  if (chosen == _BookAction.edit) {
+    if (await openBookForm(cardContext, session, book.id)) {
+      onChanged();
+    }
     return;
   }
   if (chosen == _BookAction.info) {
@@ -61,7 +74,7 @@ Future<void> offerBookMenu(
         finished: chosen == _BookAction.markRead,
       ),
     );
-    onMarked();
+    onChanged();
   } on Exception {
     messenger
       ..hideCurrentSnackBar()

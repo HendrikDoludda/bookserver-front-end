@@ -190,6 +190,65 @@ void main() {
     expect(find.text(english.text('home.continue_empty')), findsOneWidget);
   });
 
+  testWidgets(
+    "an admin's long press on a started book offers Edit, and the list loads again once it saved",
+    (tester) async {
+      final started = startedJson(7, volume: 3, seriesName: 'Berserk');
+      final server = bookServer(
+        (request) async => switch ((request.method, request.url.path)) {
+          ('GET', '/api/v1/account') => jsonAnswer({
+            'id': 1,
+            'username': 'alice',
+            'email': 'alice@example.com',
+            'email_verified': true,
+            'role': 'admin',
+            'created_at': 1700000000,
+            'last_login': null,
+          }),
+          ('GET', '/api/v1/libraries') => jsonAnswer([]),
+          ('GET', '/api/v1/books/started') => jsonAnswer([started]),
+          ('GET' || 'PATCH', '/api/v1/books/7') => jsonAnswer({
+            ...started,
+            'reading_mode': 'rtl',
+          }),
+          _ => notFound(),
+        },
+      );
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: signedInStore(),
+        server: server,
+        followAccount: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(english.text('home.continue_reading')));
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed(volume(3)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('manage.edit_book')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, english.text('manage.display_title')),
+        'The Golden Age',
+      );
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('manage.save')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        [
+          for (final request in server.requests)
+            if (request.method == 'PATCH') request.body,
+        ],
+        ['{"display_title":"The Golden Age"}'],
+      );
+      expect(startedLoads(server), 2);
+    },
+  );
+
   testWidgets('a started book offers Info there too', (tester) async {
     final described = startedJson(
       7,

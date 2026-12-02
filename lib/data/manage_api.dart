@@ -179,8 +179,9 @@ final class Change<T> {
   final T value;
 }
 
-/// What an admin changes on the server: libraries, which series they hold, series, the covers
-/// both show, the folders the server scans, and a series' details from its online source.
+/// What an admin changes on the server: libraries, which series they hold, series, books' details,
+/// the covers both show, the folders the server scans, and a series' details from its online
+/// source.
 class ManageApi {
   ManageApi(this._client);
 
@@ -312,6 +313,33 @@ class ManageApi {
         if (description != null) 'description': description.value,
         if (startYear != null) 'start_release_year': startYear.value,
         if (endYear != null) 'end_release_year': endYear.value,
+      },
+      bearer: sessionToken,
+    );
+  }
+
+  /// Changes the fields given and marks them set by hand, so no scan or online source changes them;
+  /// a `Change(null)` empties a field, which hands it back to them. The others stay as they are.
+  /// Refused with `invalid_book_details` for a value past the server's limits.
+  Future<void> changeBook(
+    String sessionToken,
+    int bookId, {
+    Change<String?>? displayTitle,
+    Change<List<String>?>? authors,
+    Change<String?>? description,
+    Change<List<String>?>? tags,
+    Change<int?>? volume,
+    Change<num?>? chapter,
+  }) async {
+    await _client.patchJson(
+      '/api/v1/books/$bookId',
+      body: {
+        if (displayTitle != null) 'display_title': displayTitle.value,
+        if (authors != null) 'authors': authors.value,
+        if (description != null) 'description': description.value,
+        if (tags != null) 'tags': tags.value,
+        if (volume != null) 'volume_number': volume.value,
+        if (chapter != null) 'chapter_number': chapter.value,
       },
       bearer: sessionToken,
     );

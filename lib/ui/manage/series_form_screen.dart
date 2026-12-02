@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/manage_api.dart';
@@ -14,9 +16,9 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A series' name, description, release years and cover. Saving, merging it into another series,
-/// deleting it or using an entry found online for it closes the form with `true`; a series with
-/// books can't be deleted, and the form says so.
+/// A series' name, description, release years and cover, each set by hand saying so under it.
+/// Saving, merging it into another series, deleting it or using an entry found online for it closes
+/// the form with `true`; a series with books can't be deleted, and the form says so.
 class SeriesFormScreen extends StatefulWidget {
   const SeriesFormScreen({
     super.key,
@@ -48,6 +50,32 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
 
   /// What saving does with the cover; null leaves it as it is.
   CoverChoice? _cover;
+
+  /// Its fields set by hand, from the series' own answer; none until that is in.
+  var _handEdited = const <HandField>{};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadHandEdited());
+  }
+
+  Future<void> _loadHandEdited() async {
+    try {
+      final series = await widget.session.authorized(
+        (api, token) => BrowseApi(api).series(widget.series.id, token),
+      );
+      if (mounted) {
+        setState(() => _handEdited = series.handEdited);
+      }
+    } on Exception {
+      // The notes only tell; without them the form still edits the series.
+    }
+  }
+
+  /// The note under a field: that it was set by hand, when [field] was.
+  String? _note(HandField field) =>
+      _handEdited.contains(field) ? context.t('manage.set_by_hand') : null;
 
   @override
   void dispose() {
@@ -275,10 +303,13 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                     maxLines: null,
                     decoration: InputDecoration(
                       labelText: context.t('manage.description'),
+                      helperText: _note(HandField.description),
+                      helperMaxLines: 3,
                     ),
                   ),
                   const SizedBox(height: Spacing.medium),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: Spacing.medium,
                     children: [
                       Expanded(
@@ -286,6 +317,7 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                           controller: _startYear,
                           enabled: !_busy,
                           label: context.t('manage.start_year'),
+                          note: _note(HandField.startYear),
                         ),
                       ),
                       Expanded(
@@ -293,6 +325,7 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                           controller: _endYear,
                           enabled: !_busy,
                           label: context.t('manage.end_year'),
+                          note: _note(HandField.endYear),
                         ),
                       ),
                     ],
@@ -304,6 +337,9 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                     candidates: CoverKind.book,
                     choice: _cover,
                     onTap: _busy ? null : _chooseCover,
+                    note: _handEdited.contains(HandField.cover)
+                        ? context.t('manage.cover_set_by_hand')
+                        : null,
                   ),
                   const SizedBox(height: Spacing.large),
                   OutlinedButton(
@@ -335,17 +371,19 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
   }
 }
 
-/// A year of up to four digits; left empty, the year is unknown.
+/// A year of up to four digits, with [note] under it; left empty, the year is unknown.
 class _YearField extends StatelessWidget {
   const _YearField({
     required this.controller,
     required this.enabled,
     required this.label,
+    required this.note,
   });
 
   final TextEditingController controller;
   final bool enabled;
   final String label;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -357,7 +395,11 @@ class _YearField extends StatelessWidget {
         FilteringTextInputFormatter.digitsOnly,
         LengthLimitingTextInputFormatter(4),
       ],
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: note,
+        helperMaxLines: 3,
+      ),
     );
   }
 }

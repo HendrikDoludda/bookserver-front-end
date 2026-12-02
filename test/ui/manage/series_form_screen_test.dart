@@ -125,6 +125,67 @@ void main() {
     ]);
   });
 
+  testWidgets("a series' fields set by hand say so under them, its cover too", (
+    tester,
+  ) async {
+    final server = ManageServer(
+      series: [
+        {
+          ...seriesJson(4, 'Berserk', startYear: 1989),
+          'end_release_year': 2021,
+          'hand_edited': ['description', 'end_release_year', 'cover'],
+        },
+      ],
+    );
+    await openSeries(tester, server, 'Berserk');
+
+    final note = find.text(english.text('manage.set_by_hand'));
+    expect(note, findsNWidgets(2));
+    for (final key in ['manage.description', 'manage.end_year']) {
+      expect(
+        find.descendant(of: field(key), matching: note),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, english.text('manage.cover')),
+        matching: find.text(english.text('manage.cover_set_by_hand')),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    "a series whose own answer doesn't load is edited without notes",
+    (tester) async {
+      final server =
+          ManageServer(
+              series: [
+                {
+                  ...seriesJson(4, 'Berserk'),
+                  'hand_edited': ['description'],
+                },
+              ],
+            )
+            ..refuse = (request) =>
+                request.method == 'GET' &&
+                    request.url.path == '/api/v1/series/4'
+                ? jsonAnswer({'error': 'internal_error'}, 500)
+                : null;
+      await openSeries(tester, server, 'Berserk');
+
+      expect(find.text(english.text('manage.set_by_hand')), findsNothing);
+      await tester.enterText(field('manage.description'), 'Dark fantasy');
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/series/4 {"description":"Dark fantasy"}',
+      ]);
+    },
+  );
+
   testWidgets('saving without a change sends nothing and closes the form', (
     tester,
   ) async {
