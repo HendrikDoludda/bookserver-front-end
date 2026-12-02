@@ -7,14 +7,15 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/edit_menu.dart';
+import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The first screen once signed in: the server's libraries, each showing how much of it the user
-/// has read, and the way to the books they are in the middle of. An admin's long press on a
-/// library offers to edit it.
+/// has read, the way to the books they are in the middle of, and a search across them. An admin's
+/// long press on a library offers to edit it.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -76,6 +77,17 @@ class _HomeScreenState extends State<HomeScreen> {
         (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
       ),
       actions: [
+        IconButton(
+          icon: const Icon(Icons.search),
+          tooltip: context.t('browse.search'),
+          onPressed: () => _open(
+            SearchScreen(
+              session: session,
+              catalogs: widget.catalogs,
+              account: widget.account,
+            ),
+          ),
+        ),
         IconButton(
           icon: const Icon(Icons.auto_stories),
           tooltip: context.t('home.continue_reading'),

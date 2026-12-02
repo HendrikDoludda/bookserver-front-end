@@ -39,22 +39,10 @@ class CoverGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final padding =
         MediaQuery.paddingOf(context) + const EdgeInsets.all(Spacing.medium);
-    final textHeight =
-        _heightOfLines(context, nameLines, DefaultTextStyle.of(context).style) +
-        (withDetail ? _heightOfLines(context, 1, _detailStyle(context)) : 0);
-    // Flutter's grid layouts make a tile's height either fixed or a share of its width; a card is
-    // both: its cover grows with the width, its name doesn't.
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = math.max(0.0, constraints.maxWidth - padding.horizontal);
-        final columns = math.max(
-          1,
-          ((width + Spacing.medium) / (Covers.maxTileWidth + Spacing.medium))
-              .ceil(),
-        );
-        final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
-        final rowHeight =
-            cardWidth / Covers.aspectRatio + Spacing.small + textHeight;
+        final (:columns, :rowHeight) = _gridShape(context, width, withDetail);
         controller
           ?.._columns = columns
           .._rowStride = rowHeight + Spacing.medium;
@@ -72,12 +60,7 @@ class CoverGrid extends StatelessWidget {
                   ? padding
                   : padding.copyWith(top: Spacing.large),
               sliver: SliverGrid.builder(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: Spacing.medium,
-                  crossAxisSpacing: Spacing.medium,
-                  mainAxisExtent: rowHeight,
-                ),
+                gridDelegate: _gridDelegate(columns, rowHeight),
                 itemCount: itemCount,
                 itemBuilder: itemBuilder,
               ),
@@ -88,6 +71,126 @@ class CoverGrid extends StatelessWidget {
     );
   }
 }
+
+/// Groups of cover cards, each under its heading, one after the other in one scrolling list, each
+/// group's cards laid out as a [CoverGrid] lays out its own. A group without cards is left out.
+class CoverSections extends StatelessWidget {
+  const CoverSections({super.key, required this.sections});
+
+  final List<CoverSection> sections;
+
+  @override
+  Widget build(BuildContext context) {
+    final padding =
+        MediaQuery.paddingOf(context) + const EdgeInsets.all(Spacing.medium);
+    final headingStyle = Theme.of(context).textTheme.titleMedium;
+    final shown = [
+      for (final section in sections)
+        if (section.itemCount > 0) section,
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(0.0, constraints.maxWidth - padding.horizontal);
+        return CustomScrollView(
+          slivers: [
+            for (final (index, section) in shown.indexed) ...[
+              SliverPadding(
+                padding: padding.copyWith(
+                  top: index == 0 ? padding.top : Spacing.large,
+                  bottom: Spacing.small,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Semantics(
+                    header: true,
+                    child: Text(section.title, style: headingStyle),
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: padding.copyWith(
+                  top: 0,
+                  bottom: index == shown.length - 1 ? padding.bottom : 0,
+                ),
+                sliver: _sectionGrid(context, width, section),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _sectionGrid(
+    BuildContext context,
+    double width,
+    CoverSection section,
+  ) {
+    final (:columns, :rowHeight) = _gridShape(
+      context,
+      width,
+      section.withDetail,
+    );
+    return SliverGrid.builder(
+      gridDelegate: _gridDelegate(columns, rowHeight),
+      itemCount: section.itemCount,
+      itemBuilder: section.itemBuilder,
+    );
+  }
+}
+
+/// A heading and the cover cards under it, for [CoverSections].
+class CoverSection {
+  const CoverSection({
+    required this.title,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.withDetail = false,
+  });
+
+  final String title;
+  final int itemCount;
+
+  /// Builds the card at an index: a [CoverCard].
+  final IndexedWidgetBuilder itemBuilder;
+
+  /// Whether the cards show a [CoverCard.detail] under their name, which every card gets room for.
+  final bool withDetail;
+}
+
+/// How many columns cards get in [width], none wider than [Covers.maxTileWidth], and how tall a row
+/// of them is — with room for a detail line when [withDetail].
+({int columns, double rowHeight}) _gridShape(
+  BuildContext context,
+  double width,
+  bool withDetail,
+) {
+  final textHeight =
+      _heightOfLines(
+        context,
+        CoverGrid.nameLines,
+        DefaultTextStyle.of(context).style,
+      ) +
+      (withDetail ? _heightOfLines(context, 1, _detailStyle(context)) : 0);
+  final columns = math.max(
+    1,
+    ((width + Spacing.medium) / (Covers.maxTileWidth + Spacing.medium)).ceil(),
+  );
+  final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
+  // Flutter's grid layouts make a tile's height either fixed or a share of its width; a card is
+  // both: its cover grows with the width, its name doesn't.
+  return (
+    columns: columns,
+    rowHeight: cardWidth / Covers.aspectRatio + Spacing.small + textHeight,
+  );
+}
+
+SliverGridDelegate _gridDelegate(int columns, double rowHeight) =>
+    SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      mainAxisSpacing: Spacing.medium,
+      crossAxisSpacing: Spacing.medium,
+      mainAxisExtent: rowHeight,
+    );
 
 /// Scrolls a [CoverGrid] without a header to a card by its index. The grid tells it its columns
 /// and the height of a row whenever it lays out, so a jump fits the grid's width at the time.

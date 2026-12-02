@@ -15,6 +15,7 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -192,6 +193,20 @@ class _SeriesScreenState extends State<SeriesScreen> {
         ),
       ),
       actions: [
+        IconButton(
+          icon: const Icon(Icons.search),
+          tooltip: context.t('browse.search'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => SearchScreen(
+                session: session,
+                catalogs: widget.catalogs,
+                account: widget.account,
+                libraries: widget.libraries,
+              ),
+            ),
+          ),
+        ),
         SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
           session: session,

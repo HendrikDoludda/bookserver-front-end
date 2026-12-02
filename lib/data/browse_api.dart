@@ -39,6 +39,7 @@ class Series {
     this.authors = const [],
     this.tags = const [],
     this.handEdited = const {},
+    this.libraryIds = const [],
   });
 
   final int id;
@@ -75,6 +76,22 @@ class Series {
 
   /// Its fields an admin set by hand. Only a series' own answer carries them.
   final Set<HandField> handEdited;
+
+  /// The libraries it is in, by id. Only a search's series carry them.
+  final List<int> libraryIds;
+}
+
+/// What a search found: series, then books, each best first.
+class SearchResults {
+  const SearchResults({required this.series, required this.books});
+
+  /// Those whose name holds the search's words, or one of whose books holds them in its title,
+  /// authors or tags.
+  final List<Series> series;
+
+  /// Those holding the words in any of their details whose series isn't among [series], each
+  /// with its series' name.
+  final List<Book> books;
 }
 
 /// A field of a book or a series an admin set by hand, which no scan or online source changes
@@ -369,8 +386,8 @@ String pagePath(int bookId, int number) =>
     '/api/v1/books/$bookId/pages/$number';
 
 /// The way from the libraries to a book: the libraries, a library's series, a series and its books
-/// in reading order, a book's details and the pages of a book made of images; and the mode a series
-/// is read in.
+/// in reading order, a book's details and the pages of a book made of images, and a search across
+/// them; and the mode a series is read in.
 class BrowseApi {
   BrowseApi(this._client);
 
@@ -468,6 +485,13 @@ class BrowseApi {
         _ => const [],
       },
       handEdited: _handEditedIn(entry),
+      libraryIds: switch (entry) {
+        {'library_ids': List<Object?> ids} => [
+          for (final id in ids)
+            if (id is int) id,
+        ],
+        _ => const [],
+      },
     ),
     _ => throw const FormatException('Not a series.'),
   };
@@ -523,6 +547,27 @@ class BrowseApi {
       parameters.isEmpty
       ? path
       : Uri(path: path, queryParameters: parameters).toString();
+
+  /// The series and the books [query]'s words find, at most 50 of each, best first: a series whose
+  /// name holds them, or one of whose books holds them in its title, authors or tags; then the
+  /// other books holding them. Refused with `invalid_request` for a query of no or more than 200
+  /// characters once trimmed.
+  Future<SearchResults> search(String query, String sessionToken) async {
+    final json = await _client.getJson(
+      _withQuery('/api/v1/search', {'query': query}),
+      bearer: sessionToken,
+    );
+    if (json case {
+      'series': final List<Object?> series,
+      'books': final List<Object?> books,
+    }) {
+      return SearchResults(
+        series: [for (final one in series) _series(one)],
+        books: [for (final one in books) _book(one)],
+      );
+    }
+    throw const FormatException('Not a search answer.');
+  }
 
   /// The books the signed-in user started and hasn't finished, the most recently read first, each
   /// with its series' name.

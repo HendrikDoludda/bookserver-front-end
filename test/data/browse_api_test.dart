@@ -967,6 +967,69 @@ void main() {
     expect(listed.handEdited, isEmpty);
   });
 
+  test("a search sends its words and reads the series it found, with their libraries, and the "
+      'books', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({
+        'series': [
+          {
+            'id': 4,
+            'name': 'Berserk',
+            'book_count': 3,
+            'finished_count': 1,
+            'initial': 'B',
+            'library_ids': [3, 9],
+          },
+        ],
+        'books': [
+          {
+            ...bookJson(id: 7, title: 'Harry Potter', volume: 4),
+            'display_title': 'Harry Potter and the Goblet of Fire',
+            'series_name': 'Harry Potter',
+          },
+        ],
+      }),
+    );
+
+    final results = await apiFor(server).search('kentaro miura', 'session-1');
+
+    final request = server.requests.single;
+    expect(request.url.path, '/api/v1/search');
+    expect(request.url.queryParameters, {'query': 'kentaro miura'});
+    expect(request.headers['authorization'], 'Bearer session-1');
+    final [series] = results.series;
+    expect(
+      (series.id, series.name, series.bookCount, series.finishedCount),
+      (4, 'Berserk', 3, 1),
+    );
+    expect(series.libraryIds, [3, 9]);
+    final [book] = results.books;
+    expect(
+      (book.id, book.shownTitle, book.seriesName, book.volume),
+      (7, 'Harry Potter and the Goblet of Fire', 'Harry Potter', 4),
+    );
+  });
+
+  test('refuses a search answer of another shape', () async {
+    for (final answer in <Object?>[
+      [],
+      {'series': []},
+      {
+        'series': [
+          {'id': 4},
+        ],
+        'books': [],
+      },
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).search('berserk', 'session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
   test("a list's series carry no authors or tags", () async {
     final server = FakeServer(
       (_) async => jsonAnswer([
