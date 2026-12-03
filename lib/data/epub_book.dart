@@ -49,6 +49,55 @@ class TocEntry {
 /// lands on.
 typedef ChapterBlocks = ({List<String> blocks, Map<String, int> anchors});
 
+/// What a book's stylesheets give one element of a flowing chapter, in the CSS an HTML widget
+/// reads.
+@immutable
+class ElementStyle {
+  const ElementStyle({
+    this.declarations = const {},
+    this.fontSize = 16,
+    this.textIndent,
+  });
+
+  /// Its own declarations by property: a shorthand written out as its longhands, each the last
+  /// value it was given that can be read, and lengths that follow the text's size in em.
+  final Map<String, String> declarations;
+
+  /// Its font size in CSS pixels; a book's root text is 16 unless the book sets another.
+  final double fontSize;
+
+  /// The positive `text-indent` it has, set on it or on an element around it, in em of its own
+  /// font size; null for none.
+  final double? textIndent;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ElementStyle &&
+      mapEquals(other.declarations, declarations) &&
+      other.fontSize == fontSize &&
+      other.textIndent == textIndent;
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(declarations.entries.map((e) => (e.key, e.value))),
+    fontSize,
+    textIndent,
+  );
+
+  @override
+  String toString() =>
+      'ElementStyle($declarations, ${fontSize}px'
+      '${textIndent == null ? '' : ', indent ${textIndent}em'})';
+}
+
+/// Gives the elements of a book's flowing chapters what the book's stylesheets give them. The
+/// layout side, which reads CSS, makes it; a chapter is split here without knowing any.
+abstract interface class ChapterStyler {
+  /// What the stylesheets that [element]'s chapter — the file at [path] — links and holds in its
+  /// `<head>` give [element].
+  ElementStyle styleOf(XmlElement element, String path);
+}
+
 /// Where a fixed-layout book declares a page lies while two show side by side.
 enum SpreadSide {
   left,

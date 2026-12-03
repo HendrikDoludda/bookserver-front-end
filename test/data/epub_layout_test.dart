@@ -5,6 +5,7 @@ import 'package:bookserver/data/epub_book.dart';
 import 'package:bookserver/data/epub_layout.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xml/xml.dart';
 
 import '../support/epubs.dart';
 
@@ -1229,5 +1230,310 @@ body {background-color:#FFFFFF;position:absolute;top:0px;left:0px;margin:0px;wid
 
     expect(() => FixedPage.parse(styles, 0), throwsFormatException);
     expect(() => FixedPage.parse(styles, 1), throwsFormatException);
+  });
+
+  /// What the stylesheets of a flowing chapter give each of its elements that has an `id`, by that
+  /// id — its `<html>` is `html`, its `<body>` `body`. The chapter's head holds [head], its body
+  /// [body]; [files] are the book's other files.
+  Map<String, ElementStyle> stylesIn(
+    String head,
+    String body, [
+    Map<String, Object> files = const {},
+  ]) {
+    final chapter = '''<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" id="html"><head>$head</head><body id="body">$body</body></html>''';
+    final styles = open({'chapter.xhtml': chapter}, files);
+    final document = XmlDocument.parse(chapter);
+    return {
+      for (final element in document.descendantElements)
+        ?element.getAttribute('id'): styles.styleOf(
+          element,
+          'OEBPS/chapter.xhtml',
+        ),
+    };
+  }
+
+  /// [stylesIn] with [css] as the chapter's one stylesheet.
+  Map<String, ElementStyle> styled(String css, String body) => stylesIn(
+    '<link rel="stylesheet" href="style.css"/>',
+    body,
+    {'OEBPS/style.css': css},
+  );
+
+  test('a shorthand is written out as its longhands, so a longhand after it still wins and one '
+      'after the longhand overrides it again', () {
+    final styles = styled(
+      '''
+p { margin: 0 }
+.x { margin-top: 1em }
+.y { margin-bottom: 2em }
+p.y { margin: 3em 1em }''',
+      '<p id="x" class="x">a</p><p id="y" class="y">b</p>',
+    );
+
+    expect(styles['x']!.declarations, {
+      'margin-top': '1em',
+      'margin-right': '0',
+      'margin-bottom': '0',
+      'margin-left': '0',
+    });
+    expect(styles['y']!.declarations, {
+      'margin-top': '3em',
+      'margin-right': '1em',
+      'margin-bottom': '3em',
+      'margin-left': '1em',
+    }, reason: 'p.y outweighs .y');
+  });
+
+  test('a declaration wins by specificity, then by the order the head links and holds its '
+      'stylesheets, then by the element\'s own style', () {
+    final styles = stylesIn(
+      '''
+<link rel="stylesheet" href="a.css"/>
+<style>p.x { color: #00ff00; font-style: italic } p { color: #0000ff }</style>
+<link rel="stylesheet" href="b.css"/>''',
+      '<p id="p" class="x" style="font-weight: 300">a</p>',
+      {
+        'OEBPS/a.css': 'p.x { color: #ff0000; font-weight: bold }',
+        'OEBPS/b.css': 'p.x { color: #123456 }',
+      },
+    );
+
+    expect(styles['p']!.declarations, {
+      'font-style': 'italic',
+      'color': '#123456',
+      'font-weight': '300',
+    });
+  });
+
+  test('values become what an HTML widget reads, and what it can\'t apply is left out', () {
+    final styles = styled(
+      '''
+#a { font-weight: normal; font-style: oblique 10deg; color: rgb(255, 0, 0);
+     background-color: rgba(0, 0, 0, 0.5); letter-spacing: 2px; text-transform: uppercase }
+#b { font-weight: 450; font-style: normal; color: navy; text-align: center; display: none;
+     float: left; text-decoration: underline }''',
+      '<p id="a">a</p><p id="b">b</p>',
+    );
+
+    expect(styles['a']!.declarations, {
+      'font-weight': '400',
+      'font-style': 'italic',
+      'color': '#ff0000',
+      'background-color': 'rgba(0, 0, 0, 0.502)',
+    });
+    expect(styles['b']!.declarations, {
+      'font-weight': '500',
+      'font-style': 'normal',
+      'color': '#000080',
+      'text-align': 'center',
+      'display': 'none',
+      'text-decoration': 'underline',
+    });
+  });
+
+  test("px, pt and rem become em of the element's own font size — a font size's of its parent's — "
+      "so the reader's text size scales them", () {
+    final styles = styled(
+      '''
+html { font-size: 10px }
+#outer { font-size: 20px }
+#inner { font-size: 30px; margin-left: 15px; padding-top: 12pt; line-height: 45px }
+#rem { font-size: 1.5rem; margin-top: 2rem; padding: 50% }''',
+      '<div id="outer"><p id="inner">a</p></div><p id="rem">b</p>',
+    );
+
+    expect(styles['html']!.fontSize, 10);
+    expect(styles['body']!.fontSize, 10, reason: 'inherited');
+    expect(styles['outer']!.declarations, {'font-size': '2em'});
+    expect(styles['outer']!.fontSize, 20);
+    expect(styles['inner']!.declarations, {
+      'font-size': '1.5em',
+      'margin-left': '0.5em',
+      'padding-top': '0.5333em',
+      'line-height': '1.5em',
+    });
+    expect(styles['inner']!.fontSize, 30);
+    expect(styles['rem']!.declarations, {
+      'font-size': '1.5em',
+      'margin-top': '1.3333em',
+      'padding-top': '50%',
+      'padding-right': '50%',
+      'padding-bottom': '50%',
+      'padding-left': '50%',
+    });
+    expect(styles['rem']!.fontSize, 15);
+  });
+
+  test('a value it cannot read gives way to the one before it, as a browser drops it', () {
+    final styles = styled(
+      '''
+.s { vertical-align: super; font-size: 2em }
+.s { vertical-align: 3px; font-size: calc(1em + 2px); margin: 1em 2em 3em 4em 5em }''',
+      '<p><span id="s" class="s">a</span></p>',
+    );
+
+    expect(styles['s']!.declarations, {
+      'vertical-align': 'super',
+      'font-size': '2em',
+    });
+    expect(styles['s']!.fontSize, 32);
+  });
+
+  test("the font shorthand is written out, what it leaves out normal again; a system font isn't read", () {
+    final styles = styled('''
+#f { font: italic bold 12px/1.5 "Times New Roman", serif }
+#g { font-weight: bold; font: 18px Georgia }
+#h { font: caption }''', '<p id="f">a</p><p id="g">b</p><p id="h">c</p>');
+
+    expect(styles['f']!.declarations, {
+      'font-style': 'italic',
+      'font-weight': '700',
+      'font-size': '0.75em',
+      'line-height': '1.5',
+      'font-family': '"Times New Roman", serif',
+    });
+    expect(styles['f']!.fontSize, 12);
+    expect(styles['g']!.declarations, {
+      'font-style': 'normal',
+      'font-weight': '400',
+      'font-size': '1.125em',
+      'line-height': 'normal',
+      'font-family': 'Georgia',
+    });
+    expect(styles['h']!.declarations, isEmpty);
+  });
+
+  test('inherit and initial hand a property back, and a background is its colour alone', () {
+    final styles = styled('''
+#i { color: red; margin: 1em; background-color: #ffffff }
+#i { color: inherit; margin-top: initial; background-image: url(a.png);
+     background: url(a.png) no-repeat }
+#j { background: #eeeeee url(b.png) }''', '<p id="i">a</p><p id="j">b</p>');
+
+    expect(styles['i']!.declarations, {
+      'margin-right': '1em',
+      'margin-bottom': '1em',
+      'margin-left': '1em',
+      'background-color': 'transparent',
+    });
+    expect(styles['j']!.declarations, {'background-color': '#eeeeee'});
+  });
+
+  test('an element takes the indent of the one around it, measured where it is set; a negative '
+      'one, or none, gives none', () {
+    final styles = styled(
+      '''
+body { text-indent: 1.5em }
+#big { font-size: 32px }
+#none { text-indent: 0 }
+#hang { text-indent: -1em; padding-left: 1em }''',
+      '<p id="plain">a</p><p id="big">b</p><p id="none">c</p><p id="hang">d</p>',
+    );
+
+    expect(styles['body']!.textIndent, 1.5);
+    expect(styles['plain']!.textIndent, 1.5);
+    expect(styles['big']!.textIndent, 0.75, reason: '24px of 32px');
+    expect(styles['none']!.textIndent, isNull);
+    expect(styles['hang']!.textIndent, isNull);
+    expect(styles['hang']!.declarations, {
+      'padding-left': '1em',
+    }, reason: 'the indent is no declaration');
+  });
+
+  test('rules inside @media screen or all apply where they stand; print, Kindle and conditional '
+      'queries are dropped', () {
+    final styles = styled('''
+p { color: #000001 }
+@media screen { p { color: #000002 } }
+@media only all { p { margin-top: 1em } }
+@media screen, print { p { padding-top: 2em } }
+@media print { p { color: #ff0000 } }
+@media amzn-kf8 { p { color: #ff0000 } }
+@media screen and (min-width: 600px) { p { color: #ff0000 } }
+@media not print { p { color: #ff0000 } }''', '<p id="p">a</p>');
+
+    expect(styles['p']!.declarations, {
+      'color': '#000002',
+      'margin-top': '1em',
+      'padding-top': '2em',
+    });
+  });
+
+  test("a fixed-layout page reads the rules inside @media screen too", () {
+    final line = page(
+      '<div class="x" style="left:0;top:0">x</div>',
+      css: '''
+div.x { color: #ff0000 }
+@media screen { div.x { color: #00ff00 } }''',
+    ).lines.single;
+
+    expect(line.runs.single.style.color, const Color(0xFF00FF00));
+  });
+
+  test(
+    'sizes keep %, em and px — other units in px — and a border its sides',
+    () {
+      final styles = styled(
+        '''
+#i { width: 70%; max-width: 300px; height: 2in; min-width: 1rem }
+#box { border: 1px solid #333333; border-bottom: none }''',
+        '<p><img id="i" src="a.png"/></p><div id="box">a</div>',
+      );
+
+      expect(styles['i']!.declarations, {
+        'width': '70%',
+        'max-width': '300px',
+        'height': '192px',
+        'min-width': '16px',
+      });
+      expect(styles['box']!.declarations, {
+        'border-top': '1px solid #333333',
+        'border-right': '1px solid #333333',
+        'border-bottom': 'none',
+        'border-left': '1px solid #333333',
+      });
+    },
+  );
+
+  test('an element no rule matches has no declarations and its parent\'s font size', () {
+    final styles = styled(
+      '#outer { font-size: 2em }',
+      '<div id="outer"><p id="p">a</p></div>',
+    );
+
+    expect(styles['p'], const ElementStyle(fontSize: 32));
+  });
+
+  test('a font size by name stays its name, a percentage becomes em, and inherit hands it back', () {
+    final styles = styled(
+      '''
+#k { font-size: x-large }
+#pc { font-size: 125% }
+#in { font-size: 30px; font-size: inherit }''',
+      '<p id="k">a</p><p id="pc">b</p><p id="in">c</p>',
+    );
+
+    expect(styles['k']!.declarations, {'font-size': 'x-large'});
+    expect(styles['k']!.fontSize, 24);
+    expect(styles['pc']!.declarations, {'font-size': '1.25em'});
+    expect(styles['pc']!.fontSize, 20);
+    expect(styles['in'], const ElementStyle());
+  });
+
+  test('each chapter keeps to the stylesheets its own head names', () {
+    final styles = open({'page.xhtml': fixedPageXhtml('')});
+    XmlElement paragraphOf(String head) => XmlDocument.parse(
+      '<html xmlns="http://www.w3.org/1999/xhtml"><head>$head</head>'
+      '<body><p>a</p></body></html>',
+    ).findAllElements('p').single;
+
+    final red = paragraphOf('<style>p { color: #ff0000 }</style>');
+    final plain = paragraphOf('');
+
+    expect(styles.styleOf(red, 'OEBPS/one.xhtml').declarations, {
+      'color': '#ff0000',
+    });
+    expect(styles.styleOf(plain, 'OEBPS/two.xhtml').declarations, isEmpty);
   });
 }

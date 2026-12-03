@@ -232,12 +232,28 @@ class RunStyle {
   final bool underline;
 }
 
-/// The stylesheets of a fixed-layout book, each read and parsed the first time a page links it.
-class BookStyles {
+/// The stylesheets of a book, each read and parsed the first time a page or a chapter links it,
+/// and what they give each element of a flowing chapter ([styleOf]).
+class BookStyles implements ChapterStyler {
   BookStyles(this.book);
 
   final EpubBook book;
   final _sheets = <String, _StyleSheet?>{};
+  final _chapters = Expando<_FlowingChapter>();
+
+  @override
+  ElementStyle styleOf(XmlElement element, String path) {
+    final root = element.root;
+    final html = switch (root) {
+      XmlDocument() => root.rootElement,
+      XmlElement() => root,
+      _ => null,
+    };
+    final chapter = _chapters[root] ??= _FlowingChapter(
+      _Cascade(this, path, html == null ? null : _child(html, 'head')),
+    );
+    return chapter.styleOf(element);
+  }
 
   /// The stylesheet at [path]; null when the book has none there, and while it is being parsed,
   /// so an `@import` that leads back to it brings in nothing.
@@ -263,7 +279,7 @@ class _PageReader {
 
   final BookStyles _styles;
   final String _path;
-  late final List<_StyleSheet> _sheets;
+  late final _Cascade _cascade;
   late final Size _size;
   final _own = Map<XmlElement, _Own>.identity();
   final _textStyles = Map<XmlElement, RunStyle>.identity();
@@ -281,10 +297,7 @@ class _PageReader {
     final body =
         _child(document.rootElement, 'body') ??
         (throw FormatException('The page $_path has no body.'));
-    _sheets = [
-      for (final element in head?.childElements ?? const <XmlElement>[])
-        ?_sheetOf(element),
-    ];
+    _cascade = _Cascade(_styles, _path, head);
     final box = body.childElements.firstOrNull;
     _size =
         _viewportOf(head) ??
@@ -301,28 +314,8 @@ class _PageReader {
       background: _background([?box, body]),
       images: _images,
       lines: _lines,
-      fonts: {
-        for (final sheet in _sheets)
-          for (final MapEntry(key: family, value: files) in sheet.fonts.entries)
-            family: files,
-      },
+      fonts: _cascade.fonts,
     );
-  }
-
-  /// The stylesheet [element] links, or holds as a `<style>` of this page alone.
-  _StyleSheet? _sheetOf(XmlElement element) {
-    switch (element.localName) {
-      case 'link'
-          when _words(element.getAttribute('rel') ?? '').contains('stylesheet'):
-        if (element.getAttribute('href') case final href?) {
-          if (_resolve(href, _path) case final path?) {
-            return _styles._sheet(path);
-          }
-        }
-      case 'style':
-        return _StyleSheet.parse(element.innerText, _path, _styles);
-    }
-    return null;
   }
 
   Size? _boxSize(XmlElement box) {
@@ -529,11 +522,46 @@ class _PageReader {
         null => const RunStyle(),
       }, _ownOf(element));
 
-  _Own _ownOf(XmlElement element) => _own[element] ??= _cascade(element);
+  _Own _ownOf(XmlElement element) =>
+      _own[element] ??= _grouped(_cascade.declarationsOf(element));
+}
 
-  /// [element]'s declarations from the rules that match it — by specificity, then in the order
-  /// the page links the stylesheets and they list the rules — then its `style` attribute.
-  _Own _cascade(XmlElement element) {
+/// [declarations] by property, each property's values in the order they apply.
+_Own _grouped(List<(String, _Value)> declarations) {
+  final own = <String, List<_Value>>{};
+  for (final (property, value) in declarations) {
+    (own[property] ??= []).add(value);
+  }
+  return own;
+}
+
+/// The stylesheets one document's `<head>` links and holds, and the rules of theirs that match
+/// each of its elements.
+class _Cascade {
+  _Cascade(BookStyles styles, this._path, XmlElement? head)
+    : _sheets = [
+        for (final element in head?.childElements ?? const <XmlElement>[])
+          ?_sheetOf(element, _path, styles),
+      ];
+
+  final String _path;
+  final List<_StyleSheet> _sheets;
+  final _declarations = Map<XmlElement, List<(String, _Value)>>.identity();
+
+  /// The font files of the families the stylesheets declare: family → paths in the archive.
+  Map<String, List<String>> get fonts => {
+    for (final sheet in _sheets)
+      for (final MapEntry(key: family, value: files) in sheet.fonts.entries)
+        family: files,
+  };
+
+  /// [element]'s declarations in the order they apply: from the rules that match it — by
+  /// specificity, then in the order the document links the stylesheets and they list the rules
+  /// — then from its `style` attribute.
+  List<(String, _Value)> declarationsOf(XmlElement element) =>
+      _declarations[element] ??= _cascade(element);
+
+  List<(String, _Value)> _cascade(XmlElement element) {
     final tag = element.localName.toLowerCase();
     final id = element.getAttribute('id');
     final classes = _words(element.getAttribute('class') ?? '').toSet();
@@ -553,21 +581,562 @@ class _PageReader {
         final bySpecificity => bySpecificity,
       };
     });
-    final own = <String, List<_Value>>{};
-    void add(List<(String, _Value)> declarations) {
-      for (final (property, value) in declarations) {
-        (own[property] ??= []).add(value);
+    return [
+      for (final (_, rule) in matched) ...rule.declarations,
+      if (element.getAttribute('style') case final style?)
+        ..._inlineDeclarations(style, _path),
+    ];
+  }
+}
+
+/// The stylesheet [element] links, or holds as a `<style>` of the document at [path] alone.
+_StyleSheet? _sheetOf(XmlElement element, String path, BookStyles styles) {
+  switch (element.localName) {
+    case 'link'
+        when _words(element.getAttribute('rel') ?? '').contains('stylesheet'):
+      if (element.getAttribute('href') case final href?) {
+        if (_resolve(href, path) case final linked?) {
+          return styles._sheet(linked);
+        }
+      }
+    case 'style':
+      return _StyleSheet.parse(element.innerText, path, styles);
+  }
+  return null;
+}
+
+/// What one flowing chapter's stylesheets give each of its elements.
+class _FlowingChapter {
+  _FlowingChapter(this._cascade);
+
+  final _Cascade _cascade;
+  final _resolved = Map<XmlElement, _Resolved>.identity();
+
+  ElementStyle styleOf(XmlElement element) => _resolve(element).style;
+
+  _Resolved _resolve(XmlElement element) =>
+      _resolved[element] ??= _work(element);
+
+  _Resolved _work(XmlElement element) {
+    final parent = switch (element.parentElement) {
+      final parent? => _resolve(parent),
+      null => null,
+    };
+    final parentSize = parent?.style.fontSize ?? _medium;
+    // The root's own font size is worked out against the initial one, as its rem is.
+    final rootSize = parent == null
+        ? _medium
+        : _resolve(_top(element)).style.fontSize;
+    final declarations = _cascade.declarationsOf(element);
+    var fontSize = parentSize;
+    for (final (property, value) in declarations) {
+      final size = switch (property) {
+        'font-size' => value.text,
+        'font' => _fontParts(value.text)?.size,
+        _ => null,
+      };
+      if (size == null) {
+        continue;
+      }
+      fontSize = switch (size.toLowerCase()) {
+        'inherit' || 'unset' => parentSize,
+        'initial' || 'revert' => _medium,
+        _ =>
+          _fontSizePixels(size, parent: parentSize, root: rootSize) ?? fontSize,
+      };
+    }
+    final sizes = (own: fontSize, parent: parentSize, root: rootSize);
+    final own = <String, String>{};
+    // Without one of its own, an element takes the indent of the one around it.
+    var indent = parent?.indent ?? 0.0;
+    for (final (property, value) in declarations) {
+      final text = value.text.trim();
+      final reset = _resets.contains(text.toLowerCase());
+      if (property == 'text-indent') {
+        indent = switch (text.toLowerCase()) {
+          'inherit' || 'unset' => parent?.indent ?? 0,
+          'initial' || 'revert' => 0,
+          _ =>
+            switch (_cssLength(text)) {
+                  final length? => _pixels(length, em: fontSize, rem: rootSize),
+                  null => null,
+                } ??
+                indent,
+        };
+        continue;
+      }
+      if (reset) {
+        // Its own value gives way: the one it inherits, or none.
+        for (final longhand in _longhandsOf(property)) {
+          own.remove(longhand);
+        }
+        continue;
+      }
+      if (_readableLonghands(property, text, sizes) case final longhands?) {
+        for (final MapEntry(key: longhand, value: readable)
+            in longhands.entries) {
+          own
+            ..remove(longhand)
+            ..[longhand] = readable;
+        }
       }
     }
-
-    for (final (_, rule) in matched) {
-      add(rule.declarations);
-    }
-    if (element.getAttribute('style') case final style?) {
-      add(_inlineDeclarations(style, _path));
-    }
-    return own;
+    return (
+      style: ElementStyle(
+        declarations: own,
+        fontSize: fontSize,
+        textIndent: indent > 0 ? indent / fontSize : null,
+      ),
+      indent: indent,
+    );
   }
+}
+
+/// An element's style, and its `text-indent` in CSS pixels, which the elements inside it inherit.
+typedef _Resolved = ({ElementStyle style, double indent});
+
+/// The sizes an element's lengths are worked out against, in CSS pixels: its own font size, its
+/// parent's and the root's.
+typedef _Sizes = ({double own, double parent, double root});
+
+/// CSS's `medium` font size, in CSS pixels: the root's unless a book sets another.
+const _medium = 16.0;
+
+/// The values that hand a property back to what it inherits, or to its start.
+const _resets = {'inherit', 'initial', 'unset', 'revert'};
+
+/// The outermost element around [element].
+XmlElement _top(XmlElement element) {
+  var top = element;
+  for (var up = top.parentElement; up != null; up = up.parentElement) {
+    top = up;
+  }
+  return top;
+}
+
+/// The properties a declaration of [property] sets: a shorthand's longhands, else itself.
+List<String> _longhandsOf(String property) => switch (property) {
+  'margin' || 'padding' => [for (final side in _sides) '$property-$side'],
+  'border' => [for (final side in _sides) 'border-$side'],
+  'font' => const [
+    'font-style',
+    'font-weight',
+    'font-size',
+    'line-height',
+    'font-family',
+  ],
+  'background' => const ['background-color'],
+  _ => [property],
+};
+
+const _sides = ['top', 'right', 'bottom', 'left'];
+
+/// A declaration of [property] as the longhands an HTML widget reads, each made readable: a
+/// shorthand written out, `normal` weights as numbers, `oblique` as `italic`, lengths that follow
+/// the text's size in em. Null for a declaration it can't read whole, which a browser drops.
+Map<String, String>? _readableLonghands(
+  String property,
+  String text,
+  _Sizes sizes,
+) {
+  switch (property) {
+    case 'margin' || 'padding':
+      final parts = text.split(_whiteSpace);
+      if (parts.isEmpty || parts.length > 4) {
+        return null;
+      }
+      // CSS's order: top, right, bottom, left, each missing side as its opposite.
+      final [top, right, bottom, left] = switch (parts) {
+        [final all] => [all, all, all, all],
+        [final vertical, final horizontal] => [
+          vertical,
+          horizontal,
+          vertical,
+          horizontal,
+        ],
+        [final top, final horizontal, final bottom] => [
+          top,
+          horizontal,
+          bottom,
+          horizontal,
+        ],
+        _ => parts,
+      };
+      final values = <String, String>{};
+      for (final (side, part) in [
+        ('top', top),
+        ('right', right),
+        ('bottom', bottom),
+        ('left', left),
+      ]) {
+        final readable = _readable('$property-$side', part, sizes);
+        if (readable == null) {
+          return null;
+        }
+        values['$property-$side'] = readable;
+      }
+      return values;
+    case 'border':
+      final readable = _readable('border', text, sizes);
+      return readable == null
+          ? null
+          : {for (final side in _sides) 'border-$side': readable};
+    case 'font':
+      final parts = _fontParts(text);
+      if (parts == null) {
+        return null;
+      }
+      final values = <String, String>{};
+      for (final (longhand, part) in [
+        ('font-style', parts.style),
+        ('font-weight', parts.weight),
+        ('font-size', parts.size),
+        ('line-height', parts.lineHeight),
+        ('font-family', parts.family),
+      ]) {
+        final readable = _readable(longhand, part, sizes);
+        if (readable == null) {
+          return null;
+        }
+        values[longhand] = readable;
+      }
+      return values;
+    case 'background':
+      // The shorthand gives the colour it names, else none: a picture never shows.
+      final color = _splitOutsideBrackets(text)
+          .map(_cssColor)
+          .nonNulls
+          .firstOrNull;
+      return {'background-color': color ?? 'transparent'};
+    default:
+      return switch (_readable(property, text, sizes)) {
+        final readable? => {property: readable},
+        null => null,
+      };
+  }
+}
+
+/// [text] as the value of the longhand [property] an HTML widget reads; null for a property it
+/// doesn't apply, or a value it can't read.
+String? _readable(String property, String text, _Sizes sizes) {
+  final value = text.toLowerCase();
+  switch (property) {
+    case 'color' || 'background-color':
+      return _cssColor(text);
+    case 'font-family':
+      return text.isEmpty ? null : text;
+    case 'font-size':
+      if (_fontSizeKeywords.containsKey(value)) {
+        return value;
+      }
+      final pixels = _fontSizePixels(
+        text,
+        parent: sizes.parent,
+        root: sizes.root,
+      );
+      return pixels == null ? null : '${_decimal(pixels / sizes.parent)}em';
+    case 'font-weight':
+      return switch (value) {
+        'normal' => '400',
+        'bold' => '700',
+        // The widget reads the nine weights in hundreds alone.
+        _ => switch (int.tryParse(value)) {
+          final weight? when weight >= 1 && weight <= 1000 =>
+            '${((weight / 100).round() * 100).clamp(100, 900)}',
+          _ => null,
+        },
+      };
+    case 'font-style':
+      return switch (value) {
+        'normal' => 'normal',
+        'italic' => 'italic',
+        _ when value.startsWith('oblique') => 'italic',
+        _ => null,
+      };
+    case 'line-height':
+      if (value == 'normal') {
+        return value;
+      }
+      if (_plainNumberPattern.hasMatch(value)) {
+        return double.parse(value) > 0 ? _decimal(double.parse(value)) : null;
+      }
+      return _emOf(text, sizes);
+    case 'text-align':
+      return const {
+            'left',
+            'right',
+            'center',
+            'justify',
+            'start',
+            'end',
+            '-webkit-center',
+            '-moz-center',
+          }.contains(value)
+          ? value
+          : null;
+    case 'text-decoration' || 'text-decoration-line':
+      return _words(value).any(
+            const {'none', 'underline', 'overline', 'line-through'}.contains,
+          )
+          ? value
+          : null;
+    case 'vertical-align':
+      return const {
+            'baseline',
+            'top',
+            'middle',
+            'bottom',
+            'sub',
+            'super',
+          }.contains(value)
+          ? value
+          : null;
+    case 'white-space':
+      return const {'normal', 'nowrap', 'pre'}.contains(value) ? value : null;
+    case 'display':
+      return const {'none', 'block'}.contains(value) ? value : null;
+    case 'direction':
+      return const {'ltr', 'rtl'}.contains(value) ? value : null;
+    case 'margin-top' || 'margin-right' || 'margin-bottom' || 'margin-left':
+      return value == 'auto' ? value : _emOf(text, sizes, percent: true);
+    case 'padding-top' || 'padding-right' || 'padding-bottom' || 'padding-left':
+      final readable = _emOf(text, sizes, percent: true);
+      return readable == null || readable.startsWith('-') ? null : readable;
+    case 'border' ||
+        'border-top' ||
+        'border-right' ||
+        'border-bottom' ||
+        'border-left' ||
+        'border-width' ||
+        'border-style' ||
+        'border-color' ||
+        'border-radius':
+      return value.isEmpty ? null : value;
+    case 'width' ||
+        'height' ||
+        'max-width' ||
+        'max-height' ||
+        'min-width' ||
+        'min-height':
+      if (value == 'auto' || value == 'none') {
+        return value;
+      }
+      final length = _cssLength(value);
+      if (length == null || length.value < 0) {
+        return null;
+      }
+      return switch (length.unit) {
+        '%' => '${_decimal(length.value)}%',
+        'em' => '${_decimal(length.value)}em',
+        _ => switch (_pixels(length, em: sizes.own, rem: sizes.root)) {
+          final pixels? => '${_decimal(pixels)}px',
+          null => null,
+        },
+      };
+  }
+  return null;
+}
+
+/// A length the text's size scales, in em of the element's own font size — a percentage as
+/// written, where [percent] keeps it; null for anything else.
+String? _emOf(String text, _Sizes sizes, {bool percent = false}) {
+  final length = _cssLength(text);
+  if (length == null) {
+    return null;
+  }
+  if (length.value == 0) {
+    return '0';
+  }
+  if (length.unit == '%') {
+    return percent
+        ? '${_decimal(length.value)}%'
+        : '${_decimal(length.value / 100)}em';
+  }
+  return switch (_pixels(length, em: sizes.own, rem: sizes.root)) {
+    final pixels? => '${_decimal(pixels / sizes.own)}em',
+    null => null,
+  };
+}
+
+/// A `font-size` in CSS pixels, against the [parent]'s font size and the [root]'s; null for one
+/// that can't be read, or that is below 0.
+double? _fontSizePixels(
+  String text, {
+  required double parent,
+  required double root,
+}) {
+  final value = text.trim().toLowerCase();
+  if (_fontSizeKeywords[value] case final factor?) {
+    return switch (value) {
+      'larger' || 'smaller' => parent * factor,
+      _ => _medium * factor,
+    };
+  }
+  final length = _cssLength(value);
+  if (length == null || length.value < 0) {
+    return null;
+  }
+  return length.unit == '%'
+      ? parent * length.value / 100
+      : _pixels(length, em: parent, rem: root);
+}
+
+/// The font sizes named by a word, as their part of CSS's `medium` — `larger` and `smaller` of the
+/// parent's — as an HTML widget scales them.
+const _fontSizeKeywords = {
+  'xx-small': 9 / 16,
+  'x-small': 10 / 16,
+  'small': 13 / 16,
+  'medium': 1.0,
+  'large': 18 / 16,
+  'x-large': 1.5,
+  'xx-large': 2.0,
+  'xxx-large': 3.0,
+  'larger': 1.2,
+  'smaller': 1 / 1.2,
+};
+
+/// A CSS length's number and unit, lowercased — a percentage's unit `%`, a unitless 0's none;
+/// null for anything else.
+({double value, String unit})? _cssLength(String text) {
+  final match = _anyLength.firstMatch(text.trim());
+  if (match == null) {
+    return null;
+  }
+  final value = double.parse(match[1]!);
+  final unit = (match[2] ?? '').toLowerCase();
+  return unit.isEmpty && value != 0 ? null : (value: value, unit: unit);
+}
+
+/// [length] in CSS pixels, an em being [em] and a rem [rem]; null for a unit measured against
+/// something else, such as `%` or the window's `vw`.
+double? _pixels(
+  ({double value, String unit}) length, {
+  required double em,
+  required double rem,
+}) => switch (length.unit) {
+  '' || 'px' => length.value,
+  'em' => length.value * em,
+  'rem' => length.value * rem,
+  // CSS's fallback when the font gives no x-height: half an em.
+  'ex' || 'ch' => length.value * em / 2,
+  'pt' => length.value * 96 / 72,
+  'pc' => length.value * 16,
+  'in' => length.value * 96,
+  'cm' => length.value * 96 / 2.54,
+  'mm' => length.value * 96 / 25.4,
+  _ => null,
+};
+
+/// [text] as a colour an HTML widget reads — `#rrggbb`, or `rgba()` for one that lets what is
+/// behind it show — or `currentcolor`; null for anything else.
+String? _cssColor(String text) {
+  if (text.trim().toLowerCase() == 'currentcolor') {
+    return 'currentcolor';
+  }
+  final color = _color(text.trim());
+  if (color == null) {
+    return null;
+  }
+  int channel(double value) => (value * 255).round();
+  final red = channel(color.r);
+  final green = channel(color.g);
+  final blue = channel(color.b);
+  if (color.a >= 1) {
+    return '#${[
+      for (final value in [red, green, blue]) value.toRadixString(16).padLeft(2, '0'),
+    ].join()}';
+  }
+  return 'rgba($red, $green, $blue, ${_decimal(color.a)})';
+}
+
+/// A `font` shorthand's parts as written, `normal` for each it leaves out; null for one that names
+/// a system font such as `caption`, or holds no size and family.
+({String style, String weight, String size, String lineHeight, String family})?
+_fontParts(String text) {
+  final words = text.trim().split(_whiteSpace);
+  var style = 'normal';
+  var weight = 'normal';
+  var index = 0;
+  for (; index < words.length; index++) {
+    final word = words[index].toLowerCase();
+    if (word == 'italic' || word == 'oblique') {
+      style = word;
+      // `oblique` may name its angle.
+      if (word == 'oblique' &&
+          index + 1 < words.length &&
+          _anglePattern.hasMatch(words[index + 1])) {
+        index++;
+      }
+    } else if (word == 'bold' ||
+        word == 'bolder' ||
+        word == 'lighter' ||
+        _plainNumberPattern.hasMatch(word)) {
+      weight = word;
+    } else if (word != 'normal' &&
+        word != 'small-caps' &&
+        !_fontStretches.contains(word)) {
+      break;
+    }
+  }
+  final match = _fontSizeAndFamily.firstMatch(words.skip(index).join(' '));
+  if (match == null) {
+    return null;
+  }
+  return (
+    style: style,
+    weight: weight,
+    size: match[1]!,
+    lineHeight: match[2] ?? 'normal',
+    family: match[3]!.trim(),
+  );
+}
+
+/// The words a `font` shorthand may give its width with.
+const _fontStretches = {
+  'ultra-condensed',
+  'extra-condensed',
+  'condensed',
+  'semi-condensed',
+  'semi-expanded',
+  'expanded',
+  'extra-expanded',
+  'ultra-expanded',
+};
+
+/// [text] split at the white space outside brackets: `url(a b.png) #fff` is two parts.
+List<String> _splitOutsideBrackets(String text) {
+  final parts = <String>[];
+  final part = StringBuffer();
+  var depth = 0;
+  for (final char in text.split('')) {
+    if (char == '(') {
+      depth++;
+    } else if (char == ')') {
+      depth = math.max(0, depth - 1);
+    }
+    if (depth == 0 && _whiteSpace.hasMatch(char)) {
+      if (part.isNotEmpty) {
+        parts.add(part.toString());
+        part.clear();
+      }
+    } else {
+      part.write(char);
+    }
+  }
+  if (part.isNotEmpty) {
+    parts.add(part.toString());
+  }
+  return parts;
+}
+
+/// [value] with at most four decimals, and none it doesn't need: 0.625, 1.5, 2.
+String _decimal(double value) {
+  final fixed = value.toStringAsFixed(4);
+  final trimmed = fixed.contains('.')
+      ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
+      : fixed;
+  return trimmed == '-0' ? '0' : trimmed;
 }
 
 /// What the elements inside a placed box are placed from: the box's top left on the page, and the
@@ -689,43 +1258,49 @@ class _StyleSheet {
     final fonts = <String, List<String>>{};
     // CSS reads an `@import` only ahead of every rule.
     var rulesBegan = false;
-    for (final (prelude, body) in _blocks(_withoutComments(text))) {
-      final atRule = _atRuleName.firstMatch(prelude)?[1]?.toLowerCase();
-      if (atRule == 'import' && body == null) {
-        if (!rulesBegan) {
-          if (_importPath(prelude, path) case final imported?) {
-            if (styles._sheet(imported) case final sheet?) {
-              for (final rule in sheet.rules) {
-                rules.add(
-                  _Rule(rule.selector, rule.declarations, rules.length),
-                );
-              }
-              for (final MapEntry(key: family, value: files)
-                  in sheet.fonts.entries) {
-                (fonts[family] ??= []).addAll(files);
+    void read(String text) {
+      for (final (prelude, body) in _blocks(text)) {
+        final atRule = _atRuleName.firstMatch(prelude)?[1]?.toLowerCase();
+        if (atRule == 'import' && body == null) {
+          if (!rulesBegan) {
+            if (_importPath(prelude, path) case final imported?) {
+              if (styles._sheet(imported) case final sheet?) {
+                for (final rule in sheet.rules) {
+                  rules.add(
+                    _Rule(rule.selector, rule.declarations, rules.length),
+                  );
+                }
+                for (final MapEntry(key: family, value: files)
+                    in sheet.fonts.entries) {
+                  (fonts[family] ??= []).addAll(files);
+                }
               }
             }
           }
+          continue;
         }
-        continue;
-      }
-      if (atRule != 'charset') {
-        rulesBegan = true;
-      }
-      if (body == null) {
-        continue;
-      }
-      if (atRule != null) {
-        if (atRule == 'font-face') {
-          _addFontFace(fonts, _declarations(body, path), path);
+        if (atRule != 'charset') {
+          rulesBegan = true;
         }
-        continue;
-      }
-      final declarations = _declarations(body, path);
-      for (final selector in _selectors(prelude)) {
-        rules.add(_Rule(selector, declarations, rules.length));
+        if (body == null) {
+          continue;
+        }
+        if (atRule != null) {
+          if (atRule == 'font-face') {
+            _addFontFace(fonts, _declarations(body, path), path);
+          } else if (atRule == 'media' && _forScreens(prelude)) {
+            read(body);
+          }
+          continue;
+        }
+        final declarations = _declarations(body, path);
+        for (final selector in _selectors(prelude)) {
+          rules.add(_Rule(selector, declarations, rules.length));
+        }
       }
     }
+
+    read(_withoutComments(text));
     return _StyleSheet._(rules, fonts);
   }
 
@@ -820,6 +1395,20 @@ List<_Selector> _selectors(String prelude) {
     _ => const [],
   };
 }
+
+/// Whether an `@media` rule that [prelude] opens applies to a screen: one of its queries is
+/// `screen` or `all`, with `only` before it or without; print, Kindle's `amzn-*` and a query with a
+/// condition, such as the window's width, don't.
+bool _forScreens(String prelude) => prelude
+    .replaceFirst(_atRuleName, '')
+    .split(',')
+    .map((query) => _words(query.toLowerCase()))
+    .any(
+      (words) => switch (words) {
+        ['screen' || 'all'] || ['only', 'screen' || 'all'] => true,
+        _ => false,
+      },
+    );
 
 /// The file an `@import` brings in, from the stylesheet at [base]; null for one from outside the
 /// book, or one limited to a medium other than the screen, such as `print`.
@@ -1394,6 +1983,8 @@ List<String> _words(String text) => [
 ];
 
 const _number = r'[+-]?(?:\d+\.?\d*|\.\d+)';
+final _anyLength = RegExp('^($_number)([a-z]+|%)?\$', caseSensitive: false);
+final _fontSizeAndFamily = RegExp(r'^([^\s/]+)\s*(?:/\s*([^\s/]+))?\s+(\S.*)$');
 final _lengthPattern = RegExp('^($_number)(px|em|%)?\$', caseSensitive: false);
 final _percentage = RegExp('^($_number)%\$');
 final _hexColor = RegExp(r'^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$');
