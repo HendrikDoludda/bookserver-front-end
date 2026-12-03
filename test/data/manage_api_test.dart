@@ -421,6 +421,94 @@ void main() {
     );
   });
 
+  test("adds, changes and removes a book's chapter with the session, the page counted from 0, and "
+      'reads the chapter the server answers', () async {
+    final server = FakeServer(
+      (request) async => switch (request.method) {
+        'POST' => jsonAnswer({
+          'id': 3,
+          'book_id': 7,
+          'name': 'The Fall',
+          'page': 9,
+        }, 201),
+        'PATCH' => jsonAnswer({
+          'id': 3,
+          'book_id': 7,
+          'name': 'Foreword',
+          'page': 0,
+        }),
+        _ => http.Response('', 204),
+      },
+    );
+    final api = apiFor(server);
+
+    final added = await api.addChapter(
+      'session-1',
+      7,
+      name: 'The Fall',
+      page: 9,
+    );
+    final changed = await api.changeChapter(
+      'session-1',
+      3,
+      name: 'Foreword',
+      page: 0,
+    );
+    await api.removeChapter('session-1', 3);
+
+    expect(added, (id: 3, name: 'The Fall', page: 9));
+    expect(changed, (id: 3, name: 'Foreword', page: 0));
+    expect(
+      [
+        for (final request in server.requests)
+          [
+            request.method,
+            request.url.path,
+            request.headers['authorization'],
+            request.body.isEmpty ? null : jsonDecode(request.body),
+          ],
+      ],
+      [
+        [
+          'POST',
+          '/api/v1/books/7/chapters',
+          'Bearer session-1',
+          {'name': 'The Fall', 'page': 9},
+        ],
+        [
+          'PATCH',
+          '/api/v1/chapters/3',
+          'Bearer session-1',
+          {'name': 'Foreword', 'page': 0},
+        ],
+        ['DELETE', '/api/v1/chapters/3', 'Bearer session-1', null],
+      ],
+    );
+  });
+
+  test("a chapter's refusal passes the server's key on, and an answer of another shape is no "
+      'chapter', () async {
+    final refusing = FakeServer(
+      (_) async => jsonAnswer({'error': 'invalid_chapter_page'}, 400),
+    );
+    await expectLater(
+      apiFor(refusing).addChapter('session-1', 7, name: 'The Fall', page: 99),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.status, 'status', 400)
+            .having((e) => e.key, 'key', 'invalid_chapter_page'),
+      ),
+    );
+
+    final odd = FakeServer(
+      (_) async => jsonAnswer({'id': '3', 'name': 'The Fall', 'page': 9}),
+    );
+    await expectLater(
+      apiFor(odd).changeChapter('session-1', 3, name: 'The Fall', page: 9),
+      throwsFormatException,
+    );
+  });
+
   test('deleting passes the server\'s refusal on', () async {
     final server = FakeServer(
       (_) async => jsonAnswer({'error': 'series_not_empty'}, 409),

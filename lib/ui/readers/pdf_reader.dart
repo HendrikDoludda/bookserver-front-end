@@ -354,11 +354,17 @@ class _PdfReaderState extends State<PdfReader> {
             mode: _mode,
             onChanged: _setMode,
           ),
-        if (opened)
+        if (document != null && _errorKey == null)
           ContentsButton(
             rows: outlineRows(_outline, _goToDest),
-            chapters: _chapters,
-            goToPage: _goToPage,
+            chapters: ReaderChapters(
+              list: _chapters,
+              goTo: _goToPage,
+              // pdfrx counts pages from 1.
+              pageOnScreen: () =>
+                  (_shown?.firstPageNumber ?? _page ?? _openAt) - 1,
+              pageCount: document.document.pages.length,
+            ),
             account: widget.account,
           ),
         if (opened) ZoomButton(step: _zoom, onChanged: _setZoom),

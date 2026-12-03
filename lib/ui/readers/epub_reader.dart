@@ -377,8 +377,14 @@ class _EpubReaderState extends State<EpubReader> {
           ContentsButton(
             rows: contents,
             // A flowing book has no pages to add a chapter to.
-            chapters: fixed ? _chapters : null,
-            goToPage: fixed ? _goToPage : null,
+            chapters: fixed
+                ? ReaderChapters(
+                    list: _chapters,
+                    goTo: _goToPage,
+                    pageOnScreen: () => _page,
+                    pageCount: count,
+                  )
+                : null,
             account: widget.account,
           ),
         if (fixed)

@@ -173,8 +173,12 @@ class _PageReaderState extends State<PageReader> {
         if (count > 0)
           ContentsButton(
             rows: const [],
-            chapters: _chapters,
-            goToPage: _goToPage,
+            chapters: ReaderChapters(
+              list: _chapters,
+              goTo: _goToPage,
+              pageOnScreen: () => _index,
+              pageCount: count,
+            ),
             account: widget.account,
           ),
         if (turning)

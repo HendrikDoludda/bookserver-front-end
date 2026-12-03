@@ -1,11 +1,17 @@
+import 'dart:convert';
+
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/chapter_list.dart';
+import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/fake_server.dart';
 import '../../support/screens.dart';
 
 void main() {
@@ -136,12 +142,71 @@ void main() {
     expect(withChapters(book, const [], goToPage: (_) {}), book);
   });
 
-  /// A screen with the contents button in its bar.
+  /// A server that keeps book 7's chapters as an admin's app changes them: an added one gets the
+  /// id 100. A write is refused with [refusal]'s key while it names one.
+  String? refusal;
+  late FakeServer server;
+  setUp(() {
+    refusal = null;
+    server = FakeServer((request) async {
+      if (refusal case final key?) {
+        return jsonAnswer({'error': key}, 400);
+      }
+      final body = request.body.isEmpty
+          ? const <String, Object?>{}
+          : jsonDecode(request.body) as Map<String, Object?>;
+      return switch ((
+        request.method,
+        request.url.pathSegments.skip(2).toList(),
+      )) {
+        ('POST', ['books', '7', 'chapters']) => jsonAnswer({
+          'id': 100,
+          'book_id': 7,
+          ...body,
+        }, 201),
+        ('PATCH', ['chapters', final id]) => jsonAnswer({
+          'id': int.parse(id),
+          'book_id': 7,
+          ...body,
+        }),
+        ('DELETE', ['chapters', _]) => http.Response('', 204),
+        _ => notFound(),
+      };
+    });
+  });
+
+  /// What the app sent the server — method, path and body — in order.
+  List<List<Object?>> sent() => [
+    for (final request in server.requests)
+      [
+        request.method,
+        request.url.path,
+        request.body.isEmpty ? null : jsonDecode(request.body),
+      ],
+  ];
+
+  /// Book 7's chapters, holding [shown] as if loaded.
+  Future<ChapterList> chapterList([List<Chapter> shown = const []]) async {
+    final session = SessionController(
+      store: signedInStore(),
+      client: server.client,
+      platform: 'macos',
+    );
+    await session.load();
+    final list = ChapterList(session: session, bookId: 7)..value = shown;
+    addTearDown(list.dispose);
+    return list;
+  }
+
+  /// A screen with the contents button in its bar, for a book whose [chapters] go to their page
+  /// through [goTo], on page [pageOnScreen] of [pageCount], both counted as the readers count.
   Future<void> pumpButton(
     WidgetTester tester, {
     List<ContentsRow> rows = const [],
-    ValueNotifier<List<Chapter>>? chapters,
-    ValueChanged<int>? goToPage,
+    ChapterList? chapters,
+    ValueChanged<int>? goTo,
+    int pageOnScreen = 0,
+    int pageCount = 10,
     AccountController? account,
   }) => pumpScreen(
     tester,
@@ -151,8 +216,14 @@ void main() {
         actions: [
           ContentsButton(
             rows: rows,
-            chapters: chapters,
-            goToPage: goToPage ?? (_) {},
+            chapters: chapters == null
+                ? null
+                : ReaderChapters(
+                    list: chapters,
+                    goTo: goTo ?? (_) {},
+                    pageOnScreen: () => pageOnScreen,
+                    pageCount: pageCount,
+                  ),
             account: account,
           ),
         ],
@@ -161,6 +232,28 @@ void main() {
   );
 
   final button = find.byTooltip('Contents');
+  final add = find.text('Add chapter');
+  final edit = find.byTooltip('Edit chapter');
+  final remove = find.byTooltip('Remove');
+
+  Future<void> openSheet(WidgetTester tester) async {
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  /// An admin's account, already known to be one.
+  _Account admin() {
+    final account = _Account()..admin = true;
+    addTearDown(account.dispose);
+    return account;
+  }
+
+  Finder field(String label) => find.widgetWithText(TextField, label);
+
+  Future<void> save(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('the contents open in a sheet, indented by depth; a row goes there and closes the sheet, one '
       'going nowhere does nothing', (tester) async {
@@ -201,8 +294,7 @@ void main() {
   testWidgets(
     'without contents or chapters there is no button, until chapters arrive',
     (tester) async {
-      final chapters = ValueNotifier<List<Chapter>>(const []);
-      addTearDown(chapters.dispose);
+      final chapters = await chapterList();
       await pumpButton(tester, chapters: chapters);
       expect(button, findsNothing);
 
@@ -217,10 +309,8 @@ void main() {
       'arrives late; not in one that takes none', (tester) async {
     final account = _Account();
     addTearDown(account.dispose);
-    final chapters = ValueNotifier<List<Chapter>>(const []);
-    addTearDown(chapters.dispose);
 
-    await pumpButton(tester, chapters: chapters, account: account);
+    await pumpButton(tester, chapters: await chapterList(), account: account);
     expect(button, findsNothing);
     account.admin = true;
     await tester.pump();
@@ -234,8 +324,7 @@ void main() {
     'the open sheet shows a chapter added meanwhile among the rows, and it goes to its page',
     (tester) async {
       final went = <int>[];
-      final chapters = ValueNotifier<List<Chapter>>(const []);
-      addTearDown(chapters.dispose);
+      final chapters = await chapterList();
       await pumpButton(
         tester,
         rows: [
@@ -243,10 +332,9 @@ void main() {
           ContentsRow(title: 'Part Two', page: 20, go: () {}),
         ],
         chapters: chapters,
-        goToPage: went.add,
+        goTo: went.add,
       );
-      await tester.tap(button);
-      await tester.pumpAndSettle();
+      await openSheet(tester);
 
       chapters.value = const [(id: 1, name: 'Interlude', page: 12)];
       await tester.pump();
@@ -264,6 +352,198 @@ void main() {
       expect(find.text('Interlude'), findsNothing, reason: 'the sheet closed');
     },
   );
+
+  testWidgets(
+    'only an admin can add, edit and remove chapters, also once admin status arrives '
+    'while the sheet is open; the book\'s own entries are never edited',
+    (tester) async {
+      final account = _Account();
+      addTearDown(account.dispose);
+      await pumpButton(
+        tester,
+        rows: [ContentsRow(title: 'Part One', page: 0, go: () {})],
+        chapters: await chapterList(const [(id: 1, name: 'Prologue', page: 2)]),
+        account: account,
+      );
+      await openSheet(tester);
+      expect(add, findsNothing);
+      expect(edit, findsNothing);
+      expect(remove, findsNothing);
+
+      account.admin = true;
+      await tester.pump();
+
+      expect(add, findsOneWidget);
+      expect(edit, findsOneWidget, reason: "on the chapter's row alone");
+      expect(remove, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "an admin adds a chapter starting at the page on screen; what can't be saved says so "
+    'and nothing is sent; the chapter shows in the open sheet',
+    (tester) async {
+      await pumpButton(
+        tester,
+        chapters: await chapterList(),
+        pageOnScreen: 4,
+        pageCount: 10,
+        account: admin(),
+      );
+      await openSheet(tester);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Add chapter'),
+        findsNWidgets(2),
+        reason: "the dialog's title",
+      );
+      expect(
+        tester.widget<TextField>(field('Page')).controller!.text,
+        '5',
+        reason: 'the page on screen, as "Page X of Y" counts it',
+      );
+
+      final nameNeeded = english.text('errors.invalid_name');
+      final pageNeeded = english.text('reader.chapter_page_range', {
+        'count': 10,
+      });
+      for (final (name, page, nameRefused, pageRefused) in [
+        ('  ', '5', true, false),
+        ('a' * 201, '5', true, false),
+        ('The Fall', '0', false, true),
+        ('The Fall', '11', false, true),
+        ('The Fall', 'x', false, true),
+        ('', '', true, true),
+      ]) {
+        await tester.enterText(field('Name'), name);
+        await tester.enterText(field('Page'), page);
+        await save(tester);
+        expect(
+          (
+            find.text(nameNeeded).evaluate().isNotEmpty,
+            find.text(pageNeeded).evaluate().isNotEmpty,
+          ),
+          (nameRefused, pageRefused),
+          reason: '"$name" on "$page"',
+        );
+      }
+      expect(sent(), isEmpty);
+
+      await tester.enterText(field('Name'), '  The Fall ');
+      await tester.enterText(field('Page'), '10');
+      await save(tester);
+
+      expect(sent(), [
+        [
+          'POST',
+          '/api/v1/books/7/chapters',
+          {'name': 'The Fall', 'page': 9},
+        ],
+      ]);
+      expect(
+        find.byType(AlertDialog),
+        findsNothing,
+        reason: 'the dialog closed',
+      );
+      expect(
+        find.text('The Fall'),
+        findsOneWidget,
+        reason: 'in the open sheet',
+      );
+    },
+  );
+
+  testWidgets(
+    "an admin edits a chapter's name and page, the dialog starting at both",
+    (tester) async {
+      await pumpButton(
+        tester,
+        chapters: await chapterList(const [(id: 3, name: 'Prologue', page: 2)]),
+        account: admin(),
+      );
+      await openSheet(tester);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(field('Name')).controller!.text,
+        'Prologue',
+      );
+      expect(tester.widget<TextField>(field('Page')).controller!.text, '3');
+
+      await tester.enterText(field('Name'), 'Foreword');
+      await tester.enterText(field('Page'), '1');
+      await save(tester);
+
+      expect(sent(), [
+        [
+          'PATCH',
+          '/api/v1/chapters/3',
+          {'name': 'Foreword', 'page': 0},
+        ],
+      ]);
+      expect(find.text('Foreword'), findsOneWidget);
+      expect(find.text('Prologue'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'an admin removes a chapter at once, and it leaves the open sheet',
+    (tester) async {
+      await pumpButton(
+        tester,
+        chapters: await chapterList(const [(id: 3, name: 'Prologue', page: 2)]),
+        account: admin(),
+      );
+      await openSheet(tester);
+
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+
+      expect(sent(), [
+        ['DELETE', '/api/v1/chapters/3', null],
+      ]);
+      expect(find.text('Prologue'), findsNothing);
+      expect(find.text('Contents'), findsOneWidget, reason: 'the sheet stays');
+    },
+  );
+
+  testWidgets('a refused save says why and keeps what was typed; a refused removal says why in the '
+      'sheet, which stays open', (tester) async {
+    await pumpButton(
+      tester,
+      chapters: await chapterList(const [(id: 3, name: 'Prologue', page: 2)]),
+      account: admin(),
+    );
+    await openSheet(tester);
+    refusal = 'invalid_chapter_page';
+    final why = english.text('errors.invalid_chapter_page');
+
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Name'), 'The Fall');
+    await save(tester);
+    expect(find.text(why), findsOneWidget);
+    expect(
+      find.byType(AlertDialog),
+      findsOneWidget,
+      reason: 'the dialog stays',
+    );
+    expect(
+      tester.widget<TextField>(field('Name')).controller!.text,
+      'The Fall',
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text(why), findsNothing);
+
+    refusal = 'forbidden';
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('errors.forbidden')), findsOneWidget);
+    expect(find.text('Prologue'), findsOneWidget, reason: 'still there');
+  });
 }
 
 class _Node {

@@ -86,6 +86,16 @@ void main() {
       return Future.value(jsonAnswer([]));
     }
     if (path == '/api/v1/books/7/chapters') {
+      if (request.method == 'POST') {
+        // As the server answers an admin's new chapter.
+        return Future.value(
+          jsonAnswer({
+            'id': 50,
+            'book_id': 7,
+            ...jsonDecode(request.body) as Map<String, Object?>,
+          }, 201),
+        );
+      }
       return chapters?.call() ?? Future.value(notFound());
     }
     if (path == '/api/v1/account') {
@@ -1144,5 +1154,41 @@ void main() {
     );
 
     expect(contents, findsOneWidget);
+  });
+
+  testWidgets('an admin adds a chapter starting at the page on screen, and it shows in the open '
+      'contents', (tester) async {
+    final server = readerServer(
+      () async => pageList(6),
+      chapters: () async => jsonAnswer([]),
+      admin: true,
+    );
+    await openReader(tester, server, followAccount: true);
+    await turnRight(tester);
+    await turnRight(tester);
+    await showBars(tester, find.byType(PageTurner));
+    await tester.tap(contents);
+    await finishTurn(tester);
+
+    await tester.tap(find.text(english.text('reader.chapter_add')));
+    await finishTurn(tester);
+    final page = find.widgetWithText(
+      TextField,
+      english.text('reader.chapter_page'),
+    );
+    expect(tester.widget<TextField>(page).controller!.text, '3');
+    await tester.enterText(
+      find.widgetWithText(TextField, english.text('reader.chapter_name')),
+      'The Fall',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await finishTurn(tester);
+
+    final added = server.requests.singleWhere(
+      (request) => request.method == 'POST',
+    );
+    expect(added.url.path, '/api/v1/books/7/chapters');
+    expect(jsonDecode(added.body), {'name': 'The Fall', 'page': 2});
+    expect(find.widgetWithText(ListTile, 'The Fall'), findsOneWidget);
   });
 }

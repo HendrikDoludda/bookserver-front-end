@@ -388,6 +388,16 @@ class BookPage {
 /// as the readers count pages.
 typedef Chapter = ({int id, String name, int page});
 
+/// A chapter as the server sends one; a [FormatException] for anything else.
+Chapter chapterFrom(Object? json) => switch (json) {
+  {'id': int id, 'name': String name, 'page': int page} => (
+    id: id,
+    name: name,
+    page: page,
+  ),
+  _ => throw const FormatException('Not a chapter.'),
+};
+
 /// What a cover belongs to. A series or library without a cover of its own shows its first
 /// book's.
 enum CoverKind { book, series, library }
@@ -790,18 +800,8 @@ class BrowseApi {
 
   /// The chapters added to the book [bookId] by hand, in page order. A server older than chapters
   /// answers 404.
-  Future<List<Chapter>> chaptersOf(int bookId, String sessionToken) => _list(
-    '/api/v1/books/$bookId/chapters',
-    sessionToken,
-    (entry) => switch (entry) {
-      {'id': int id, 'name': String name, 'page': int page} => (
-        id: id,
-        name: name,
-        page: page,
-      ),
-      _ => throw const FormatException('Not a chapter.'),
-    },
-  );
+  Future<List<Chapter>> chaptersOf(int bookId, String sessionToken) =>
+      _list('/api/v1/books/$bookId/chapters', sessionToken, chapterFrom);
 
   /// The progress a book's answer carries; none for an answer without it.
   static Progress _progressIn(Object? json) => switch (json) {

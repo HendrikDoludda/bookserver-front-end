@@ -1,4 +1,5 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/browse_api.dart' show Chapter, chapterFrom;
 import 'package:bookserver/data/library_type.dart';
 
 /// A library as an admin manages it.
@@ -346,6 +347,44 @@ class ManageApi {
   /// Deletes a series without books; one with books is refused with `series_not_empty`.
   Future<void> deleteSeries(String sessionToken, int seriesId) async {
     await _client.deleteJson('/api/v1/series/$seriesId', bearer: sessionToken);
+  }
+
+  /// Adds a chapter called [name] to the book [bookId], starting on [page], counted from 0; answers
+  /// it. Refused with `invalid_name` for a name not 1 to 200 characters, and `invalid_chapter_page`
+  /// for a page the book doesn't have.
+  Future<Chapter> addChapter(
+    String sessionToken,
+    int bookId, {
+    required String name,
+    required int page,
+  }) async => chapterFrom(
+    await _client.postJson(
+      '/api/v1/books/$bookId/chapters',
+      body: {'name': name, 'page': page},
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Gives the chapter [chapterId] the name [name] and the page [page]; answers it. Refused as
+  /// [addChapter] is.
+  Future<Chapter> changeChapter(
+    String sessionToken,
+    int chapterId, {
+    required String name,
+    required int page,
+  }) async => chapterFrom(
+    await _client.patchJson(
+      '/api/v1/chapters/$chapterId',
+      body: {'name': name, 'page': page},
+      bearer: sessionToken,
+    ),
+  );
+
+  Future<void> removeChapter(String sessionToken, int chapterId) async {
+    await _client.deleteJson(
+      '/api/v1/chapters/$chapterId',
+      bearer: sessionToken,
+    );
   }
 
   /// Merges series [seriesId] into series [intoId]: its books, libraries and reading modes move
