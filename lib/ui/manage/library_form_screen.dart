@@ -54,6 +54,9 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   /// Every series, those in no library first: they are the ones waiting for one.
   var _series = const <ManagedSeries>[];
 
+  /// What narrows the series shown; a tick stays whatever it hides.
+  final _seriesFilter = TextEditingController();
+
   /// The series the library holds on the server, and those ticked in the form.
   var _held = <int>{};
   var _chosen = <int>{};
@@ -74,6 +77,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   void dispose() {
     _name.dispose();
     _description.dispose();
+    _seriesFilter.dispose();
     super.dispose();
   }
 
@@ -413,6 +417,10 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     if (_loading) {
       return const SizedBox.shrink();
     }
+    final shown = [
+      for (final one in _series)
+        if (one.nameContains(_seriesFilter.text)) one,
+    ];
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -520,7 +528,22 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               context.t('manage.library_series'),
               style: theme.textTheme.titleMedium,
             ),
-            for (final one in _series)
+            const SizedBox(height: Spacing.small),
+            TextField(
+              controller: _seriesFilter,
+              enabled: !_busy,
+              decoration: InputDecoration(
+                hintText: context.t('manage.series_filter'),
+                prefixIcon: const Icon(Icons.search),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (shown.isEmpty && _series.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
+                child: Text(context.t('manage.series_filter_none')),
+              ),
+            for (final one in shown)
               CheckboxListTile(
                 value: _chosen.contains(one.id),
                 title: Text(one.name),

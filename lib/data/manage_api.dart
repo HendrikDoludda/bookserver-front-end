@@ -52,6 +52,7 @@ class ManagedSeries {
     required this.endYear,
     required this.bookCount,
     required this.libraryIds,
+    required this.foldedName,
   });
 
   final int id;
@@ -63,6 +64,17 @@ class ManagedSeries {
 
   /// The libraries the series is in; empty for one in no library yet.
   final List<int> libraryIds;
+
+  /// The name as the server folds it to sort by — lowercased, its accents dropped; from a server
+  /// from before folded names, the name lowercased.
+  final String foldedName;
+
+  /// Whether the name contains [text], trimmed, ignoring case and, through [foldedName], accents:
+  /// "pokemon" and "poké" both find "Pokémon".
+  bool nameContains(String text) {
+    final typed = text.trim().toLowerCase();
+    return foldedName.contains(typed) || name.toLowerCase().contains(typed);
+  }
 }
 
 /// A folder the server scans, as an admin manages it.
@@ -647,6 +659,10 @@ class ManageApi {
             else
               throw const FormatException('Not a library id.'),
         ],
+        foldedName: switch (json) {
+          {'folded_name': final String folded} => folded,
+          _ => name.toLowerCase(),
+        },
       ),
     _ => throw const FormatException('Not a series.'),
   };

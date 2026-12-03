@@ -488,13 +488,15 @@ class ManageServer {
   }
 }
 
-/// A series as `GET /api/v1/series` sends it.
+/// A series as `GET /api/v1/series` sends it; [foldedName] is needed only for a name with accents,
+/// which the fake can't drop.
 Map<String, Object?> seriesJson(
   int id,
   String name, {
   int bookCount = 1,
   List<int> libraryIds = const [],
   int? startYear,
+  String? foldedName,
 }) => {
   'id': id,
   'name': name,
@@ -502,6 +504,7 @@ Map<String, Object?> seriesJson(
   'start_release_year': startYear,
   'end_release_year': null,
   'book_count': bookCount,
+  'folded_name': foldedName ?? name.toLowerCase(),
   'library_ids': libraryIds,
 };
 

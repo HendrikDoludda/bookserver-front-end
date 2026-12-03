@@ -33,6 +33,7 @@ void main() {
     'start_release_year': 1989,
     'end_release_year': null,
     'book_count': 41,
+    'folded_name': 'berserk',
     'library_ids': libraryIds,
   };
 
@@ -261,8 +262,50 @@ void main() {
     expect(berserk.endYear, isNull);
     expect(berserk.bookCount, 41);
     expect(berserk.libraryIds, [3]);
+    expect(berserk.foldedName, 'berserk');
     expect(listed.last.libraryIds, isEmpty);
     expect(onlyRequest(server).url.path, '/api/v1/series');
+  });
+
+  test(
+    'a series\' folded name comes from the server, else its name lowercased',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {...series(), 'name': 'Pokémon', 'folded_name': 'pokemon'},
+          {...series(), 'name': 'Pokémon'}..remove('folded_name'),
+        ]),
+      );
+
+      final listed = await apiFor(server).allSeries('session-1');
+
+      expect(listed.first.foldedName, 'pokemon');
+      expect(
+        listed.last.foldedName,
+        'pokémon',
+        reason: 'a server from before folded names',
+      );
+    },
+  );
+
+  test('nameContains ignores case and, through the folded name, accents', () {
+    const pokemon = ManagedSeries(
+      id: 4,
+      name: 'Pokémon Adventures',
+      description: null,
+      startYear: null,
+      endYear: null,
+      bookCount: 1,
+      libraryIds: [],
+      foldedName: 'pokemon adventures',
+    );
+
+    for (final typed in ['pokemon', 'POKÉ', '  adventures ', 'mon adv', '']) {
+      expect(pokemon.nameContains(typed), isTrue, reason: typed);
+    }
+    for (final typed in ['digimon', 'pokemonadventures']) {
+      expect(pokemon.nameContains(typed), isFalse, reason: typed);
+    }
   });
 
   test('a series or library in the wrong shape is a FormatException', () async {

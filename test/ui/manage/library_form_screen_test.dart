@@ -60,6 +60,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Types [text] into the field above the series, found by its icon: its hint goes once text is
+  /// in it.
+  Future<void> filterSeries(WidgetTester tester, String text) async {
+    final filter = find.widgetWithIcon(TextField, Icons.search);
+    await tester.scrollUntilVisible(
+      filter,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(filter, text);
+    await tester.pump();
+  }
+
   Future<void> newLibrary(WidgetTester tester, String name) async {
     await tester.tap(find.byTooltip(english.text('manage.new_library')));
     await tester.pumpAndSettle();
@@ -323,6 +336,91 @@ void main() {
 
     expect(server.changes, ['DELETE /api/v1/libraries/1/series/4']);
   });
+
+  testWidgets(
+    'typing narrows the series to the names that contain it, ignoring case and accents',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Manga')],
+        series: [
+          seriesJson(4, 'Pokémon Adventures', foldedName: 'pokemon adventures'),
+          seriesJson(5, 'Monster'),
+          seriesJson(6, 'Pluto'),
+        ],
+      );
+      await openLibraries(tester, server);
+      await newLibrary(tester, 'Favourites');
+
+      const names = ['Pokémon Adventures', 'Monster', 'Pluto'];
+      for (final (typed, shown) in [
+        ('pokemon', ['Pokémon Adventures']),
+        ('POKÉ', ['Pokémon Adventures']),
+        ('mon', ['Pokémon Adventures', 'Monster']),
+        ('', names),
+      ]) {
+        await filterSeries(tester, typed);
+        for (final name in names) {
+          expect(
+            seriesBox(name),
+            shown.contains(name) ? findsOneWidget : findsNothing,
+            reason: '"$typed" and $name',
+          );
+        }
+      }
+      final none = find.text(english.text('manage.series_filter_none'));
+      expect(none, findsNothing);
+
+      await filterSeries(tester, 'digimon');
+      expect(none, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a tick changed while the list is narrowed stays once the field is cleared, and is saved',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Manga')],
+        series: [
+          seriesJson(4, 'Berserk', libraryIds: [1]),
+          seriesJson(5, 'Monster', libraryIds: [1]),
+          seriesJson(6, 'Pluto'),
+        ],
+      );
+      await openManga(tester, server);
+
+      await filterSeries(tester, 'pl');
+      await tapInForm(tester, seriesBox('Pluto'));
+      await filterSeries(tester, 'mon');
+      await tapInForm(tester, seriesBox('Monster'));
+      await filterSeries(tester, '');
+
+      bool ticked(String name) =>
+          tester.widget<CheckboxListTile>(seriesBox(name)).value!;
+      expect(ticked('Berserk'), isTrue, reason: 'hidden, never touched');
+      expect(ticked('Monster'), isFalse);
+      expect(ticked('Pluto'), isTrue);
+      await save(tester);
+
+      expect(server.changes, [
+        'PUT /api/v1/libraries/1/series/6',
+        'DELETE /api/v1/libraries/1/series/5',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'the cover choice offers every ticked series, those the field hides too',
+    (tester) async {
+      final server = coveredServer();
+      await openManga(tester, server);
+      await filterSeries(tester, 'pluto');
+
+      await openCoverChoice(tester);
+
+      expect(cardNamed('Berserk'), findsOneWidget, reason: 'ticked, hidden');
+      expect(cardNamed('Pluto'), findsNothing, reason: 'shown, not ticked');
+    },
+  );
 
   testWidgets('Automatic resets a library\'s cover with DELETE', (
     tester,
