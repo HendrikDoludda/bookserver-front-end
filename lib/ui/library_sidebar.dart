@@ -4,11 +4,13 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/series_screen.dart';
+import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The libraries by name, [current] marked. Choosing another shows its series in place of the
-/// current library's screens, so Back still leads to the library grid.
+/// The shortcuts, then the libraries by name, the one being browsed marked: [current], or
+/// [currentShortcut] on a shortcut's screen. Choosing another shows it in place of the screens
+/// opened from the library grid, so Back still leads to the grid.
 class LibrarySidebar extends StatelessWidget {
   const LibrarySidebar({
     super.key,
@@ -16,14 +18,19 @@ class LibrarySidebar extends StatelessWidget {
     required this.catalogs,
     required this.account,
     required this.libraries,
-    required this.current,
-  });
+    this.current,
+    this.currentShortcut,
+  }) : assert(
+         (current == null) != (currentShortcut == null),
+         'a library or a shortcut is being browsed',
+       );
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
   final List<Library> libraries;
-  final Library current;
+  final Library? current;
+  final Shortcut? currentShortcut;
 
   @override
   Widget build(BuildContext context) {
@@ -32,33 +39,44 @@ class LibrarySidebar extends StatelessWidget {
     return SafeArea(
       child: ListView(
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: Spacing.medium,
-              end: Spacing.small,
-            ),
-            child: SizedBox(
-              height: kToolbarHeight,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.t('menu.libraries'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+          if (overContent)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: Spacing.small),
+              child: SizedBox(
+                height: kToolbarHeight,
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: CloseButton(
+                    onPressed: () => Scaffold.of(context).closeDrawer(),
                   ),
-                  if (overContent)
-                    CloseButton(
-                      onPressed: () => Scaffold.of(context).closeDrawer(),
-                    ),
-                ],
+                ),
+              ),
+            ),
+          for (final shortcut in Shortcut.values)
+            ListTile(
+              leading: Icon(shortcut.icon),
+              title: Text(shortcut.title(context)),
+              selected: shortcut == currentShortcut,
+              onTap: () => _open(context, shortcut),
+            ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.medium,
+              vertical: Spacing.small,
+            ),
+            child: Semantics(
+              header: true,
+              child: Text(
+                context.t('menu.libraries'),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
           ),
           for (final library in libraries)
             ListTile(
               title: Text(library.name),
-              selected: library.id == current.id,
+              selected: library.id == current?.id,
               onTap: () => _choose(context, library),
             ),
         ],
@@ -66,22 +84,43 @@ class LibrarySidebar extends StatelessWidget {
     );
   }
 
-  void _choose(BuildContext context, Library library) {
-    if (library.id == current.id) {
+  void _open(BuildContext context, Shortcut shortcut) {
+    if (shortcut == currentShortcut) {
       Scaffold.maybeOf(context)?.closeDrawer();
       return;
     }
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(
-        builder: (_) => SeriesScreen(
-          session: session,
-          catalogs: catalogs,
-          account: account,
-          library: library,
-          libraries: libraries,
-        ),
+    _show(
+      context,
+      shortcut.screen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        libraries: libraries,
       ),
-      (route) => route.isFirst,
     );
   }
+
+  void _choose(BuildContext context, Library library) {
+    if (library.id == current?.id) {
+      Scaffold.maybeOf(context)?.closeDrawer();
+      return;
+    }
+    _show(
+      context,
+      SeriesScreen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        library: library,
+        libraries: libraries,
+      ),
+    );
+  }
+
+  /// Shows [screen] in place of every screen above the library grid.
+  void _show(BuildContext context, Widget screen) => Navigator.of(context)
+      .pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => screen),
+        (route) => route.isFirst,
+      );
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -370,7 +371,59 @@ void main() {
   );
 
   testWidgets(
-    'Continue reading opens the started books; back, the libraries load again',
+    'Continue reading is the first card, its icon in place of a cover, and not in the top bar',
+    (tester) async {
+      final server = bookServer(
+        (request) async => switch (request.url.path) {
+          '/api/v1/libraries' => libraries(['Manga', 'Comics']),
+          _ => notFound(),
+        },
+      );
+      await start(tester, server);
+      await tester.pumpAndSettle();
+
+      final continueReading = cardNamed(english.text('home.continue_reading'));
+      expect(continueReading, findsOneWidget);
+      final first = tester.getTopLeft(continueReading);
+      final manga = tester.getTopLeft(cardNamed('Manga'));
+      expect(first.dy, manga.dy, reason: 'in the libraries\' first row');
+      expect(first.dx, lessThan(manga.dx), reason: 'before the libraries');
+      expect(
+        find.descendant(
+          of: continueReading,
+          matching: find.byType(ShortcutCover),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: continueReading, matching: find.byType(Cover)),
+        findsNothing,
+      );
+      expect(
+        requestedCovers(server),
+        unorderedEquals([
+          '/api/v1/covers/library/1',
+          '/api/v1/covers/library/2',
+        ]),
+        reason: 'a shortcut asks the server for no cover',
+      );
+      expect(
+        find.byTooltip(english.text('home.continue_reading')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.auto_stories),
+        ),
+        findsNothing,
+      );
+      expect(requestedPaths(server), ['/api/v1/libraries']);
+    },
+  );
+
+  testWidgets(
+    'Continue reading opens the started books with the sidebar; back, the libraries load again',
     (tester) async {
       final server = bookServer(
         (request) async => switch (request.url.path) {
@@ -384,13 +437,24 @@ void main() {
       await start(tester, server);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip(english.text('home.continue_reading')));
+      await tester.tap(cardNamed(english.text('home.continue_reading')));
       await tester.pumpAndSettle();
       expect(
         find.widgetWithText(AppBar, english.text('home.continue_reading')),
         findsOneWidget,
       );
       expect(loads('/api/v1/books/started'), 1);
+      expect(find.byType(BackButton), findsOneWidget);
+
+      await tester.tap(find.byTooltip(english.text('menu.libraries')));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ListTile, 'Manga'),
+        findsOneWidget,
+        reason: 'the libraries the grid loaded',
+      );
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
 
       await tester.pageBack();
       await tester.pumpAndSettle();

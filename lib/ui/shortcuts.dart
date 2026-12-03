@@ -1,0 +1,38 @@
+import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/started_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A list the app fills by itself. The shortcuts sit beside the libraries, in this order: first
+/// on the home grid and first in the library sidebar.
+enum Shortcut {
+  continueReading;
+
+  /// What its card and its entry in the sidebar show.
+  IconData get icon => switch (this) {
+    Shortcut.continueReading => Icons.auto_stories,
+  };
+
+  /// Its name, which its screen has as its title too.
+  String title(BuildContext context) => switch (this) {
+    Shortcut.continueReading => context.t('home.continue_reading'),
+  };
+
+  /// Its screen, with [libraries] in its sidebar.
+  Widget screen({
+    required SessionController session,
+    required CatalogController catalogs,
+    required AccountController account,
+    required List<Library> libraries,
+  }) => switch (this) {
+    Shortcut.continueReading => StartedScreen(
+      session: session,
+      catalogs: catalogs,
+      account: account,
+      libraries: libraries,
+    ),
+  };
+}

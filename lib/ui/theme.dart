@@ -59,6 +59,10 @@ abstract final class Covers {
 
   // Sharp on a 3× phone screen, as `decodeWidth` is.
   static final int candidateDecodeWidth = (candidateWidth * 3).ceil();
+
+  // A shortcut's icon in place of a cover: Material's largest standard icon size, which reads as a
+  // picture and stays clear of the edges on the narrowest card.
+  static const double shortcutIcon = 48;
 }
 
 // Kept from the Flutter template until branding (08) sets the app's colours.

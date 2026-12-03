@@ -19,6 +19,9 @@ void main() {
   });
   setUp(() => PaintingBinding.instance.imageCache.clear());
 
+  /// The servers' one library: without a library the grid shows no Continue reading card.
+  const manga = <String, Object?>{'id': 1, 'name': 'Manga', 'series_count': 1};
+
   /// A started book as `GET /api/v1/books/started` sends one: volume [volume] of [seriesName], at
   /// page [position] of 10.
   Map<String, Object?> startedJson(
@@ -48,15 +51,15 @@ void main() {
     'progress': {'position': position, 'total': 10, 'finished': false},
   };
 
-  /// A server without libraries whose started books come from [started]; a book marked read or
-  /// unread goes to [mark], and book 7's own answer is [details].
+  /// A server with the library [manga] whose started books come from [started]; a book marked
+  /// read or unread goes to [mark], and book 7's own answer is [details].
   FakeServer startedServer(
     List<Map<String, Object?>> Function() started, {
     Future<http.Response> Function(http.Request request)? mark,
     Map<String, Object?>? details,
   }) => bookServer(
     (request) => switch (request.url.path) {
-      '/api/v1/libraries' => Future.value(jsonAnswer([])),
+      '/api/v1/libraries' => Future.value(jsonAnswer([manga])),
       '/api/v1/books/started' => Future.value(jsonAnswer(started())),
       '/api/v1/books/7' when details != null => Future.value(
         jsonAnswer(details),
@@ -68,7 +71,7 @@ void main() {
     },
   );
 
-  /// Starts the app signed in and opens Continue reading from the libraries' top bar.
+  /// Starts the app signed in and opens Continue reading from its card on the library grid.
   Future<void> openStarted(WidgetTester tester, FakeServer server) async {
     await pumpApp(
       tester,
@@ -77,7 +80,7 @@ void main() {
       server: server,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip(english.text('home.continue_reading')));
+    await tester.tap(cardNamed(english.text('home.continue_reading')));
     await tester.pumpAndSettle();
   }
 
@@ -205,7 +208,7 @@ void main() {
             'created_at': 1700000000,
             'last_login': null,
           }),
-          ('GET', '/api/v1/libraries') => jsonAnswer([]),
+          ('GET', '/api/v1/libraries') => jsonAnswer([manga]),
           ('GET', '/api/v1/books/started') => jsonAnswer([started]),
           ('GET' || 'PATCH', '/api/v1/books/7') => jsonAnswer({
             ...started,
@@ -222,7 +225,7 @@ void main() {
         followAccount: true,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip(english.text('home.continue_reading')));
+      await tester.tap(cardNamed(english.text('home.continue_reading')));
       await tester.pumpAndSettle();
 
       await tester.longPress(cardNamed(volume(3)));

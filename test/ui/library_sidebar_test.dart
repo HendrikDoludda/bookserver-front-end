@@ -1,6 +1,8 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/series_screen.dart';
+import 'package:bookserver/ui/started_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,7 +20,7 @@ void main() {
   setUp(() => PaintingBinding.instance.imageCache.clear());
 
   /// Two libraries: "Manga" (1) with the series "alpha" (4), which has no books, and "Comics" (2)
-  /// with the series "beta" (5); nothing has a cover.
+  /// with the series "beta" (5); nothing has a cover, and no book is started.
   FakeServer twoLibraries() => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([
@@ -37,6 +39,7 @@ void main() {
         'book_count': 0,
       }),
       '/api/v1/series/4/books' => jsonAnswer([]),
+      '/api/v1/books/started' => jsonAnswer([]),
       _ => notFound(),
     },
   );
@@ -63,6 +66,9 @@ void main() {
 
   Finder entry(String name) => find.widgetWithText(ListTile, name);
   Finder sidebarButton() => find.byTooltip(english.text('menu.libraries'));
+  Finder continueReading() => entry(english.text('home.continue_reading'));
+  Finder inSidebar(Finder finder) =>
+      find.descendant(of: find.byType(LibrarySidebar), matching: finder);
 
   testWidgets(
     'in a wide window the libraries sit beside the series until their button hides them',
@@ -155,6 +161,7 @@ void main() {
 
     expect(tester.widget<ListTile>(entry('Manga')).selected, isTrue);
     expect(tester.widget<ListTile>(entry('Comics')).selected, isFalse);
+    expect(tester.widget<ListTile>(continueReading()).selected, isFalse);
   });
 
   testWidgets(
@@ -244,6 +251,139 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BooksScreen), findsNothing);
       expect(find.widgetWithText(AppBar, 'Comics'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('home.title')), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Continue reading comes first, and Libraries heads the libraries under the divider',
+    (tester) async {
+      windowWidth(tester, 1000);
+      await openManga(tester, twoLibraries());
+
+      final heading = inSidebar(find.text(english.text('menu.libraries')));
+      final divider = inSidebar(find.byType(Divider));
+      expect(heading, findsOneWidget);
+      expect(divider, findsOneWidget);
+      expect(
+        find.descendant(
+          of: continueReading(),
+          matching: find.byIcon(Icons.auto_stories),
+        ),
+        findsOneWidget,
+      );
+      final tops = [
+        for (final finder in [
+          continueReading(),
+          divider,
+          heading,
+          entry('Manga'),
+          entry('Comics'),
+        ])
+          tester.getTopLeft(finder).dy,
+      ];
+      for (final (index, top) in tops.indexed.skip(1)) {
+        expect(top, greaterThan(tops[index - 1]), reason: 'entry $index');
+      }
+      expect(
+        tops.first,
+        tester.getTopLeft(find.byType(LibrarySidebar)).dy,
+        reason: 'beside the series, nothing sits above the shortcuts',
+      );
+    },
+  );
+
+  testWidgets('over the series, the close button sits above Continue reading', (
+    tester,
+  ) async {
+    await openManga(tester, twoLibraries());
+    await tester.tap(sidebarButton());
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getBottomLeft(find.byType(CloseButton)).dy,
+      lessThanOrEqualTo(tester.getTopLeft(continueReading()).dy),
+    );
+    expect(
+      tester
+          .getTopLeft(inSidebar(find.text(english.text('menu.libraries'))))
+          .dy,
+      greaterThan(tester.getTopLeft(continueReading()).dy),
+    );
+  });
+
+  testWidgets(
+    "Continue reading opens in the library's place, marked in its own sidebar, and Back leads to the libraries",
+    (tester) async {
+      windowWidth(tester, 1000);
+      final server = twoLibraries();
+      await openManga(tester, server);
+
+      await tester.tap(continueReading());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StartedScreen), findsOneWidget);
+      expect(find.byType(SeriesScreen), findsNothing);
+      expect(tester.widget<ListTile>(continueReading()).selected, isTrue);
+      expect(tester.widget<ListTile>(entry('Manga')).selected, isFalse);
+      expect(tester.widget<ListTile>(entry('Comics')).selected, isFalse);
+      expect(requestedPaths(server), [
+        '/api/v1/libraries',
+        '/api/v1/libraries/1/series',
+        '/api/v1/books/started',
+      ], reason: 'the libraries come along from the grid');
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StartedScreen), findsNothing);
+      expect(find.text(english.text('home.title')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'on Continue reading, choosing it in the list only closes the list',
+    (tester) async {
+      final server = twoLibraries();
+      await openManga(tester, server);
+      await tester.tap(sidebarButton());
+      await tester.pumpAndSettle();
+      await tester.tap(continueReading());
+      await tester.pumpAndSettle();
+      expect(find.byType(StartedScreen), findsOneWidget);
+      expect(find.byType(Drawer), findsNothing);
+
+      await tester.tap(sidebarButton());
+      await tester.pumpAndSettle();
+      await tester.tap(continueReading());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.byType(StartedScreen), findsOneWidget);
+      expect(
+        requestedPaths(server).where((path) => path == '/api/v1/books/started'),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets(
+    'from Continue reading, choosing a library shows its series, and Back leads to the libraries',
+    (tester) async {
+      windowWidth(tester, 1000);
+      await openManga(tester, twoLibraries());
+      await tester.tap(continueReading());
+      await tester.pumpAndSettle();
+
+      await tester.tap(entry('Comics'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StartedScreen), findsNothing);
+      expect(find.widgetWithText(AppBar, 'Comics'), findsOneWidget);
+      expect(tester.widget<ListTile>(entry('Comics')).selected, isTrue);
+      expect(tester.widget<ListTile>(continueReading()).selected, isFalse);
 
       await tester.pageBack();
       await tester.pumpAndSettle();

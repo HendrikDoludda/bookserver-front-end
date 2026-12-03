@@ -55,6 +55,32 @@ class Cover extends StatelessWidget {
   }
 }
 
+/// In a cover's place, a shortcut's [icon] in the shape of a book cover.
+class ShortcutCover extends StatelessWidget {
+  const ShortcutCover({super.key, required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AspectRatio(
+      aspectRatio: Covers.aspectRatio,
+      // Another colour than the placeholder's, so a shortcut never looks like a missing cover.
+      child: ColoredBox(
+        color: colors.secondaryContainer,
+        child: Center(
+          child: Icon(
+            icon,
+            size: Covers.shortcutIcon,
+            color: colors.onSecondaryContainer,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// What a cover shows while it loads, and in its place when there is none.
 class CoverPlaceholder extends StatelessWidget {
   const CoverPlaceholder({super.key});

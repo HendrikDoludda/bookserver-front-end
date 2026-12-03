@@ -9,13 +9,13 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
-import 'package:bookserver/ui/started_screen.dart';
+import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The first screen once signed in: the server's libraries, each showing how much of it the user
-/// has read, the way to the books they are in the middle of, and a search across them. An admin's
-/// long press on a library offers to edit it.
+/// The first screen once signed in: the shortcuts — such as the books the user is in the middle
+/// of — then the server's libraries, each showing how much of it the user has read, and a search
+/// across them. An admin's long press on a library offers to edit it.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -88,17 +88,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        IconButton(
-          icon: const Icon(Icons.auto_stories),
-          tooltip: context.t('home.continue_reading'),
-          onPressed: () => _open(
-            StartedScreen(
-              session: session,
-              catalogs: widget.catalogs,
-              account: widget.account,
-            ),
-          ),
-        ),
         UserMenu(
           session: session,
           catalogs: widget.catalogs,
@@ -109,10 +98,25 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, libraries) => ListenableBuilder(
         listenable: widget.account,
         builder: (context, _) => CoverGrid(
-          itemCount: libraries.length,
+          itemCount: Shortcut.values.length + libraries.length,
           withDetail: true,
           itemBuilder: (context, index) {
-            final library = libraries[index];
+            if (index < Shortcut.values.length) {
+              final shortcut = Shortcut.values[index];
+              return CoverCard(
+                cover: ShortcutCover(icon: shortcut.icon),
+                name: shortcut.title(context),
+                onTap: () => _open(
+                  shortcut.screen(
+                    session: session,
+                    catalogs: widget.catalogs,
+                    account: widget.account,
+                    libraries: libraries,
+                  ),
+                ),
+              );
+            }
+            final library = libraries[index - Shortcut.values.length];
             final read = finishedShare(
               library.finishedCount,
               library.bookCount,

@@ -108,6 +108,39 @@ void main() {
     expect(tester.getSize(find.byType(Cover)), const Size(120, 180));
     await _endTheRequest(tester, answer);
   });
+
+  testWidgets(
+    "a shortcut's cover is its icon in a book cover's shape, coloured unlike the placeholder",
+    (tester) async {
+      await pumpScreen(
+        tester,
+        catalog: english,
+        screen: const Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 120,
+            child: ShortcutCover(icon: Icons.auto_stories),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(ShortcutCover)), const Size(120, 180));
+      final icon = tester.widget<Icon>(find.byIcon(Icons.auto_stories));
+      expect(icon.size, Covers.shortcutIcon);
+      final colors = Theme.of(tester.element(find.byType(ShortcutCover)))
+          .colorScheme;
+      final ground = tester.widget<ColoredBox>(
+        find.descendant(
+          of: find.byType(ShortcutCover),
+          matching: find.byType(ColoredBox),
+        ),
+      );
+      expect(ground.color, colors.secondaryContainer);
+      expect(ground.color, isNot(colors.surfaceContainerHighest));
+      expect(icon.color, colors.onSecondaryContainer);
+      expect(placeholder, findsNothing);
+    },
+  );
 }
 
 /// Answers a request a test left waiting, so its timeout timer doesn't outlive the test.

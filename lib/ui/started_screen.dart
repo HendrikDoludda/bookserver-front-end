@@ -6,25 +6,32 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/book_menu.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
+import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The books the user started and hasn't finished, the most recently read first, each with its
-/// series' name under it: a tap reads on, a long press marks it read or unread.
+/// series' name under it: a tap reads on, a long press marks it read or unread. The library
+/// sidebar beside them marks Continue reading.
 class StartedScreen extends StatefulWidget {
   const StartedScreen({
     super.key,
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.libraries,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+
+  /// The libraries in the sidebar.
+  final List<Library> libraries;
 
   @override
   State<StartedScreen> createState() => _StartedScreenState();
@@ -69,6 +76,13 @@ class _StartedScreenState extends State<StartedScreen> {
           account: widget.account,
         ),
       ],
+      sidebar: LibrarySidebar(
+        session: session,
+        catalogs: widget.catalogs,
+        account: widget.account,
+        libraries: widget.libraries,
+        currentShortcut: Shortcut.continueReading,
+      ),
       builder: (context, books) => CoverGrid(
         itemCount: books.length,
         withDetail: true,
