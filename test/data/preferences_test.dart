@@ -85,6 +85,27 @@ void main() {
       }
     });
 
+    test('show one page at a time until told otherwise', () {
+      expect(const Preferences().doublePages, isFalse);
+    });
+
+    test('read back whether pages show two side by side', () {
+      for (final on in [true, false]) {
+        final preferences = Preferences(doublePages: on);
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      }
+    });
+
+    test('read two pages side by side only from true', () {
+      for (final value in <Object?>['true', 1, null]) {
+        expect(
+          Preferences.fromJson({'doublePages': value}).doublePages,
+          isFalse,
+          reason: '$value',
+        );
+      }
+    });
+
     test('refuse JSON that is no object', () {
       for (final json in [<Object?>[], 'left', null]) {
         expect(
@@ -210,6 +231,21 @@ void main() {
         expect(nextLaunch.preferences.bookOrder, BookOrder.title);
       },
     );
+
+    test('two pages side by side show at once, are kept, and a launch after starts with them', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setDoublePages(true);
+
+      expect(controller.preferences.doublePages, isTrue);
+      expect(notified, 1);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.doublePages, isTrue);
+    });
 
     test('choosing what is already chosen changes and keeps nothing', () async {
       final store = MemoryPreferencesStore();

@@ -9,8 +9,8 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text, the order its lists come in — outside the session record, so it outlasts signing
-/// out and changing servers.
+/// book's text, the order its lists come in, whether pages show two side by side — outside the
+/// session record, so it outlasts signing out and changing servers.
 @immutable
 class Preferences {
   const Preferences({
@@ -18,6 +18,7 @@ class Preferences {
     this.fontPercent = 100,
     this.seriesOrder = SeriesOrder.name,
     this.bookOrder = BookOrder.readingOrder,
+    this.doublePages = false,
   }) : assert(
          fontPercent >= smallestFont &&
              fontPercent <= largestFont &&
@@ -48,6 +49,7 @@ class Preferences {
       bookOrder:
           BookOrder.values.asNameMap()[json['bookOrder']] ??
           BookOrder.readingOrder,
+      doublePages: json['doublePages'] == true,
     );
   }
 
@@ -68,16 +70,21 @@ class Preferences {
   /// The order every series' books come in.
   final BookOrder bookOrder;
 
+  /// Whether pages that turn show two side by side, in a window wider than tall.
+  final bool doublePages;
+
   Preferences copyWith({
     Handedness? handedness,
     int? fontPercent,
     SeriesOrder? seriesOrder,
     BookOrder? bookOrder,
+    bool? doublePages,
   }) => Preferences(
     handedness: handedness ?? this.handedness,
     fontPercent: fontPercent ?? this.fontPercent,
     seriesOrder: seriesOrder ?? this.seriesOrder,
     bookOrder: bookOrder ?? this.bookOrder,
+    doublePages: doublePages ?? this.doublePages,
   );
 
   Map<String, Object?> toJson() => {
@@ -85,6 +92,7 @@ class Preferences {
     'fontPercent': fontPercent,
     'seriesOrder': seriesOrder.name,
     'bookOrder': bookOrder.name,
+    'doublePages': doublePages,
   };
 
   @override
@@ -93,11 +101,12 @@ class Preferences {
       other.handedness == handedness &&
       other.fontPercent == fontPercent &&
       other.seriesOrder == seriesOrder &&
-      other.bookOrder == bookOrder;
+      other.bookOrder == bookOrder &&
+      other.doublePages == doublePages;
 
   @override
   int get hashCode =>
-      Object.hash(handedness, fontPercent, seriesOrder, bookOrder);
+      Object.hash(handedness, fontPercent, seriesOrder, bookOrder, doublePages);
 }
 
 /// Where the app keeps its [Preferences] between launches.
@@ -154,6 +163,9 @@ class PreferencesController extends ChangeNotifier {
 
   Future<void> setBookOrder(BookOrder order) =>
       _change(_preferences.copyWith(bookOrder: order));
+
+  Future<void> setDoublePages(bool on) =>
+      _change(_preferences.copyWith(doublePages: on));
 
   Future<void> _change(Preferences preferences) async {
     if (preferences == _preferences) {
