@@ -12,10 +12,10 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/search_screen.dart';
+import 'package:bookserver/ui/series_menu.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -23,8 +23,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// A library's series, in the order the device keeps and through the filters chosen while the
 /// screen is open, with the [libraries] to switch to beside them, and the A–Z bar beside them while
-/// they come by name. Each shows how many of its books the user has read; an admin's long press on
-/// one offers to edit it.
+/// they come by name. Each shows how many of its books the user has read; a long press on one puts
+/// it on the user's plan to read or takes it off, and lets an admin edit it.
 class SeriesScreen extends StatefulWidget {
   const SeriesScreen({
     super.key,
@@ -159,10 +159,8 @@ class _SeriesScreenState extends State<SeriesScreen> {
     }
   }
 
-  /// Offers an admin to edit [series] over the card [cardContext] built, and loads the series again
-  /// once its form saved.
-  Future<void> _offerEdit(BuildContext cardContext, Series series) async {
-    if (await offerSeriesEdit(cardContext, widget.session, series) && mounted) {
+  void _reload() {
+    if (mounted) {
       _reloads.value++;
     }
   }
@@ -221,39 +219,39 @@ class _SeriesScreenState extends State<SeriesScreen> {
         libraries: widget.libraries,
         current: widget.library,
       ),
-      // An admin's menu shows once the account says so.
-      builder: (context, series) => ListenableBuilder(
-        listenable: widget.account,
-        builder: (context, _) => _withLetters(
-          CoverGrid(
-            controller: _grid,
-            itemCount: series.length,
-            withDetail: true,
-            itemBuilder: (context, index) {
-              final one = series[index];
-              final read = finishedShare(one.finishedCount, one.bookCount);
-              // The grid builds every card in its own context: the menu needs the card's.
-              return Builder(
-                builder: (cardContext) => CoverCard(
-                  cover: Cover(
-                    session: session,
-                    kind: CoverKind.series,
-                    id: one.id,
-                  ),
-                  name: one.name,
-                  detail: context.plural('browse.book_count', one.bookCount),
-                  progress: read.progress,
-                  finished: read.finished,
-                  onTap: () => _open(one),
-                  onLongPress: widget.account.isAdmin
-                      ? () => _offerEdit(cardContext, one)
-                      : null,
+      builder: (context, series) => _withLetters(
+        CoverGrid(
+          controller: _grid,
+          itemCount: series.length,
+          withDetail: true,
+          itemBuilder: (context, index) {
+            final one = series[index];
+            final read = finishedShare(one.finishedCount, one.bookCount);
+            // The grid builds every card in its own context: the menu needs the card's.
+            return Builder(
+              builder: (cardContext) => CoverCard(
+                cover: Cover(
+                  session: session,
+                  kind: CoverKind.series,
+                  id: one.id,
                 ),
-              );
-            },
-          ),
-          series,
+                name: one.name,
+                detail: context.plural('browse.book_count', one.bookCount),
+                progress: read.progress,
+                finished: read.finished,
+                onTap: () => _open(one),
+                onLongPress: () => offerSeriesMenu(
+                  cardContext,
+                  session,
+                  one,
+                  isAdmin: widget.account.isAdmin,
+                  onChanged: _reload,
+                ),
+              ),
+            );
+          },
         ),
+        series,
       ),
     );
   }

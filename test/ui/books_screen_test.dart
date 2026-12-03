@@ -1085,4 +1085,144 @@ void main() {
     expect(cardNamed(volume(1)), findsOneWidget);
     expect(find.text(english.text('connection.unreachable')), findsNothing);
   });
+
+  /// A server with the library "Manga" (id 3) and its series "alpha" (id 4), which has no books and
+  /// is on the plan while [plan] says so; a change to the plan is stored there, unless [refuse],
+  /// which answers every change with a 500. Alpha's own answer waits for [details] when given.
+  FakeServer planServer(
+    _Plan plan, {
+    bool refuse = false,
+    Completer<void>? details,
+  }) => bookServer(
+    (request) async => switch ((request.method, request.url.path)) {
+      ('GET', '/api/v1/libraries') => jsonAnswer([
+        {'id': 3, 'name': 'Manga', 'series_count': 1},
+      ]),
+      ('GET', '/api/v1/libraries/3/series') => jsonAnswer([
+        {'id': 4, 'name': 'alpha', 'book_count': 0},
+      ]),
+      ('GET', '/api/v1/series/4') =>
+        await (details?.future ?? Future.value()).then(
+          (_) => jsonAnswer({
+            'id': 4,
+            'name': 'alpha',
+            'book_count': 0,
+            'planned': ?plan.planned,
+          }),
+        ),
+      ('GET', '/api/v1/series/4/books') => jsonAnswer([]),
+      ('PUT' || 'DELETE', '/api/v1/series/4/planned') when refuse => jsonAnswer(
+        {'error': 'internal_error'},
+        500,
+      ),
+      ('PUT' || 'DELETE', '/api/v1/series/4/planned') => () {
+        plan.planned = request.method == 'PUT';
+        return http.Response('', 204);
+      }(),
+      _ => notFound(),
+    },
+  );
+
+  /// The bookmark in the top bar, found by the tooltip its catalog [key] gives it.
+  IconButton bookmark(WidgetTester tester, String key) =>
+      tester.widget<IconButton>(
+        find.ancestor(
+          of: find.byTooltip(english.text(key)),
+          matching: find.byType(IconButton),
+        ),
+      );
+
+  List<String> changes(FakeServer server) => [
+    for (final request in server.requests)
+      if (request.method != 'GET') '${request.method} ${request.url.path}',
+  ];
+
+  testWidgets(
+    'the bookmark puts the series on the plan and takes it off, each once the server has it',
+    (tester) async {
+      final plan = _Plan(false);
+      final server = planServer(plan);
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      final add = bookmark(tester, 'browse.plan_add');
+      expect(add.isSelected, isFalse);
+      expect(add.onPressed, isNotNull);
+
+      await tester.tap(find.byTooltip(english.text('browse.plan_add')));
+      await tester.pumpAndSettle();
+      final remove = bookmark(tester, 'browse.plan_remove');
+      expect(remove.isSelected, isTrue);
+      expect(find.byIcon(Icons.bookmark), findsOneWidget);
+      expect(plan.planned, isTrue);
+
+      await tester.tap(find.byTooltip(english.text('browse.plan_remove')));
+      await tester.pumpAndSettle();
+      expect(bookmark(tester, 'browse.plan_add').isSelected, isFalse);
+      expect(plan.planned, isFalse);
+      expect(changes(server), [
+        'PUT /api/v1/series/4/planned',
+        'DELETE /api/v1/series/4/planned',
+      ]);
+      expect(
+        server.requests.where((r) => r.url.path == '/api/v1/series/4/books'),
+        hasLength(1),
+        reason: 'the books stay as they are',
+      );
+    },
+  );
+
+  testWidgets('a planned series shows its bookmark filled', (tester) async {
+    await openAlpha(tester, planServer(_Plan(true)));
+    await tester.pumpAndSettle();
+
+    expect(bookmark(tester, 'browse.plan_remove').isSelected, isTrue);
+    expect(find.byTooltip(english.text('browse.plan_add')), findsNothing);
+  });
+
+  testWidgets('a change the server refuses says so, and the bookmark stays', (
+    tester,
+  ) async {
+    final server = planServer(_Plan(false), refuse: true);
+    await openAlpha(tester, server);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(english.text('browse.plan_add')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.plan_not_saved')), findsOneWidget);
+    final add = bookmark(tester, 'browse.plan_add');
+    expect(add.isSelected, isFalse);
+    expect(add.onPressed, isNotNull, reason: 'ready to try again');
+    expect(changes(server), ['PUT /api/v1/series/4/planned']);
+  });
+
+  testWidgets(
+    "the bookmark waits for the series' own answer, and a server without plans shows none",
+    (tester) async {
+      final details = Completer<void>();
+      await openAlpha(tester, planServer(_Plan(null), details: details));
+      await finishTransition(tester);
+
+      expect(
+        bookmark(tester, 'browse.plan_add').onPressed,
+        isNull,
+        reason: 'disabled while the answer is on its way',
+      );
+
+      details.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip(english.text('browse.plan_add')), findsNothing);
+      expect(find.byTooltip(english.text('browse.plan_remove')), findsNothing);
+      expect(find.byIcon(Icons.bookmark_border), findsNothing);
+    },
+  );
+}
+
+/// Whether the series is on the plan, as the fake server holds it; null for a server without plans.
+class _Plan {
+  _Plan(this.planned);
+
+  bool? planned;
 }

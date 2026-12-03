@@ -1,6 +1,7 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
+import 'package:bookserver/ui/planned_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +21,7 @@ void main() {
   setUp(() => PaintingBinding.instance.imageCache.clear());
 
   /// Two libraries: "Manga" (1) with the series "alpha" (4), which has no books, and "Comics" (2)
-  /// with the series "beta" (5); nothing has a cover, and no book is started.
+  /// with the series "beta" (5); nothing has a cover, no book is started and nothing planned.
   FakeServer twoLibraries() => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([
@@ -40,6 +41,7 @@ void main() {
       }),
       '/api/v1/series/4/books' => jsonAnswer([]),
       '/api/v1/books/started' => jsonAnswer([]),
+      '/api/v1/series/planned' => jsonAnswer([]),
       _ => notFound(),
     },
   );
@@ -67,6 +69,7 @@ void main() {
   Finder entry(String name) => find.widgetWithText(ListTile, name);
   Finder sidebarButton() => find.byTooltip(english.text('menu.libraries'));
   Finder continueReading() => entry(english.text('home.continue_reading'));
+  Finder planToRead() => entry(english.text('home.plan_to_read'));
   Finder inSidebar(Finder finder) =>
       find.descendant(of: find.byType(LibrarySidebar), matching: finder);
 
@@ -258,7 +261,7 @@ void main() {
     },
   );
   testWidgets(
-    'Continue reading comes first, and Libraries heads the libraries under the divider',
+    'Continue reading and Plan to read come first, and Libraries heads the libraries under the divider',
     (tester) async {
       windowWidth(tester, 1000);
       await openManga(tester, twoLibraries());
@@ -274,9 +277,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: planToRead(),
+          matching: find.byIcon(Icons.bookmark),
+        ),
+        findsOneWidget,
+      );
       final tops = [
         for (final finder in [
           continueReading(),
+          planToRead(),
           divider,
           heading,
           entry('Manga'),
@@ -384,6 +395,37 @@ void main() {
       expect(find.widgetWithText(AppBar, 'Comics'), findsOneWidget);
       expect(tester.widget<ListTile>(entry('Comics')).selected, isTrue);
       expect(tester.widget<ListTile>(continueReading()).selected, isFalse);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('home.title')), findsOneWidget);
+    },
+  );
+  testWidgets(
+    "Plan to read opens in the library's place, marked in its own sidebar, and Back leads to the libraries",
+    (tester) async {
+      windowWidth(tester, 1000);
+      final server = twoLibraries();
+      await openManga(tester, server);
+
+      await tester.tap(planToRead());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PlannedScreen), findsOneWidget);
+      expect(find.byType(SeriesScreen), findsNothing);
+      expect(tester.widget<ListTile>(planToRead()).selected, isTrue);
+      expect(tester.widget<ListTile>(continueReading()).selected, isFalse);
+      expect(tester.widget<ListTile>(entry('Manga')).selected, isFalse);
+      expect(requestedPaths(server), [
+        '/api/v1/libraries',
+        '/api/v1/libraries/1/series',
+        '/api/v1/series/planned',
+      ]);
+
+      await tester.tap(continueReading());
+      await tester.pumpAndSettle();
+      expect(find.byType(StartedScreen), findsOneWidget);
+      expect(find.byType(PlannedScreen), findsNothing);
 
       await tester.pageBack();
       await tester.pumpAndSettle();

@@ -40,6 +40,7 @@ class Series {
     this.tags = const [],
     this.handEdited = const {},
     this.libraryIds = const [],
+    this.planned,
   });
 
   final int id;
@@ -77,8 +78,11 @@ class Series {
   /// Its fields an admin set by hand. Only a series' own answer carries them.
   final Set<HandField> handEdited;
 
-  /// The libraries it is in, by id. Only a search's series carry them.
+  /// The libraries it is in, by id. Only a search's series and the planned ones carry them.
   final List<int> libraryIds;
+
+  /// Whether it is on the signed-in user's plan to read; null from a server without plans.
+  final bool? planned;
 }
 
 /// What a search found: series, then books, each best first.
@@ -387,7 +391,7 @@ String pagePath(int bookId, int number) =>
 
 /// The way from the libraries to a book: the libraries, a library's series, a series and its books
 /// in reading order, a book's details and the pages of a book made of images, and a search across
-/// them; and the mode a series is read in.
+/// them; the mode a series is read in, and the series the user plans to read.
 class BrowseApi {
   BrowseApi(this._client);
 
@@ -492,6 +496,10 @@ class BrowseApi {
         ],
         _ => const [],
       },
+      planned: switch (entry) {
+        {'planned': bool planned} => planned,
+        _ => null,
+      },
     ),
     _ => throw const FormatException('Not a series.'),
   };
@@ -573,6 +581,26 @@ class BrowseApi {
   /// with its series' name.
   Future<List<Book>> startedBooks(String sessionToken) =>
       _list('/api/v1/books/started', sessionToken, _book);
+
+  /// The series on the signed-in user's plan to read that are in a library, the last added first,
+  /// each with the libraries it is in.
+  Future<List<Series>> plannedSeries(String sessionToken) =>
+      _list('/api/v1/series/planned', sessionToken, _series);
+
+  /// Puts the series [seriesId] on the signed-in user's plan to read when [planned], else takes it
+  /// off; either is fine when it already is.
+  Future<void> setPlanned(
+    int seriesId,
+    String sessionToken, {
+    required bool planned,
+  }) async {
+    final path = '/api/v1/series/$seriesId/planned';
+    if (planned) {
+      await _client.putJson(path, bearer: sessionToken);
+    } else {
+      await _client.deleteJson(path, bearer: sessionToken);
+    }
+  }
 
   static Book _book(Object? entry) => switch (entry) {
     {

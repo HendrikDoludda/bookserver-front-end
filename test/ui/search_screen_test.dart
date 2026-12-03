@@ -345,4 +345,42 @@ void main() {
       expect(libraryLoads(), before);
     },
   );
+
+  testWidgets(
+    "a member's long press on a found series puts it on the plan, and the search runs again",
+    (tester) async {
+      final server = bookServer(
+        (request) async => switch ((request.method, request.url.path)) {
+          ('GET', '/api/v1/libraries') => jsonAnswer([
+            {'id': 3, 'name': 'Manga', 'series_count': 1},
+          ]),
+          ('GET', '/api/v1/search') => found(
+            series: [
+              {...seriesJson(4, 'Berserk'), 'planned': false},
+            ],
+          ),
+          ('PUT', '/api/v1/series/4/planned') => http.Response('', 204),
+          _ => notFound(),
+        },
+      );
+      await openSearch(tester, server);
+      await search(tester, 'berserk');
+
+      await tester.longPress(cardNamed('Berserk'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('manage.edit_series')), findsNothing);
+      await tester.tap(find.text(english.text('browse.plan_add')));
+      await tester.pumpAndSettle();
+
+      expect(
+        [
+          for (final request in server.requests)
+            if (request.method != 'GET')
+              '${request.method} ${request.url.path}',
+        ],
+        ['PUT /api/v1/series/4/planned'],
+      );
+      expect(searched(server), ['berserk', 'berserk']);
+    },
+  );
 }

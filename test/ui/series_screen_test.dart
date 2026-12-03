@@ -759,15 +759,146 @@ void main() {
     expect(seriesLoads(), 1);
   });
 
-  testWidgets("a member's long press on a series offers nothing", (
+  testWidgets(
+    "from a server without plans, a member's long press on a series offers nothing",
+    (tester) async {
+      await openManga(tester, filteringServer((_) => series({4: 'alpha'})));
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed('alpha'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+        findsNothing,
+        reason: 'no menu opens',
+      );
+      expect(find.text(english.text('manage.edit_series')), findsNothing);
+      expect(find.text(english.text('browse.plan_add')), findsNothing);
+    },
+  );
+
+  /// A server with the library "Manga" (id 3) holding "alpha" (4) and "beta" (5), each on the plan
+  /// while [planned] holds its id: a change to the plan is stored there, unless [refuse], which
+  /// answers every change with a 500. The user is an admin, should the app ask.
+  FakeServer planServer(Set<int> planned, {bool refuse = false}) => bookServer(
+    (request) async => switch ((request.method, request.url.pathSegments)) {
+      ('GET', [_, _, 'account']) => jsonAnswer({
+        'id': 1,
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'email_verified': true,
+        'role': 'admin',
+        'created_at': 1700000000,
+        'last_login': null,
+      }),
+      ('GET', [_, _, 'libraries']) => jsonAnswer([
+        {'id': 3, 'name': 'Manga', 'series_count': 2},
+      ]),
+      ('GET', [_, _, 'libraries', '3', 'series']) => jsonAnswer([
+        for (final (id, name) in [(4, 'alpha'), (5, 'beta')])
+          {
+            'id': id,
+            'name': name,
+            'book_count': 1,
+            'initial': name[0].toUpperCase(),
+            'planned': planned.contains(id),
+          },
+      ]),
+      ('PUT' || 'DELETE', [_, _, 'series', _, 'planned']) when refuse =>
+        jsonAnswer({'error': 'internal_error'}, 500),
+      ('PUT', [_, _, 'series', final id, 'planned']) => () {
+        planned.add(int.parse(id));
+        return http.Response('', 204);
+      }(),
+      ('DELETE', [_, _, 'series', final id, 'planned']) => () {
+        planned.remove(int.parse(id));
+        return http.Response('', 204);
+      }(),
+      _ => notFound(),
+    },
+  );
+
+  int seriesLoads(FakeServer server) => server.requests
+      .where((request) => request.url.path == '/api/v1/libraries/3/series')
+      .length;
+
+  testWidgets(
+    "a member's long press puts a series on the plan or takes it off, and the series load again",
+    (tester) async {
+      final planned = {5};
+      final server = planServer(planned);
+      await openManga(tester, server);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(cardNamed('alpha'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('browse.plan_remove')), findsNothing);
+      expect(find.text(english.text('manage.edit_series')), findsNothing);
+      await tester.tap(find.text(english.text('browse.plan_add')));
+      await tester.pumpAndSettle();
+
+      expect(planned, {4, 5});
+      expect(seriesLoads(server), 2);
+
+      await tester.longPress(cardNamed('beta'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('browse.plan_add')), findsNothing);
+      await tester.tap(find.text(english.text('browse.plan_remove')));
+      await tester.pumpAndSettle();
+
+      expect(planned, {4});
+      expect(seriesLoads(server), 3);
+
+      await tester.longPress(cardNamed('alpha'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(english.text('browse.plan_remove')),
+        findsOneWidget,
+        reason: 'the list loaded again knows alpha is planned now',
+      );
+    },
+  );
+
+  testWidgets('a change to the plan the server refuses says so', (
     tester,
   ) async {
-    await openManga(tester, filteringServer((_) => series({4: 'alpha'})));
+    final planned = <int>{};
+    final server = planServer(planned, refuse: true);
+    await openManga(tester, server);
+    await tester.pumpAndSettle();
+
+    await tester.longPress(cardNamed('alpha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('browse.plan_add')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.plan_not_saved')), findsOneWidget);
+    expect(planned, isEmpty);
+    expect(seriesLoads(server), 1);
+  });
+
+  testWidgets("an admin's long press on a series offers the plan and Edit", (
+    tester,
+  ) async {
+    await openManga(tester, planServer({4}), followAccount: true);
     await tester.pumpAndSettle();
 
     await tester.longPress(cardNamed('alpha'));
     await tester.pumpAndSettle();
 
-    expect(find.text(english.text('manage.edit_series')), findsNothing);
+    expect(
+      find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+      findsNWidgets(2),
+    );
+    expect(find.text(english.text('browse.plan_remove')), findsOneWidget);
+    expect(find.text(english.text('manage.edit_series')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text(english.text('browse.plan_remove'))).dy,
+      lessThan(
+        tester.getTopLeft(find.text(english.text('manage.edit_series'))).dy,
+      ),
+      reason: 'the plan first, as everyone has it',
+    );
   });
 }

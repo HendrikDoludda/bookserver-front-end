@@ -4,6 +4,7 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import '../support/fake_server.dart';
 
@@ -1055,6 +1056,106 @@ void main() {
         apiFor(server).series(4, 'session-1'),
         throwsFormatException,
         reason: '$answer',
+      );
+    }
+  });
+
+  test('a series says whether it is planned, and nothing from a server without plans', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 4, 'name': 'Pluto', 'book_count': 3, 'planned': true},
+        {'id': 5, 'name': 'Monster', 'book_count': 1, 'planned': false},
+        {'id': 6, 'name': 'Berserk', 'book_count': 2},
+      ]),
+    );
+
+    final series = await apiFor(server).seriesOf(3, 'session-1');
+
+    expect([for (final one in series) one.planned], [true, false, null]);
+  });
+
+  test('lists the planned series in the order the server sends, with their libraries', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {
+          'id': 5,
+          'name': 'Monster',
+          'book_count': 18,
+          'finished_count': 2,
+          'initial': 'M',
+          'planned': true,
+          'library_ids': [3, 1],
+        },
+        {
+          'id': 4,
+          'name': 'Pluto',
+          'book_count': 8,
+          'planned': true,
+          'library_ids': [1],
+        },
+      ]),
+    );
+
+    final series = await apiFor(server).plannedSeries('session-1');
+
+    expect(
+      [
+        for (final one in series)
+          (one.id, one.name, one.bookCount, one.planned),
+      ],
+      [(5, 'Monster', 18, true), (4, 'Pluto', 8, true)],
+    );
+    // Apart from the record, which compares a list inside it by identity.
+    expect(
+      [for (final one in series) one.libraryIds],
+      [
+        [3, 1],
+        [1],
+      ],
+    );
+    expect(series.first.finishedCount, 2);
+    expectGet(server, '/api/v1/series/planned');
+  });
+
+  test(
+    'setPlanned puts a series on the plan, and deletes it from there',
+    () async {
+      final server = FakeServer((_) async => http.Response('', 204));
+      final api = apiFor(server);
+
+      await api.setPlanned(4, 'session-1', planned: true);
+      await api.setPlanned(4, 'session-1', planned: false);
+
+      expect(
+        [
+          for (final request in server.requests)
+            (request.method, request.url.path, request.body),
+        ],
+        [
+          ('PUT', '/api/v1/series/4/planned', ''),
+          ('DELETE', '/api/v1/series/4/planned', ''),
+        ],
+      );
+      for (final request in server.requests) {
+        expect(request.headers['authorization'], 'Bearer session-1');
+      }
+    },
+  );
+
+  test('a refused plan throws its key', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'not_found'}, 404),
+    );
+
+    for (final planned in [true, false]) {
+      await expectLater(
+        apiFor(server).setPlanned(999, 'session-1', planned: planned),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.status, 'status', 404)
+              .having((error) => error.key, 'key', 'not_found'),
+        ),
+        reason: 'planned: $planned',
       );
     }
   });

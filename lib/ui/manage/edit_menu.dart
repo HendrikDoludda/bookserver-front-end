@@ -24,24 +24,22 @@ Future<bool> offerLibraryEdit(
   form: (managed) => LibraryFormScreen(session: session, library: managed),
 );
 
-/// Offers an admin to edit [series] in a menu over the card [cardContext] built: Edit opens the
-/// series' form as the server holds it. Answers whether the form saved, or the series turned out
-/// to be gone — either way, a list that shows it should load again.
-Future<bool> offerSeriesEdit(
+/// Opens the form of [series], whose card built [cardContext], as the server holds it. Answers
+/// whether the form saved, or the series turned out to be gone — either way, a list that shows it
+/// should load again.
+Future<bool> editSeries(
   BuildContext cardContext,
   SessionController session,
   Series series,
-) => _offerEdit<ManagedSeries>(
+) => _edit<ManagedSeries>(
   cardContext,
-  labelKey: 'manage.edit_series',
   load: () =>
       session.authorized((api, token) => ManageApi(api).allSeries(token)),
   isIt: (managed) => managed.id == series.id,
   form: (managed) => SeriesFormScreen(session: session, series: managed),
 );
 
-/// Edit in a menu over the card: [load] lists what an admin manages, [isIt] finds the card's own
-/// in it, and [form] edits that. A list that doesn't load, or lacks it, says so.
+/// Edit in a menu over the card, which then [_edit]s the card's own.
 Future<bool> _offerEdit<T>(
   BuildContext cardContext, {
   required String labelKey,
@@ -55,6 +53,17 @@ Future<bool> _offerEdit<T>(
   if (edit != true || !cardContext.mounted) {
     return false;
   }
+  return _edit(cardContext, load: load, isIt: isIt, form: form);
+}
+
+/// [load] lists what an admin manages, [isIt] finds the card's own in it, and [form] edits that. A
+/// list that doesn't load, or lacks it, says so.
+Future<bool> _edit<T>(
+  BuildContext cardContext, {
+  required Future<List<T>> Function() load,
+  required bool Function(T managed) isIt,
+  required Widget Function(T managed) form,
+}) async {
   // Taken before the wait: the card may be gone by the time the list is in.
   final navigator = Navigator.of(cardContext);
   final messenger = ScaffoldMessenger.of(cardContext);

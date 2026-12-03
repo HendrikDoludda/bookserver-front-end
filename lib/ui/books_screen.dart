@@ -23,7 +23,8 @@ import 'package:material_ui/material_ui.dart';
 /// A series' books, in the order the device keeps and through the filter chosen while the screen
 /// is open, with the [libraries] to switch to beside them, and above them what is known about the
 /// series. Each book shows how far the user has read it; a long press marks it read or unread, and
-/// lets an admin edit it.
+/// lets an admin edit it. A bookmark in the top bar puts the series on the user's plan to read, or
+/// takes it off.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -63,6 +64,17 @@ class _BooksScreenState extends State<BooksScreen> {
 
   /// Counts the loads: a series that comes in for any but the latest is out of date.
   var _loads = 0;
+
+  /// Whether the series is on the user's plan to read, as the latest load or change left it; null
+  /// until a load is in, and from a server without plans.
+  bool? _planned;
+
+  /// Whether a change to the plan is on its way to the server.
+  var _planning = false;
+
+  /// Counts the changes to the plan made here: a load that started before the latest one leaves the
+  /// bookmark as that change left it.
+  var _planChanges = 0;
 
   @override
   void didChangeDependencies() {
@@ -105,6 +117,7 @@ class _BooksScreenState extends State<BooksScreen> {
   // Reads the order and the filter when it runs: a change reloads before this screen builds again.
   Future<List<Book>> _load() async {
     final load = ++_loads;
+    final planChanges = _planChanges;
     final (series, books) = await widget.session.authorized((
       api,
       sessionToken,
@@ -120,10 +133,46 @@ class _BooksScreenState extends State<BooksScreen> {
         ),
       );
     });
-    if (load == _loads) {
-      _details = series;
+    if (load == _loads && mounted) {
+      setState(() {
+        _details = series;
+        if (planChanges == _planChanges) {
+          _planned = series.planned;
+        }
+      });
     }
     return books;
+  }
+
+  /// Puts the series on the user's plan to read, or takes it off, and shows the change once the
+  /// server has it; a change it refuses says so.
+  Future<void> _changePlan() async {
+    final planned = !(_planned ?? false);
+    // Taken before the wait: the screen may be gone by the time the change fails.
+    final messenger = ScaffoldMessenger.of(context);
+    final notSaved = context.t('browse.plan_not_saved');
+    setState(() => _planning = true);
+    try {
+      await widget.session.authorized(
+        (api, sessionToken) =>
+            BrowseApi(api)
+                .setPlanned(widget.series.id, sessionToken, planned: planned),
+      );
+      if (mounted) {
+        setState(() {
+          _planned = planned;
+          _planChanges++;
+        });
+      }
+    } on Exception {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(notSaved)));
+    } finally {
+      if (mounted) {
+        setState(() => _planning = false);
+      }
+    }
   }
 
   Future<void> _read(Book book) async {
@@ -148,6 +197,17 @@ class _BooksScreenState extends State<BooksScreen> {
       reloadOn: _reloads,
       load: _load,
       actions: [
+        // Until the series' own answer is in, it can't be told whether the server has plans.
+        if (_details == null || _planned != null)
+          IconButton(
+            isSelected: _planned ?? false,
+            icon: const Icon(Icons.bookmark_border),
+            selectedIcon: const Icon(Icons.bookmark),
+            tooltip: context.t(
+              _planned ?? false ? 'browse.plan_remove' : 'browse.plan_add',
+            ),
+            onPressed: _planned == null || _planning ? null : _changePlan,
+          ),
         SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
           session: session,

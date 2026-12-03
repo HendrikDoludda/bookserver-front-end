@@ -370,57 +370,65 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Continue reading is the first card, its icon in place of a cover, and not in the top bar',
-    (tester) async {
-      final server = bookServer(
-        (request) async => switch (request.url.path) {
-          '/api/v1/libraries' => libraries(['Manga', 'Comics']),
-          _ => notFound(),
-        },
-      );
-      await start(tester, server);
-      await tester.pumpAndSettle();
+  testWidgets('Continue reading is the first card and Plan to read the second, each its icon in place of a '
+      'cover, and the top bar has no Continue reading', (tester) async {
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries' => libraries(['Manga', 'Comics']),
+        _ => notFound(),
+      },
+    );
+    await start(tester, server);
+    await tester.pumpAndSettle();
 
-      final continueReading = cardNamed(english.text('home.continue_reading'));
-      expect(continueReading, findsOneWidget);
-      final first = tester.getTopLeft(continueReading);
-      final manga = tester.getTopLeft(cardNamed('Manga'));
-      expect(first.dy, manga.dy, reason: 'in the libraries\' first row');
-      expect(first.dx, lessThan(manga.dx), reason: 'before the libraries');
-      expect(
-        find.descendant(
-          of: continueReading,
-          matching: find.byType(ShortcutCover),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: continueReading, matching: find.byType(Cover)),
-        findsNothing,
-      );
-      expect(
-        requestedCovers(server),
-        unorderedEquals([
-          '/api/v1/covers/library/1',
-          '/api/v1/covers/library/2',
-        ]),
-        reason: 'a shortcut asks the server for no cover',
-      );
-      expect(
-        find.byTooltip(english.text('home.continue_reading')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byIcon(Icons.auto_stories),
-        ),
-        findsNothing,
-      );
-      expect(requestedPaths(server), ['/api/v1/libraries']);
-    },
-  );
+    final continueReading = cardNamed(english.text('home.continue_reading'));
+    final planToRead = cardNamed(english.text('home.plan_to_read'));
+    expect(continueReading, findsOneWidget);
+    expect(planToRead, findsOneWidget);
+    final first = tester.getTopLeft(continueReading);
+    final second = tester.getTopLeft(planToRead);
+    final manga = tester.getTopLeft(cardNamed('Manga'));
+    expect(
+      [first.dy, second.dy],
+      [manga.dy, manga.dy],
+      reason: 'in the libraries\' first row',
+    );
+    expect(first.dx, lessThan(second.dx));
+    expect(second.dx, lessThan(manga.dx), reason: 'before the libraries');
+    expect(
+      find.descendant(of: planToRead, matching: find.byIcon(Icons.bookmark)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: planToRead, matching: find.byType(Cover)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: continueReading,
+        matching: find.byType(ShortcutCover),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: continueReading, matching: find.byType(Cover)),
+      findsNothing,
+    );
+    expect(
+      requestedCovers(server),
+      unorderedEquals(['/api/v1/covers/library/1', '/api/v1/covers/library/2']),
+      reason: 'a shortcut asks the server for no cover',
+    );
+    expect(find.byTooltip(english.text('home.continue_reading')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.auto_stories),
+      ),
+      findsNothing,
+    );
+    expect(requestedPaths(server), ['/api/v1/libraries']);
+  });
 
   testWidgets(
     'Continue reading opens the started books with the sidebar; back, the libraries load again',

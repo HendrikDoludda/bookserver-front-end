@@ -10,9 +10,10 @@ import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/error_text.dart';
-import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/open_series.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
+import 'package:bookserver/ui/series_menu.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -122,53 +123,17 @@ class _SearchScreenState extends State<SearchScreen> {
     _searchAgain();
   }
 
-  /// Opens [series] in the first of its libraries the app knows — loading the libraries when it
-  /// knows none of them yet — and says so when it is in none.
   Future<void> _open(Series series) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final catalog = CatalogScope.of(context);
-    void say(String key) => messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(catalog.text(key))));
-    Library? known(List<Library>? libraries) => [
-      for (final id in series.libraryIds)
-        ...?libraries?.where((library) => library.id == id),
-    ].firstOrNull;
-    var library = known(_libraries);
-    if (library == null) {
-      try {
-        _libraries = await widget.session.authorized(
-          (api, token) => BrowseApi(api).libraries(token),
-        );
-      } on Exception catch (error) {
-        say(errorTextKey(error, catalog));
-        return;
-      }
-      library = known(_libraries);
-    }
-    final (opened, libraries) = (library, _libraries);
-    if (opened == null || libraries == null) {
-      say('errors.not_found');
-      return;
-    }
-    await navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => BooksScreen(
-          session: widget.session,
-          catalogs: widget.catalogs,
-          account: widget.account,
-          library: opened,
-          libraries: libraries,
-          series: series,
-        ),
-      ),
+    final libraries = await openSeries(
+      context,
+      session: widget.session,
+      catalogs: widget.catalogs,
+      account: widget.account,
+      series: series,
+      libraries: _libraries,
     );
-    _searchAgain();
-  }
-
-  Future<void> _offerEdit(BuildContext cardContext, Series series) async {
-    if (await offerSeriesEdit(cardContext, widget.session, series)) {
+    if (libraries != null) {
+      _libraries = libraries;
       _searchAgain();
     }
   }
@@ -213,75 +178,75 @@ class _SearchScreenState extends State<SearchScreen> {
               results.books.isEmpty)
             Notice(text: context.t('browse.search_none'))
           else if (results != null)
-            // An admin's menu shows once the account says so.
-            ListenableBuilder(
-              listenable: widget.account,
-              builder: (context, _) => CoverSections(
-                sections: [
-                  CoverSection(
-                    title: context.t('browse.search_series'),
-                    itemCount: results.series.length,
-                    withDetail: true,
-                    itemBuilder: (context, index) {
-                      final series = results.series[index];
-                      final read = finishedShare(
-                        series.finishedCount,
-                        series.bookCount,
-                      );
-                      // Each card is built in its own context: the menu needs the card's.
-                      return Builder(
-                        builder: (cardContext) => CoverCard(
-                          cover: Cover(
-                            session: session,
-                            kind: CoverKind.series,
-                            id: series.id,
-                          ),
-                          name: series.name,
-                          detail: context.plural(
-                            'browse.book_count',
-                            series.bookCount,
-                          ),
-                          progress: read.progress,
-                          finished: read.finished,
-                          onTap: () => _open(series),
-                          onLongPress: widget.account.isAdmin
-                              ? () => _offerEdit(cardContext, series)
-                              : null,
+            CoverSections(
+              sections: [
+                CoverSection(
+                  title: context.t('browse.search_series'),
+                  itemCount: results.series.length,
+                  withDetail: true,
+                  itemBuilder: (context, index) {
+                    final series = results.series[index];
+                    final read = finishedShare(
+                      series.finishedCount,
+                      series.bookCount,
+                    );
+                    // Each card is built in its own context: the menu needs the card's.
+                    return Builder(
+                      builder: (cardContext) => CoverCard(
+                        cover: Cover(
+                          session: session,
+                          kind: CoverKind.series,
+                          id: series.id,
                         ),
-                      );
-                    },
-                  ),
-                  CoverSection(
-                    title: context.t('browse.search_books'),
-                    itemCount: results.books.length,
-                    withDetail: true,
-                    itemBuilder: (context, index) {
-                      final book = results.books[index];
-                      return Builder(
-                        builder: (cardContext) => CoverCard(
-                          cover: Cover(
-                            session: session,
-                            kind: CoverKind.book,
-                            id: book.id,
-                          ),
-                          name: bookName(context, book),
-                          detail: book.seriesName,
-                          progress: readShare(book.progress),
-                          finished: book.progress.finished,
-                          onTap: () => _read(book),
-                          onLongPress: () => offerBookMenu(
-                            cardContext,
-                            session,
-                            book,
-                            isAdmin: widget.account.isAdmin,
-                            onChanged: _searchAgain,
-                          ),
+                        name: series.name,
+                        detail: context.plural(
+                          'browse.book_count',
+                          series.bookCount,
                         ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+                        progress: read.progress,
+                        finished: read.finished,
+                        onTap: () => _open(series),
+                        onLongPress: () => offerSeriesMenu(
+                          cardContext,
+                          session,
+                          series,
+                          isAdmin: widget.account.isAdmin,
+                          onChanged: _searchAgain,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                CoverSection(
+                  title: context.t('browse.search_books'),
+                  itemCount: results.books.length,
+                  withDetail: true,
+                  itemBuilder: (context, index) {
+                    final book = results.books[index];
+                    return Builder(
+                      builder: (cardContext) => CoverCard(
+                        cover: Cover(
+                          session: session,
+                          kind: CoverKind.book,
+                          id: book.id,
+                        ),
+                        name: bookName(context, book),
+                        detail: book.seriesName,
+                        progress: readShare(book.progress),
+                        finished: book.progress.finished,
+                        onTap: () => _read(book),
+                        onLongPress: () => offerBookMenu(
+                          cardContext,
+                          session,
+                          book,
+                          isAdmin: widget.account.isAdmin,
+                          onChanged: _searchAgain,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           if (_busy)
             const Align(
