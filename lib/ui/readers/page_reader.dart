@@ -1,8 +1,13 @@
+import 'dart:async';
+
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/chapter_list.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/page_column.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
@@ -16,12 +21,19 @@ import 'package:material_ui/material_ui.dart';
 
 /// Reads a CBZ or image-folder book in the user's mode: right to left or left to right, one page
 /// a turn — two side by side where the device's preferences ask for them and the window is wider
-/// than tall — or top to bottom in one scrolling column.
+/// than tall — or top to bottom in one scrolling column. Its contents are the chapters an admin
+/// added; [account] says whether the user is one.
 class PageReader extends StatefulWidget {
-  const PageReader({super.key, required this.session, required this.book});
+  const PageReader({
+    super.key,
+    required this.session,
+    required this.book,
+    this.account,
+  });
 
   final SessionController session;
   final Book book;
+  final AccountController? account;
 
   @override
   State<PageReader> createState() => _PageReaderState();
@@ -30,6 +42,8 @@ class PageReader extends StatefulWidget {
 class _PageReaderState extends State<PageReader> {
   final _frame = GlobalKey<ReaderFrameState>();
   final _turner = GlobalKey<PageTurnerState>();
+  final _column = GlobalKey<PageColumnState>();
+  late final ChapterList _chapters;
   List<BookPage>? _pages;
   List<double> _shapes = const [];
 
@@ -53,12 +67,15 @@ class _PageReaderState extends State<PageReader> {
   @override
   void initState() {
     super.initState();
+    _chapters = ChapterList(session: widget.session, bookId: widget.book.id);
+    unawaited(_chapters.load());
     _load();
   }
 
   @override
   void dispose() {
     _saver?.close();
+    _chapters.dispose();
     super.dispose();
   }
 
@@ -123,6 +140,20 @@ class _PageReaderState extends State<PageReader> {
     _turner.currentState?.zoomTo(step);
   }
 
+  /// Goes to [page], a chapter's, in the mode on screen; past the last page, to the last.
+  void _goToPage(int page) {
+    final count = _pages?.length ?? 0;
+    if (count == 0) {
+      return;
+    }
+    final index = page.clamp(0, count - 1);
+    if (_mode == ReadingMode.continuous) {
+      _column.currentState?.showPage(index);
+    } else {
+      _turner.currentState?.turnTo(index);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = _pages?.length ?? 0;
@@ -138,6 +169,13 @@ class _PageReaderState extends State<PageReader> {
             seriesId: _seriesId,
             mode: _mode,
             onChanged: (mode) => setState(() => _mode = mode),
+          ),
+        if (count > 0)
+          ContentsButton(
+            rows: const [],
+            chapters: _chapters,
+            goToPage: _goToPage,
+            account: widget.account,
           ),
         if (turning)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
@@ -217,6 +255,7 @@ class _PageReaderState extends State<PageReader> {
     // Either one takes over at the page the other was on.
     if (_mode == ReadingMode.continuous) {
       return PageColumn(
+        key: _column,
         sizes: [for (final page in pages) page.size],
         initialIndex: _index,
         onPageChanged: pageChanged,

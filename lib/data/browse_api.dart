@@ -384,6 +384,10 @@ class BookPage {
   final Size? size;
 }
 
+/// A chapter an admin added to a book by hand: its name, and the page it starts on, counted from 0
+/// as the readers count pages.
+typedef Chapter = ({int id, String name, int page});
+
 /// What a cover belongs to. A series or library without a cover of its own shows its first
 /// book's.
 enum CoverKind { book, series, library }
@@ -781,6 +785,21 @@ class BrowseApi {
         ),
       {'number': int number} => BookPage(number: number),
       _ => throw const FormatException('Not a page.'),
+    },
+  );
+
+  /// The chapters added to the book [bookId] by hand, in page order. A server older than chapters
+  /// answers 404.
+  Future<List<Chapter>> chaptersOf(int bookId, String sessionToken) => _list(
+    '/api/v1/books/$bookId/chapters',
+    sessionToken,
+    (entry) => switch (entry) {
+      {'id': int id, 'name': String name, 'page': int page} => (
+        id: id,
+        name: name,
+        page: page,
+      ),
+      _ => throw const FormatException('Not a chapter.'),
     },
   );
 

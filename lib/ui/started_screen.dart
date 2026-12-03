@@ -54,7 +54,7 @@ class _StartedScreenState extends State<StartedScreen> {
   }
 
   Future<void> _read(Book book) async {
-    await openBook(context, widget.session, book);
+    await openBook(context, widget.session, book, account: widget.account);
     _reload();
   }
 

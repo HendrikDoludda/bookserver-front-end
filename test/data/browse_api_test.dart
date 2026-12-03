@@ -215,6 +215,36 @@ void main() {
     },
   );
 
+  test("reads a book's chapters added by hand, in the server's order, with the session", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 3, 'book_id': 5, 'name': 'Prologue', 'page': 0},
+        {'id': 1, 'book_id': 5, 'name': 'Chapter 1', 'page': 4},
+      ]),
+    );
+
+    final chapters = await apiFor(server).chaptersOf(5, 'session-1');
+
+    expect(chapters, [
+      (id: 3, name: 'Prologue', page: 0),
+      (id: 1, name: 'Chapter 1', page: 4),
+    ]);
+    expectGet(server, '/api/v1/books/5/chapters');
+  });
+
+  test('a server older than chapters answers 404', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'not_found'}, 404),
+    );
+
+    await expectLater(
+      apiFor(server).chaptersOf(5, 'session-1'),
+      throwsA(
+        isA<ApiException>().having((error) => error.status, 'status', 404),
+      ),
+    );
+  });
+
   /// A book exactly as `GET /api/v1/books/{id}` sends one.
   Map<String, Object?> detailsJson({int? series = 2, String mode = 'rtl'}) => {
     ...bookJson(),
@@ -649,6 +679,7 @@ void main() {
     expect(await api.seriesOf(1, 'session-1'), isEmpty);
     expect(await api.booksOf(1, 'session-1'), isEmpty);
     expect(await api.pagesOf(1, 'session-1'), isEmpty);
+    expect(await api.chaptersOf(1, 'session-1'), isEmpty);
   });
 
   test('refuses an answer of another shape', () async {
@@ -657,6 +688,7 @@ void main() {
       'series': (api) => api.seriesOf(1, 'session-1'),
       'books': (api) => api.booksOf(1, 'session-1'),
       'pages': (api) => api.pagesOf(1, 'session-1'),
+      'chapters': (api) => api.chaptersOf(1, 'session-1'),
     };
     final wrong = <String, List<Object?>>{
       'libraries': [
@@ -680,6 +712,12 @@ void main() {
         {'number': '1'},
         {'page': 1},
         {'number': '1', 'width': 1200, 'height': 1800},
+      ],
+      'chapters': [
+        {'id': '1', 'name': 'Prologue', 'page': 0},
+        {'id': 1, 'page': 0},
+        {'id': 1, 'name': 'Prologue'},
+        {'id': 1, 'name': 'Prologue', 'page': 1.5},
       ],
     };
     for (final MapEntry(key: name, value: call) in calls.entries) {

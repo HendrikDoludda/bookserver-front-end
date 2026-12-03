@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/chapter_list.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_http_client.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -22,12 +24,20 @@ import 'package:pdfrx/pdfrx.dart';
 
 /// Reads a PDF with pdfrx, which fetches only the parts of the file it shows, in byte ranges
 /// through the session: in one column scrolled top to bottom, or one page at a time — two side by
-/// side, where [pairsShown] — from left to right or right to left, as the user's mode says.
+/// side, where [pairsShown] — from left to right or right to left, as the user's mode says. Its
+/// contents are the PDF's outline and the chapters an admin added; [account] says whether the user
+/// is one.
 class PdfReader extends StatefulWidget {
-  const PdfReader({super.key, required this.session, required this.book});
+  const PdfReader({
+    super.key,
+    required this.session,
+    required this.book,
+    this.account,
+  });
 
   final SessionController session;
   final Book book;
+  final AccountController? account;
 
   @override
   State<PdfReader> createState() => _PdfReaderState();
@@ -35,6 +45,7 @@ class PdfReader extends StatefulWidget {
 
 class _PdfReaderState extends State<PdfReader> {
   final _frame = GlobalKey<ReaderFrameState>();
+  late final ChapterList _chapters;
   PdfDocumentRefDirect? _document;
   int? _seriesId;
   var _mode = ReadingMode.continuous;
@@ -71,6 +82,8 @@ class _PdfReaderState extends State<PdfReader> {
   @override
   void initState() {
     super.initState();
+    _chapters = ChapterList(session: widget.session, bookId: widget.book.id);
+    unawaited(_chapters.load());
     _open();
   }
 
@@ -94,6 +107,7 @@ class _PdfReaderState extends State<PdfReader> {
   @override
   void dispose() {
     _saver?.close();
+    _chapters.dispose();
     unawaited(_close(_document?.document));
     super.dispose();
   }
@@ -183,6 +197,16 @@ class _PdfReaderState extends State<PdfReader> {
   void _goToDest(PdfDest dest) {
     if (_viewer.isReady) {
       unawaited(_viewer.goToDest(dest));
+    }
+  }
+
+  /// Goes to [page], a chapter's, counted from 0; past the last page, to the last.
+  void _goToPage(int page) {
+    final viewer = _viewer;
+    if (viewer.isReady) {
+      unawaited(
+        viewer.goToPage(pageNumber: (page + 1).clamp(1, viewer.pageCount)),
+      );
     }
   }
 
@@ -330,8 +354,13 @@ class _PdfReaderState extends State<PdfReader> {
             mode: _mode,
             onChanged: _setMode,
           ),
-        if (opened && _outline.isNotEmpty)
-          ContentsButton(rows: outlineRows(_outline, _goToDest)),
+        if (opened)
+          ContentsButton(
+            rows: outlineRows(_outline, _goToDest),
+            chapters: _chapters,
+            goToPage: _goToPage,
+            account: widget.account,
+          ),
         if (opened) ZoomButton(step: _zoom, onChanged: _setZoom),
         if (opened && _mode != ReadingMode.continuous && pairsFit(context))
           const DoublePagesButton(),
@@ -516,6 +545,11 @@ List<ContentsRow> outlineRows(
   childrenOf: (node) => node.children,
   goOf: (node) => switch (node.dest) {
     final dest? => () => go(dest),
+    null => null,
+  },
+  // pdfrx counts pages from 1.
+  pageOf: (node) => switch (node.dest) {
+    final dest? => dest.pageNumber - 1,
     null => null,
   },
 );

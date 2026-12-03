@@ -35,7 +35,7 @@ class PageColumn extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<PageColumn> createState() => _PageColumnState();
+  State<PageColumn> createState() => PageColumnState();
 }
 
 /// Each page's shape, its width divided by its height: as listed, else the last shape listed
@@ -45,7 +45,7 @@ List<double> pageShapes(List<Size?> sizes) {
   return [for (final size in sizes) shape = size?.aspectRatio ?? shape];
 }
 
-class _PageColumnState extends State<PageColumn> {
+class PageColumnState extends State<PageColumn> {
   /// Where each page starts in a column 1 wide, and where the last one ends; in a column w wide,
   /// each lies w times as far down.
   late final List<double> _tops = () {
@@ -90,6 +90,24 @@ class _PageColumnState extends State<PageColumn> {
       _index = index;
       widget.onPageChanged?.call(index);
     }
+  }
+
+  /// Shows page [index] — past the last page, the last — its top at the top, or as near as the
+  /// column's end lets it come.
+  void showPage(int index) {
+    final scroll = _scroll;
+    final width = _width;
+    if (scroll == null || width == null || !scroll.hasClients) {
+      return;
+    }
+    final position = scroll.position;
+    final page = index.clamp(0, widget.sizes.length - 1);
+    position.jumpTo(
+      (width * _tops[page]).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
   }
 
   void _scrollBy(double screens) {

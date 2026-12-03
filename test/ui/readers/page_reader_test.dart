@@ -71,16 +71,35 @@ void main() {
 
   /// A server without libraries, whose book 7 lists its pages with [pages], answers for itself
   /// with [book] and answers page n with [page]; without [page], no page exists. A mode saved for
-  /// series 3 goes to [save], which takes it by default.
+  /// series 3 goes to [save], which takes it by default. The book's chapters come from [chapters] —
+  /// without it, 404, as from a server older than chapters — and the account is an [admin]'s.
   FakeServer readerServer(
     Future<http.Response> Function() pages, {
     Future<http.Response> Function(int number)? page,
     Future<http.Response> Function()? book,
     Future<http.Response> Function(http.Request request)? save,
+    Future<http.Response> Function()? chapters,
+    bool admin = false,
   }) => bookServer((request) {
     final path = request.url.path;
     if (path == '/api/v1/libraries') {
       return Future.value(jsonAnswer([]));
+    }
+    if (path == '/api/v1/books/7/chapters') {
+      return chapters?.call() ?? Future.value(notFound());
+    }
+    if (path == '/api/v1/account') {
+      return Future.value(
+        jsonAnswer({
+          'id': 1,
+          'username': 'alice',
+          'email': 'alice@example.com',
+          'email_verified': true,
+          'role': admin ? 'admin' : 'member',
+          'created_at': 1700000000,
+          'last_login': null,
+        }),
+      );
     }
     if (path == '/api/v1/books/7') {
       return book?.call() ?? Future.value(details());
@@ -103,12 +122,13 @@ void main() {
   });
 
   /// Starts the app signed in, on the device's [preferences], and opens the book the way a tap on
-  /// its card does.
+  /// its card does; the app asks whether the user is an admin when it [followAccount]s.
   Future<void> openReader(
     WidgetTester tester,
     FakeServer server, {
     Book opened = book,
     PreferencesController? preferences,
+    bool followAccount = false,
   }) async {
     final session = await pumpApp(
       tester,
@@ -116,9 +136,16 @@ void main() {
       store: signedInStore(),
       server: server,
       preferences: preferences,
+      followAccount: followAccount,
     );
     await tester.pumpAndSettle();
-    openBook(tester.element(find.byType(HomeScreen)), session, opened);
+    final home = find.byType(HomeScreen);
+    openBook(
+      tester.element(home),
+      session,
+      opened,
+      account: tester.widget<HomeScreen>(home).account,
+    );
     await finishTransition(tester);
   }
 
@@ -1004,5 +1031,118 @@ void main() {
     await tester.tap(find.byTooltip(english.text('reader.single_page')));
     await finishTurn(tester);
     expect(find.text(pageOf(2, 3)), findsOneWidget);
+  });
+
+  /// Book 7's chapters as `GET /api/v1/books/7/chapters` lists them: each name on its page.
+  http.Response chapterList(Map<String, int> pages) => jsonAnswer([
+    for (final (index, MapEntry(key: name, value: page))
+        in pages.entries.indexed)
+      {'id': index + 1, 'book_id': 7, 'name': name, 'page': page},
+  ]);
+
+  final contents = find.byTooltip('Contents');
+
+  /// Opens the contents and chooses the chapter called [name].
+  Future<void> goToChapter(WidgetTester tester, String name) async {
+    await tester.tap(contents);
+    await finishTurn(tester);
+    await tester.tap(find.text(name));
+    await finishTurn(tester);
+  }
+
+  testWidgets("a comic's contents are the chapters an admin added; a member's tap on one turns to "
+      'its page', (tester) async {
+    final server = readerServer(
+      () async => pageList(6),
+      chapters: () async => chapterList({'Prologue': 0, 'The Fall': 3}),
+    );
+    await openReader(tester, server);
+    expect(contents, findsOneWidget);
+
+    await goToChapter(tester, 'The Fall');
+
+    expect(find.text(pageOf(4, 6)), findsOneWidget);
+    expect(progressSaves(server), isEmpty, reason: 'saved once it rests');
+  });
+
+  testWidgets("with two pages on, a chapter's page shows in its pair", (
+    tester,
+  ) async {
+    final server = readerServer(
+      () async => pageList(6),
+      chapters: () async => chapterList({'The Fall': 3}),
+    );
+    await openReader(tester, server, preferences: await twoPages());
+
+    await goToChapter(tester, 'The Fall');
+
+    expect(find.text(pagesOf(4, 5, 6)), findsOneWidget);
+  });
+
+  testWidgets("in continuous scroll, a chapter's page comes to the top", (
+    tester,
+  ) async {
+    final server = readerServer(
+      () async => pageList(6),
+      book: () async => details(mode: 'continuous'),
+      chapters: () async => chapterList({'The Fall': 3}),
+    );
+    await openReader(tester, server);
+
+    await goToChapter(tester, 'The Fall');
+
+    expect(find.text(pageOf(4, 6)), findsOneWidget);
+    final column = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(PageColumn),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    // Three pages above it, each 800 wide and 1200 tall.
+    expect(column.position.pixels, 3 * 1200);
+  });
+
+  testWidgets(
+    'the pages never wait for the chapters, which show once they arrive',
+    (tester) async {
+      final answer = Completer<http.Response>();
+      await openReader(
+        tester,
+        readerServer(() async => pageList(3), chapters: () => answer.future),
+      );
+      expect(find.text(pageOf(1, 3)), findsOneWidget);
+      expect(contents, findsNothing);
+
+      answer.complete(chapterList({'Prologue': 0}));
+      await finishTurn(tester);
+
+      expect(contents, findsOneWidget);
+    },
+  );
+
+  testWidgets('a member has no contents in a comic without chapters, nor from a server without '
+      'them', (tester) async {
+    await openReader(
+      tester,
+      readerServer(
+        () async => pageList(3),
+        chapters: () async => jsonAnswer([]),
+      ),
+    );
+    expect(contents, findsNothing);
+  });
+
+  testWidgets('an admin has the contents button in a comic without chapters', (
+    tester,
+  ) async {
+    await openReader(
+      tester,
+      readerServer(() async => pageList(3), admin: true),
+      followAccount: true,
+    );
+
+    expect(contents, findsOneWidget);
   });
 }

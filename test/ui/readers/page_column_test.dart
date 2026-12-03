@@ -32,6 +32,7 @@ void main() {
     WidgetTester tester,
     List<Size?> sizes, {
     int initialIndex = 0,
+    Key? key,
   }) async {
     final builds = <(int, int)>[];
     await pumpScreen(
@@ -39,6 +40,7 @@ void main() {
       catalog: english,
       screen: Scaffold(
         body: PageColumn(
+          key: key,
           sizes: sizes,
           initialIndex: initialIndex,
           onPageChanged: changes.add,
@@ -85,6 +87,41 @@ void main() {
       expect(position(tester).maxScrollExtent, 1200 + 600 + 600 - 600);
     },
   );
+
+  testWidgets("shows a page asked for at the top, for one past the last page the last, and stops at "
+      "the column's end", (tester) async {
+    final column = GlobalKey<PageColumnState>();
+    await showColumn(tester, [
+      portrait,
+      portrait,
+      portrait,
+      portrait,
+    ], key: column);
+
+    column.currentState!.showPage(2);
+    await tester.pump();
+    expect(position(tester).pixels, 2400);
+    expect(page(tester, 2).top, 0);
+    expect(changes.last, 2, reason: 'the page in the middle');
+
+    column.currentState!.showPage(9);
+    await tester.pump();
+    expect(position(tester).pixels, 3600, reason: 'the last page');
+
+    column.currentState!.showPage(-1);
+    await tester.pump();
+    expect(position(tester).pixels, 0);
+
+    // 300 tall: its top can't come up to the top of a window 600 tall.
+    const banner = Size(4800, 1800);
+    final short = GlobalKey<PageColumnState>();
+    await showColumn(tester, [portrait, banner], key: short);
+
+    short.currentState!.showPage(1);
+    await tester.pump();
+    expect(position(tester).maxScrollExtent, 1200 + 300 - 600);
+    expect(position(tester).pixels, position(tester).maxScrollExtent);
+  });
 
   testWidgets('opens with the page it is given at the top', (tester) async {
     await showColumn(tester, [portrait, portrait, portrait], initialIndex: 2);

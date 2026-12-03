@@ -647,8 +647,8 @@ void main() {
     },
   );
 
-  test("the outline's rows list each node, then the ones beneath it; a node goes to its place, one "
-      'without a place nowhere', () {
+  test("the outline's rows list each node, then the ones beneath it, each with its page; a node goes "
+      'to its place, one without a place nowhere', () {
     const chapter = PdfDest(3, PdfDestCommand.fit, null);
     final went = <PdfDest>[];
 
@@ -668,8 +668,16 @@ void main() {
     ], went.add);
 
     expect(
-      [for (final row in rows) (row.title, row.depth, row.go != null)],
-      [('Part One', 0, false), ('Chapter 1', 1, true), ('Index', 0, true)],
+      [
+        for (final row in rows)
+          (row.title, row.depth, row.go != null, row.page),
+      ],
+      [
+        ('Part One', 0, false, null),
+        ('Chapter 1', 1, true, 2),
+        ('Index', 0, true, 8),
+      ],
+      reason: 'pages counted from 0, where pdfrx counts from 1',
     );
     rows[1].go!();
     expect(went, [chapter]);

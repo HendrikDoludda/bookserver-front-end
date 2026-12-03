@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/chapter_list.dart';
 import 'package:bookserver/data/epub_book.dart';
 import 'package:bookserver/data/epub_layout.dart';
 import 'package:bookserver/data/preferences.dart';
@@ -27,11 +29,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Reads an EPUB: downloads it through the session, then shows its chapters one after the other.
+/// A fixed-layout book's contents hold the chapters an admin added too; [account] says whether the
+/// user is one.
 class EpubReader extends StatefulWidget {
-  const EpubReader({super.key, required this.session, required this.book});
+  const EpubReader({
+    super.key,
+    required this.session,
+    required this.book,
+    this.account,
+  });
 
   final SessionController session;
   final Book book;
+  final AccountController? account;
 
   @override
   State<EpubReader> createState() => _EpubReaderState();
@@ -41,6 +51,7 @@ class _EpubReaderState extends State<EpubReader> {
   final _frame = GlobalKey<ReaderFrameState>();
   final _turner = GlobalKey<PageTurnerState>();
   final _list = GlobalKey<AnchoredListState>();
+  late final ChapterList _chapters;
   File? _file;
   EpubBook? _epub;
   List<_Block> _blocks = const [];
@@ -81,12 +92,14 @@ class _EpubReaderState extends State<EpubReader> {
   @override
   void initState() {
     super.initState();
+    _chapters = ChapterList(session: widget.session, bookId: widget.book.id);
     _open();
   }
 
   @override
   void dispose() {
     _saver?.close();
+    _chapters.dispose();
     _epub?.close();
     if (_file case final file?) {
       unawaited(_delete(file));
@@ -128,6 +141,8 @@ class _EpubReaderState extends State<EpubReader> {
       }
       final progress = await asking;
       if (epub.isFixedLayout) {
+        // Beside the pages being measured; the book never waits for them.
+        unawaited(_chapters.load());
         final fixedLayout = FixedLayoutBook(epub, widget.book.id);
         final count = epub.chapters.length;
         final opening = progress.openAt(count);
@@ -309,7 +324,25 @@ class _EpubReaderState extends State<EpubReader> {
       ),
       _ => null,
     },
+    // A fixed-layout book's pages are its chapters.
+    pageOf: (entry) => switch (entry.file) {
+      final file? when _fixedLayout != null => switch (epub.chapters.indexOf(
+        file,
+      )) {
+        < 0 => null,
+        final page => page,
+      },
+      _ => null,
+    },
   );
+
+  /// Goes to a fixed-layout page — a chapter's; past the last page, to the last.
+  void _goToPage(int page) {
+    final count = _epub?.chapters.length ?? 0;
+    if (count > 0) {
+      _turner.currentState?.turnTo(page.clamp(0, count - 1));
+    }
+  }
 
   /// Makes a flowing book's text [by] percent larger, the block at the top staying there.
   void _changeFont(PreferencesController preferences, int by) {
@@ -340,7 +373,14 @@ class _EpubReaderState extends State<EpubReader> {
       key: _frame,
       title: widget.book.shownTitle,
       controls: [
-        if (contents.isNotEmpty) ContentsButton(rows: contents),
+        if (epub != null && _errorKey == null)
+          ContentsButton(
+            rows: contents,
+            // A flowing book has no pages to add a chapter to.
+            chapters: fixed ? _chapters : null,
+            goToPage: fixed ? _goToPage : null,
+            account: widget.account,
+          ),
         if (fixed)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
         if (fixed && _pairs != null && pairsFit(context))

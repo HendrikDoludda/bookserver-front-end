@@ -180,11 +180,18 @@ void main() {
     headers: {'content-type': 'application/epub+zip'},
   );
 
-  /// A server without libraries whose book 7 is the file [answer] gives.
-  FakeServer fileServer(Future<http.Response> Function() answer) => bookServer(
+  /// A server without libraries whose book 7 is the file [answer] gives, with the chapters an
+  /// admin added listed by [chapters]; without it, 404, as from a server older than chapters.
+  FakeServer fileServer(
+    Future<http.Response> Function() answer, {
+    http.Response? chapters,
+  }) => bookServer(
     (request) => switch (request.url.path) {
       '/api/v1/libraries' => Future.value(jsonAnswer([])),
       '/api/v1/books/7/file' => answer(),
+      '/api/v1/books/7/chapters' when chapters != null => Future.value(
+        chapters,
+      ),
       _ => Future.value(notFound()),
     },
   );
@@ -729,6 +736,19 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a flowing book never asks for chapters: it keeps only its own contents',
+    (tester) async {
+      final server = fileServer(() async => file(gatsby));
+      await openReader(tester, server, firstChapter);
+
+      expect(
+        requestedPaths(server),
+        isNot(contains('/api/v1/books/7/chapters')),
+      );
+    },
+  );
+
   testWidgets('a book without contents has no contents button', (tester) async {
     await openReader(
       tester,
@@ -1131,6 +1151,30 @@ void main() {
       expect(find.byType(DoublePagesButton), findsNothing);
     },
   );
+
+  testWidgets("a fixed-layout book's contents hold the chapters an admin added among its own "
+      'entries, by page; a chapter goes to its page', (tester) async {
+    final server = fileServer(
+      () async => file(fivePages(contents: true)),
+      chapters: jsonAnswer([
+        {'id': 1, 'book_id': 7, 'name': 'Opening', 'page': 0},
+        {'id': 2, 'book_id': 7, 'name': 'Late', 'page': 4},
+      ]),
+    );
+    await openReader(tester, server, pageSaying(1));
+    await tester.tap(find.byTooltip(english.text('reader.contents')));
+    await tester.pumpAndSettle();
+
+    double top(String title) =>
+        tester.getTopLeft(find.widgetWithText(ListTile, title)).dy;
+    expect(top('Opening'), lessThan(top('Third')));
+    expect(top('Third'), lessThan(top('Late')));
+
+    await tester.tap(find.widgetWithText(ListTile, 'Late'));
+    await tester.pumpAndSettle();
+    expect(pageSaying(5), findsOneWidget);
+    expect(status('reader.page_of', {'page': 5, 'count': 5}), findsOneWidget);
+  });
 
   testWidgets('a contents entry goes to the pair that holds its page', (
     tester,
