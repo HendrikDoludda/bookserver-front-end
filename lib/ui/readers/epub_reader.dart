@@ -74,9 +74,8 @@ class _EpubReaderState extends State<EpubReader> {
   Set<String> _families = const {};
 
   /// For each block of a flowing book, the printed page its top is on — the last one marked before
-  /// it — and the book's highest page number; none for a book without page marks.
+  /// it; none for a book without page marks.
   List<String?> _printedPages = const [];
-  int? _lastPrintedPage;
 
   /// The printed page at the top of the screen, as the book labels it.
   final _printedPage = ValueNotifier<String?>(null);
@@ -222,7 +221,6 @@ class _EpubReaderState extends State<EpubReader> {
         _printedPages = _carriedOver([
           for (final block in blocks) block.layout.page,
         ]);
-        _lastPrintedPage = split.lastPage;
       });
       _printedPage.value = blocks.isEmpty ? null : _printedPages[opening];
       _startSaving(progress, opening, blocks.length);
@@ -452,12 +450,6 @@ class _EpubReaderState extends State<EpubReader> {
           ? Text(
               pagesShown(context, spreads: spreads, page: _page, count: count),
             )
-          : flowing && _printedPages.any((page) => page != null)
-          ? ValueListenableBuilder(
-              valueListenable: _printedPage,
-              builder: (context, page, _) =>
-                  Text(_printedPageLine(context, page, _lastPrintedPage)),
-            )
           : null,
       body: _body(context, spreads),
     );
@@ -671,17 +663,6 @@ _SplitBook _splitBook(String path) {
 List<String?> _carriedOver(List<String?> pages) {
   String? last;
   return [for (final page in pages) last = page ?? last];
-}
-
-/// The status line for the printed page [page]: "Page 15 of 208" while the book's pages are
-/// numbered up to [lastPage], else "Page xii".
-String _printedPageLine(BuildContext context, String? page, int? lastPage) {
-  if (page == null) {
-    return '';
-  }
-  return lastPage != null && int.tryParse(page) != null
-      ? context.t('reader.page_of', {'page': page, 'count': lastPage})
-      : context.t('reader.page_label', {'page': page});
 }
 
 /// The flowing reader's switch between the book's own style and the app's plain one, kept on the

@@ -488,7 +488,7 @@ PdfViewerParams pdfViewerParams({
       loadPageDimensionsOnDemand: true,
       // Waiting until scrolling has paused for 300 ms keeps that render and its GPU upload off every
       // scroll step.
-      partialImageLoadingDelay: Duration(milliseconds: 300),
+      //partialImageLoadingDelay: Duration(milliseconds: 300),
     ),
     onPageChanged: onPageChanged,
     onInteractionStart: (_) => onInteractionStart(),

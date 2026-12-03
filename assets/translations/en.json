@@ -313,7 +313,6 @@
     "open_failed": "This book can't be opened.",
     "opening": "Opening the book…",
     "page_failed": "This page couldn't be loaded.",
-    "page_label": "Page {page}",
     "page_of": "Page {page} of {count}",
     "pages_of": "Pages {first}–{last} of {count}",
     "percent": "{percent}%",

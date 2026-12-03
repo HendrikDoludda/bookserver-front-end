@@ -1579,23 +1579,18 @@ void main() {
       ),
     });
 
-    Finder line(String text) => find.descendant(
-      of: find.byType(ReaderFrame),
-      matching: find.text(text),
-    );
+    /// What the reader shows under its pages; null for nothing.
+    Widget? status(WidgetTester tester) =>
+        tester.widget<ReaderFrame>(find.byType(ReaderFrame)).status;
 
-    testWidgets("the status line shows the book's own page at the top of the screen, as it scrolls "
-        'and after a jump', (tester) async {
+    testWidgets('a flowing book shows no status line, even one that marks its printed pages: as it '
+        'opens, after a scroll and after a jump', (tester) async {
       await openReader(
         tester,
         fileServer(() async => file(pagedBook)),
         find.text('Printed page xii', findRichText: true),
       );
-      expect(
-        line(english.text('reader.page_label', {'page': 'xii'})),
-        findsOneWidget,
-        reason: 'a page that is no number shows without a count',
-      );
+      expect(status(tester), isNull);
 
       await tester.scrollUntilVisible(
         find.textContaining(
@@ -1607,35 +1602,18 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       await tester.pumpAndSettle();
-      expect(
-        line(english.text('reader.page_of', {'page': '1', 'count': 2})),
-        findsOneWidget,
-      );
+      expect(status(tester), isNull);
 
       // The scroll hid the bar.
       tester.state<ReaderFrameState>(find.byType(ReaderFrame)).toggleBar();
       await tester.pumpAndSettle();
       await chooseInContents(tester, 'Page two');
       expect(
-        line(english.text('reader.page_of', {'page': '2', 'count': 2})),
+        find.text('Printed page 2', findRichText: true),
         findsOneWidget,
+        reason: 'the jump went to the second page',
       );
-    });
-
-    testWidgets('a book without page marks has no status line', (tester) async {
-      await openReader(
-        tester,
-        fileServer(() async => file(gatsby)),
-        firstChapter,
-      );
-
-      expect(
-        find.descendant(
-          of: find.byType(ReaderFrame),
-          matching: find.textContaining(RegExp('^Page ')),
-        ),
-        findsNothing,
-      );
+      expect(status(tester), isNull);
     });
   });
 }
