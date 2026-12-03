@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover.dart';
@@ -496,23 +497,26 @@ void main() {
       find.descendant(of: find.byType(SnackBar), matching: find.text(text));
 
   testWidgets(
-    "an admin's long press on a library offers Edit, which opens its form",
+    "an admin's long press on a library offers its reading modes and Edit, which opens its form",
     (tester) async {
       await startAsAdmin(
         tester,
         ManageServer(libraries: [libraryJson(1, 'Manga', type: 'manga')]),
       );
+      await tester.longPress(cardNamed('Manga'));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('reader.mode_rtl')), findsOneWidget);
 
-      await edit(tester, 'Manga');
+      await tester.tap(find.text(english.text('manage.edit_library')));
+      await tester.pumpAndSettle();
 
       expect(find.byType(LibraryFormScreen), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Manga'), findsOneWidget);
     },
   );
 
-  testWidgets("a member's long press on a library offers nothing", (
-    tester,
-  ) async {
+  testWidgets("a member's long press on a library offers its reading modes, "
+      'without Edit', (tester) async {
     final server = bookServer(
       (request) async => switch (request.url.path) {
         '/api/v1/account' => jsonAnswer({
@@ -540,7 +544,143 @@ void main() {
     await tester.longPress(cardNamed('Manga'));
     await tester.pumpAndSettle();
 
+    for (final key in [
+      'reader.mode',
+      'reader.mode_rtl',
+      'reader.mode_ltr',
+      'reader.mode_continuous',
+      'reader.mode_default',
+    ]) {
+      expect(find.text(english.text(key)), findsOneWidget, reason: key);
+    }
     expect(find.text(english.text('manage.edit_library')), findsNothing);
+  });
+
+  /// A server whose libraries "Manga" (1) and "Comics" (2) carry the modes stored for them, which
+  /// PUT and DELETE on their reading mode change — unless [refusal] answers those instead.
+  FakeServer modesServer({
+    Map<int, String> modes = const {},
+    http.Response? refusal,
+  }) {
+    final stored = {...modes};
+    return bookServer((request) async {
+      final path = request.url.path;
+      if (path == '/api/v1/libraries') {
+        return jsonAnswer([
+          for (final (id, name) in [(1, 'Manga'), (2, 'Comics')])
+            {
+              'id': id,
+              'name': name,
+              'series_count': 1,
+              'reading_mode': stored[id],
+            },
+        ]);
+      }
+      final match = RegExp(r'^/api/v1/libraries/(\d+)/reading_mode$')
+          .firstMatch(path);
+      if (match == null) {
+        return notFound();
+      }
+      if (refusal != null) {
+        return refusal;
+      }
+      final id = int.parse(match[1]!);
+      if (request.method == 'DELETE') {
+        stored.remove(id);
+        return http.Response('', 204);
+      }
+      final body = jsonDecode(request.body) as Map<String, Object?>;
+      stored[id] = body['mode']! as String;
+      return jsonAnswer(body);
+    });
+  }
+
+  /// The labels of the open menu's ticked entries.
+  List<String> ticked(WidgetTester tester) => [
+    for (final item in tester.widgetList<CheckedPopupMenuItem<Object?>>(
+      find.byWidgetPredicate(
+        (widget) => widget is CheckedPopupMenuItem && widget.checked,
+      ),
+    ))
+      (item.child! as Text).data!,
+  ];
+
+  /// Long-presses the card [name], so its menu opens.
+  Future<void> openMenu(WidgetTester tester, String name) async {
+    await tester.longPress(cardNamed(name));
+    await tester.pumpAndSettle();
+  }
+
+  /// Chooses the entry [key] names in the open menu.
+  Future<void> choose(WidgetTester tester, String key) async {
+    await tester.tap(find.text(english.text(key)));
+    await tester.pumpAndSettle();
+  }
+
+  List<String> modeRequests(FakeServer server) => [
+    for (final request in server.requests)
+      if (request.url.path.endsWith('/reading_mode'))
+        '${request.method} ${request.url.path} ${request.body}'.trim(),
+  ];
+
+  testWidgets(
+    "a library's own mode is ticked in its menu, and Default while it has none",
+    (tester) async {
+      await start(tester, modesServer(modes: {1: 'rtl'}));
+      await tester.pumpAndSettle();
+
+      await openMenu(tester, 'Manga');
+      expect(ticked(tester), [english.text('reader.mode_rtl')]);
+      await tester.tapAt(const Offset(400, 20));
+      await tester.pumpAndSettle();
+
+      await openMenu(tester, 'Comics');
+      expect(ticked(tester), [english.text('reader.mode_default')]);
+    },
+  );
+
+  testWidgets('a mode chosen is saved for the library and then ticked; Default takes it off, and the tick '
+      'chosen already sends nothing', (tester) async {
+    final server = modesServer();
+    await start(tester, server);
+    await tester.pumpAndSettle();
+
+    await openMenu(tester, 'Manga');
+    await choose(tester, 'reader.mode_continuous');
+    await openMenu(tester, 'Manga');
+    expect(ticked(tester), [english.text('reader.mode_continuous')]);
+    await choose(tester, 'reader.mode_default');
+    await openMenu(tester, 'Manga');
+    expect(ticked(tester), [english.text('reader.mode_default')]);
+    await choose(tester, 'reader.mode_default');
+
+    expect(modeRequests(server), [
+      'PUT /api/v1/libraries/1/reading_mode {"mode":"continuous"}',
+      'DELETE /api/v1/libraries/1/reading_mode',
+    ]);
+  });
+
+  testWidgets('a mode the server refuses says so, and the tick stays', (
+    tester,
+  ) async {
+    final server = modesServer(
+      refusal: jsonAnswer({'error': 'internal_error'}, 500),
+    );
+    await start(tester, server);
+    await tester.pumpAndSettle();
+
+    await openMenu(tester, 'Manga');
+    await choose(tester, 'reader.mode_rtl');
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text(english.text('reader.mode_not_saved')),
+      ),
+      findsOneWidget,
+    );
+    await openMenu(tester, 'Manga');
+    expect(ticked(tester), [english.text('reader.mode_default')]);
   });
 
   testWidgets(

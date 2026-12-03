@@ -13,6 +13,7 @@ class Library {
     this.bookCount = 0,
     this.finishedCount = 0,
     this.type = LibraryType.others,
+    this.mode,
   });
 
   final int id;
@@ -27,6 +28,9 @@ class Library {
 
   /// What the library holds.
   final LibraryType type;
+
+  /// The mode the signed-in user chose for the library's series; null for none.
+  final ReadingMode? mode;
 }
 
 class Series {
@@ -422,6 +426,10 @@ class BrowseApi {
           {'library_type': String type} => LibraryType.fromServer(type),
           _ => LibraryType.others,
         },
+        mode: switch (entry) {
+          {'reading_mode': String mode} => ReadingMode.fromServer(mode),
+          _ => null,
+        },
       ),
       _ => throw const FormatException('Not a library.'),
     },
@@ -739,6 +747,25 @@ class BrowseApi {
       body: {'mode': mode.name},
       bearer: sessionToken,
     );
+  }
+
+  /// Makes [mode] the one the signed-in user reads the series of library [libraryId] in, unless
+  /// they chose one for a series; null takes their mode off the library.
+  Future<void> setLibraryMode(
+    int libraryId,
+    ReadingMode? mode,
+    String sessionToken,
+  ) async {
+    final path = '/api/v1/libraries/$libraryId/reading_mode';
+    if (mode == null) {
+      await _client.deleteJson(path, bearer: sessionToken);
+    } else {
+      await _client.putJson(
+        path,
+        body: {'mode': mode.name},
+        bearer: sessionToken,
+      );
+    }
   }
 
   /// The pages of a CBZ or image-folder book, in reading order.

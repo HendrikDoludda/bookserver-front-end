@@ -1173,6 +1173,53 @@ void main() {
     },
   );
 
+  test(
+    "setLibraryMode puts a library's mode, and deletes it for none",
+    () async {
+      final server = FakeServer(
+        (request) async => request.method == 'PUT'
+            ? jsonAnswer({'mode': 'continuous'})
+            : http.Response('', 204),
+      );
+      final api = apiFor(server);
+
+      await api.setLibraryMode(3, ReadingMode.continuous, 'session-1');
+      await api.setLibraryMode(3, null, 'session-1');
+
+      expect(
+        [
+          for (final request in server.requests)
+            (request.method, request.url.path, request.body),
+        ],
+        [
+          ('PUT', '/api/v1/libraries/3/reading_mode', '{"mode":"continuous"}'),
+          ('DELETE', '/api/v1/libraries/3/reading_mode', ''),
+        ],
+      );
+      for (final request in server.requests) {
+        expect(request.headers['authorization'], 'Bearer session-1');
+      }
+    },
+  );
+
+  test("a library carries the user's mode for it; none, or one this app doesn't know, is null", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 1, 'name': 'Manga', 'series_count': 1, 'reading_mode': 'rtl'},
+        {'id': 2, 'name': 'Comics', 'series_count': 1, 'reading_mode': null},
+        {'id': 3, 'name': 'Old', 'series_count': 1},
+        {'id': 4, 'name': 'New', 'series_count': 1, 'reading_mode': 'zigzag'},
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect(
+      [for (final library in libraries) library.mode],
+      [ReadingMode.rtl, null, null, null],
+    );
+  });
+
   test('a refused plan throws its key', () async {
     final server = FakeServer(
       (_) async => jsonAnswer({'error': 'not_found'}, 404),

@@ -5,8 +5,8 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/library_menu.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/manage/edit_menu.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
@@ -15,7 +15,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// The first screen once signed in: the shortcuts — such as the books the user is in the middle
 /// of — then the server's libraries, each showing how much of it the user has read, and a search
-/// across them. An admin's long press on a library offers to edit it.
+/// across them. A long press on a library offers the user's reading mode for its series, and an
+/// admin to edit it.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -94,65 +95,63 @@ class _HomeScreenState extends State<HomeScreen> {
           account: widget.account,
         ),
       ],
-      // An admin's menu shows once the account says so.
-      builder: (context, libraries) => ListenableBuilder(
-        listenable: widget.account,
-        builder: (context, _) => CoverGrid(
-          itemCount: Shortcut.values.length + libraries.length,
-          withDetail: true,
-          itemBuilder: (context, index) {
-            if (index < Shortcut.values.length) {
-              final shortcut = Shortcut.values[index];
-              return CoverCard(
-                cover: ShortcutCover(icon: shortcut.icon),
-                name: shortcut.title(context),
-                onTap: () => _open(
-                  shortcut.screen(
-                    session: session,
-                    catalogs: widget.catalogs,
-                    account: widget.account,
-                    libraries: libraries,
-                  ),
-                ),
-              );
-            }
-            final library = libraries[index - Shortcut.values.length];
-            final read = finishedShare(
-              library.finishedCount,
-              library.bookCount,
-            );
-            // The grid builds every card in its own context: the menu needs the card's.
-            return Builder(
-              builder: (cardContext) => CoverCard(
-                cover: Cover(
+      builder: (context, libraries) => CoverGrid(
+        itemCount: Shortcut.values.length + libraries.length,
+        withDetail: true,
+        itemBuilder: (context, index) {
+          if (index < Shortcut.values.length) {
+            final shortcut = Shortcut.values[index];
+            return CoverCard(
+              cover: ShortcutCover(icon: shortcut.icon),
+              name: shortcut.title(context),
+              onTap: () => _open(
+                shortcut.screen(
                   session: session,
-                  kind: CoverKind.library,
-                  id: library.id,
+                  catalogs: widget.catalogs,
+                  account: widget.account,
+                  libraries: libraries,
                 ),
-                name: library.name,
-                detail: context.plural(
-                  'browse.series_count',
-                  library.seriesCount,
-                ),
-                progress: read.progress,
-                finished: read.finished,
-                onTap: () => _open(
-                  SeriesScreen(
-                    session: session,
-                    catalogs: widget.catalogs,
-                    account: widget.account,
-                    library: library,
-                    libraries: libraries,
-                  ),
-                ),
-                // The libraries load again by themselves once this screen is on top again.
-                onLongPress: widget.account.isAdmin
-                    ? () => offerLibraryEdit(cardContext, session, library)
-                    : null,
               ),
             );
-          },
-        ),
+          }
+          final library = libraries[index - Shortcut.values.length];
+          final read = finishedShare(library.finishedCount, library.bookCount);
+          // The grid builds every card in its own context: the menu needs the card's.
+          return Builder(
+            builder: (cardContext) => CoverCard(
+              cover: Cover(
+                session: session,
+                kind: CoverKind.library,
+                id: library.id,
+              ),
+              name: library.name,
+              detail: context.plural(
+                'browse.series_count',
+                library.seriesCount,
+              ),
+              progress: read.progress,
+              finished: read.finished,
+              onTap: () => _open(
+                SeriesScreen(
+                  session: session,
+                  catalogs: widget.catalogs,
+                  account: widget.account,
+                  library: library,
+                  libraries: libraries,
+                ),
+              ),
+              // A saved edit loads the libraries again by itself, as this screen comes back on
+              // top; a new mode does once the server has it.
+              onLongPress: () => offerLibraryMenu(
+                cardContext,
+                session,
+                library,
+                isAdmin: widget.account.isAdmin,
+                onModeChanged: () => _reloads.value++,
+              ),
+            ),
+          );
+        },
       ),
     );
   }

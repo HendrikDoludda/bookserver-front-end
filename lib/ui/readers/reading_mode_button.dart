@@ -31,7 +31,7 @@ class ReadingModeButton extends StatelessWidget {
           CheckedPopupMenuItem(
             value: each,
             checked: each == mode,
-            child: Text(context.t(_label(each))),
+            child: Text(context.t(modeLabelKey(each))),
           ),
       ],
     );
@@ -69,7 +69,8 @@ IconData _icon(ReadingMode mode) => switch (mode) {
   ReadingMode.continuous => Icons.south,
 };
 
-String _label(ReadingMode mode) => switch (mode) {
+/// The catalog key of [mode]'s name, as menus offer it.
+String modeLabelKey(ReadingMode mode) => switch (mode) {
   ReadingMode.rtl => 'reader.mode_rtl',
   ReadingMode.ltr => 'reader.mode_ltr',
   ReadingMode.continuous => 'reader.mode_continuous',
