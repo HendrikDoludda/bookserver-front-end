@@ -144,6 +144,16 @@ void main() {
     expect(spreads.turnOf(5), isNull);
   });
 
+  test("the later page on screen beside a page is its partner's when that comes after it", () {
+    final spreads = paired(5);
+
+    expect(
+      [for (var page = 0; page < 5; page++) spreads.lastWith(page)],
+      [0, 2, 2, 4, 4],
+    );
+    expect(spreads.lastWith(7), 7, reason: 'outside the book');
+  });
+
   test("a pair's later page is its last; a page alone is its own", () {
     expect(const Spread(1, second: 2).last, 2);
     expect(const Spread(3).last, 3);

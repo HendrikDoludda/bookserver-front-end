@@ -108,6 +108,79 @@ void main() {
     expect(book.chapters, ['OEBPS/one.xhtml']);
   });
 
+  var books = 0;
+
+  /// A fixed-layout book of the pages [spine] names, each `<id>.xhtml`, their spine entries
+  /// carrying [spineProperties], those in [nonLinear] outside the reading order; each in a file
+  /// of its own, as an open book keeps reading its file.
+  EpubBook pages(
+    List<String> spine, {
+    Map<String, String> spineProperties = const {},
+    Set<String> nonLinear = const {},
+    String? spread,
+  }) {
+    final book = EpubBook.open(
+      File('${folder.path}/pages-${books++}.epub')..writeAsBytesSync(
+        epubBytes({
+          'META-INF/container.xml': containerXml(),
+          'OEBPS/content.opf': packageXml(
+            {for (final id in spine) id: '$id.xhtml'},
+            spine,
+            fixedLayout: true,
+            spread: spread,
+            spineProperties: spineProperties,
+            nonLinear: nonLinear,
+          ),
+          for (final id in spine)
+            'OEBPS/$id.xhtml': fixedPageXhtml('<p>$id</p>'),
+        }),
+      ),
+    );
+    addTearDown(book.close);
+    return book;
+  }
+
+  test("reads the side of a spread each page declares, in EPUB 3.0's words and the later "
+      '`rendition:` ones', () {
+    final book = pages(
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      spineProperties: {
+        'a': 'page-spread-right',
+        'b': 'rendition:page-spread-left',
+        'c': 'page-spread-right other-property',
+        'd': 'rendition:page-spread-center',
+        'e': 'rendition:spread-none page-spread-left',
+      },
+    );
+
+    expect(book.pageSides, {
+      0: SpreadSide.right,
+      1: SpreadSide.left,
+      2: SpreadSide.right,
+      3: SpreadSide.center,
+      4: SpreadSide.center,
+    });
+    expect(book.singlePagesOnly, isFalse);
+  });
+
+  test('a side stays with its page when a page outside the reading order comes before it', () {
+    final book = pages(
+      ['a', 'notes', 'b'],
+      spineProperties: {'notes': 'page-spread-left', 'b': 'page-spread-right'},
+      nonLinear: {'notes'},
+    );
+
+    expect(book.chapters, ['OEBPS/a.xhtml', 'OEBPS/b.xhtml']);
+    expect(book.pageSides, {1: SpreadSide.right});
+  });
+
+  test('a book that asks for no spreads shows its pages one at a time', () {
+    expect(pages(['a'], spread: 'none').singlePagesOnly, isTrue);
+    for (final spread in ['auto', 'landscape', 'both', null]) {
+      expect(pages(['a'], spread: spread).singlePagesOnly, isFalse);
+    }
+  });
+
   test('reads a package file whose elements carry a namespace prefix', () {
     final book = open({
       'META-INF/container.xml': containerXml('content.opf'),

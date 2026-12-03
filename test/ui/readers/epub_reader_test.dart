@@ -9,6 +9,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/epub_image.dart';
 import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/readers/anchored_list.dart';
+import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
@@ -1021,4 +1022,157 @@ void main() {
       {'position': 1, 'total': 2, 'finished': true},
     ], reason: 'its last page shows as it opens: the end');
   });
+
+  /// A fixed-layout EPUB of five pages, each saying "Page n", its spine entries carrying [sides],
+  /// with [spread] as its `rendition:spread`; with [contents], an entry for page 3, "Third".
+  List<int> fivePages({
+    Map<String, String> sides = const {},
+    String? spread,
+    bool contents = false,
+  }) => epubBytes({
+    'META-INF/container.xml': containerXml(),
+    'OEBPS/content.opf': packageXml(
+      {
+        if (contents) 'nav': 'nav.xhtml',
+        for (var number = 1; number <= 5; number++)
+          'p$number': 'p$number.xhtml',
+      },
+      [for (var number = 1; number <= 5; number++) 'p$number'],
+      fixedLayout: true,
+      spread: spread,
+      spineProperties: sides,
+      properties: {if (contents) 'nav': 'nav'},
+    ),
+    if (contents)
+      'OEBPS/nav.xhtml': navXhtml(
+        '<ol><li><a href="p3.xhtml">Third</a></li></ol>',
+      ),
+    for (var number = 1; number <= 5; number++)
+      'OEBPS/p$number.xhtml': fixedPageXhtml(
+        '<div style="left:100px;top:100px">Page $number</div>',
+      ),
+  });
+
+  /// The device's preferences, with two pages side by side.
+  Future<PreferencesController> twoPages() async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(doublePages: true),
+    );
+    await preferences.load();
+    return preferences;
+  }
+
+  Finder status(String key, Map<String, Object> values) =>
+      find.text(english.text(key, values));
+
+  Finder pageSaying(int number) =>
+      find.text('Page $number', findRichText: true);
+
+  testWidgets(
+    'with two pages on, a fixed-layout book shows its cover alone, then its pages in pairs',
+    (tester) async {
+      await openReader(
+        tester,
+        fileServer(() async => file(fivePages())),
+        pageSaying(1),
+        preferences: await twoPages(),
+      );
+      expect(status('reader.page_of', {'page': 1, 'count': 5}), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+
+      expect(pageSaying(2), findsOneWidget);
+      expect(pageSaying(3), findsOneWidget);
+      expect(
+        status('reader.pages_of', {'first': 2, 'last': 3, 'count': 5}),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('pages pair as the book declares them, its cover too', (
+    tester,
+  ) async {
+    await openReader(
+      tester,
+      fileServer(
+        () async => file(
+          fivePages(
+            sides: {'p1': 'page-spread-left', 'p2': 'page-spread-right'},
+          ),
+        ),
+      ),
+      pageSaying(1),
+      preferences: await twoPages(),
+    );
+
+    expect(pageSaying(2), findsOneWidget);
+    expect(
+      status('reader.pages_of', {'first': 1, 'last': 2, 'count': 5}),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'a book that asks for one page at a time shows them so, without the switch',
+    (tester) async {
+      await openReader(
+        tester,
+        fileServer(() async => file(fivePages(spread: 'none'))),
+        pageSaying(1),
+        preferences: await twoPages(),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+
+      expect(status('reader.page_of', {'page': 2, 'count': 5}), findsOneWidget);
+      expect(find.byType(DoublePagesButton), findsNothing);
+    },
+  );
+
+  testWidgets('a contents entry goes to the pair that holds its page', (
+    tester,
+  ) async {
+    await openReader(
+      tester,
+      fileServer(() async => file(fivePages(contents: true))),
+      pageSaying(1),
+      preferences: await twoPages(),
+    );
+
+    await chooseInContents(tester, 'Third');
+
+    expect(pageSaying(3), findsOneWidget);
+    expect(
+      status('reader.pages_of', {'first': 2, 'last': 3, 'count': 5}),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'a fixed-layout book opened on its last pair is finished at once',
+    (tester) async {
+      final server = progressServer(
+        fivePages(),
+        progress: {'position': 3, 'total': 5, 'finished': false},
+      );
+
+      await openReader(
+        tester,
+        server,
+        pageSaying(4),
+        preferences: await twoPages(),
+      );
+
+      expect(
+        status('reader.pages_of', {'first': 4, 'last': 5, 'count': 5}),
+        findsOneWidget,
+      );
+      expect(progressSaves(server), [
+        {'position': 4, 'total': 5, 'finished': true},
+      ]);
+    },
+  );
 }

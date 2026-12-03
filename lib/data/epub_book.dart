@@ -49,6 +49,15 @@ class TocEntry {
 /// lands on.
 typedef ChapterBlocks = ({List<String> blocks, Map<String, int> anchors});
 
+/// Where a fixed-layout book declares a page lies while two show side by side.
+enum SpreadSide {
+  left,
+  right,
+
+  /// Alone, in the middle.
+  center,
+}
+
 /// An EPUB file opened for reading: its chapters in reading order, and any file in it, read from
 /// the archive only when asked for.
 class EpubBook {
@@ -58,6 +67,8 @@ class EpubBook {
     this.chapters, {
     required this.isFixedLayout,
     required this.isRightToLeft,
+    required this.pageSides,
+    required this.singlePagesOnly,
     required this._tocFiles,
   });
 
@@ -70,7 +81,7 @@ class EpubBook {
         _xmlAt(archive, 'META-INF/container.xml'),
       );
       final package = _xmlAt(archive, packagePath);
-      final chapters = _readingOrder(packagePath, package);
+      final (:chapters, :sides) = _readingOrder(packagePath, package);
       for (final chapter in chapters) {
         if (archive.find(chapter) == null) {
           throw FormatException('The book has no chapter $chapter.');
@@ -82,6 +93,8 @@ class EpubBook {
         chapters,
         isFixedLayout: _isFixedLayout(package),
         isRightToLeft: _isRightToLeft(package),
+        pageSides: sides,
+        singlePagesOnly: _singlePagesOnly(package),
         tocFiles: _tocFilesIn(packagePath, package),
       );
     } on Exception catch (error) {
@@ -103,6 +116,12 @@ class EpubBook {
 
   /// Whether the book's pages run right to left, as a manga's do.
   final bool isRightToLeft;
+
+  /// The side of a spread each page that declares one lies on, by its index in [chapters].
+  final Map<int, SpreadSide> pageSides;
+
+  /// Whether the book asks for its pages one at a time, never two side by side.
+  final bool singlePagesOnly;
 
   /// Where the book's table of contents is: its EPUB 3 navigation file and its EPUB 2 NCX.
   final ({String? nav, String? ncx}) _tocFiles;
@@ -509,25 +528,67 @@ String _packagePath(XmlDocument container) {
   return path;
 }
 
-/// The archive paths of the spine's chapters, in order; those it marks `linear="no"` stand
-/// outside the reading order and are left out.
-List<String> _readingOrder(String packagePath, XmlDocument package) {
+/// The archive paths of the spine's chapters, in order, and the side of a spread each that
+/// declares one lies on, by its index among them; those it marks `linear="no"` stand outside the
+/// reading order and are left out.
+({List<String> chapters, Map<int, SpreadSide> sides}) _readingOrder(
+  String packagePath,
+  XmlDocument package,
+) {
   final hrefs = {
     for (final item in package.findAllElements('item', namespaceUri: '*'))
       ?item.getAttribute('id'): item.getAttribute('href'),
   };
   final base = Uri(path: packagePath);
-  final chapters = [
-    for (final itemref in package.findAllElements('itemref', namespaceUri: '*'))
-      if (itemref.getAttribute('linear') != 'no')
-        if (hrefs[itemref.getAttribute('idref')] case final href?)
-          Uri.decodeComponent(base.resolve(href).path),
-  ];
+  final chapters = <String>[];
+  final sides = <int, SpreadSide>{};
+  for (final itemref in package.findAllElements('itemref', namespaceUri: '*')) {
+    if (itemref.getAttribute('linear') == 'no') {
+      continue;
+    }
+    if (hrefs[itemref.getAttribute('idref')] case final href?) {
+      if (_sideOf(itemref) case final side?) {
+        sides[chapters.length] = side;
+      }
+      chapters.add(Uri.decodeComponent(base.resolve(href).path));
+    }
+  }
   if (chapters.isEmpty) {
     throw const FormatException('The package file names no chapters.');
   }
-  return chapters;
+  return (chapters: chapters, sides: sides);
 }
+
+/// The side of a spread [itemref] declares its page lies on: EPUB 3.0's `page-spread-left` and
+/// `page-spread-right`, or the `rendition:` names of later versions; a page that asks to stand
+/// alone, centred or outside any spread, lies in the middle.
+SpreadSide? _sideOf(XmlElement itemref) {
+  final properties = (itemref.getAttribute('properties') ?? '')
+      .split(_whiteSpace)
+      .toSet();
+  bool declares(String side) =>
+      properties.contains('page-spread-$side') ||
+      properties.contains('rendition:page-spread-$side');
+  if (declares('center') || properties.contains('rendition:spread-none')) {
+    return SpreadSide.center;
+  }
+  if (declares('left')) {
+    return SpreadSide.left;
+  }
+  if (declares('right')) {
+    return SpreadSide.right;
+  }
+  return null;
+}
+
+/// Whether the package file asks for every page alone: `rendition:spread` none.
+bool _singlePagesOnly(XmlDocument package) => package
+    .findAllElements('meta', namespaceUri: '*')
+    .any(
+      (meta) =>
+          meta.getAttribute('property') == 'rendition:spread' &&
+          meta.innerText.trim() == 'none',
+    );
 
 /// Whether the spine runs the pages right to left: `page-progression-direction="rtl"`.
 bool _isRightToLeft(XmlDocument package) => package

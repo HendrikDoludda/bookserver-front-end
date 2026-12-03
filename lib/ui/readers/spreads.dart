@@ -1,13 +1,7 @@
+import 'package:bookserver/data/epub_book.dart' show SpreadSide;
 import 'package:flutter/foundation.dart';
 
-/// Where a fixed-layout book declares a page lies while two show side by side.
-enum SpreadSide {
-  left,
-  right,
-
-  /// Alone, in the middle.
-  center,
-}
+export 'package:bookserver/data/epub_book.dart' show SpreadSide;
 
 /// What one turn shows: page [first] — counted from 0, as the readers count them — and the
 /// later page [second] beside it, or none.
@@ -127,6 +121,12 @@ class PageSpreads {
   /// The turn that shows [page]; null for a page outside the book.
   int? turnOf(int page) =>
       page >= 0 && page < _turns.length ? _turns[page] : null;
+
+  /// The later page on screen while [page] is: its partner when that comes after it, else [page].
+  int lastWith(int page) => switch (turnOf(page)) {
+    final turn? => spreads[turn].last,
+    null => page,
+  };
 
   @override
   bool operator ==(Object other) =>

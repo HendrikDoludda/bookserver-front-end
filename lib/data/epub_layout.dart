@@ -23,6 +23,24 @@ class FixedPage {
   factory FixedPage.parse(BookStyles styles, int index) =>
       _PageReader(styles, styles.book.chapters[index]).read();
 
+  /// The size page [index] of [book] gives in its viewport, read without laying the page out;
+  /// null for a page that gives none there, sized by its CSS alone, or that can't be read.
+  static Size? viewportOf(EpubBook book, int index) {
+    final bytes = book.read(book.chapters[index]);
+    if (bytes == null) {
+      return null;
+    }
+    try {
+      final document = XmlDocument.parse(
+        utf8.decode(bytes, allowMalformed: true),
+        entityMapping: const XmlDefaultEntityMapping.html5(),
+      );
+      return _viewportOf(_child(document.rootElement, 'head'));
+    } on XmlException {
+      return null;
+    }
+  }
+
   final Size size;
   final PageBackground background;
 
@@ -269,7 +287,7 @@ class _PageReader {
     ];
     final box = body.childElements.firstOrNull;
     _size =
-        _viewport(head) ??
+        _viewportOf(head) ??
         (box == null ? null : _boxSize(box)) ??
         (throw FormatException('The page $_path gives no size.'));
     _addLines(
@@ -303,23 +321,6 @@ class _PageReader {
         }
       case 'style':
         return _StyleSheet.parse(element.innerText, _path, _styles);
-    }
-    return null;
-  }
-
-  /// The size `<meta name="viewport" content="width=…, height=…">` gives the page.
-  Size? _viewport(XmlElement? head) {
-    for (final meta in head?.childElements ?? const <XmlElement>[]) {
-      if (meta.localName == 'meta' && meta.getAttribute('name') == 'viewport') {
-        final content = meta.getAttribute('content') ?? '';
-        if ((
-              _viewportValue(content, 'width'),
-              _viewportValue(content, 'height'),
-            )
-            case (final width?, final height?)) {
-          return Size(width, height);
-        }
-      }
     }
     return null;
   }
@@ -1359,6 +1360,20 @@ String? _resolve(String reference, String base) {
     return null;
   }
   return Uri.decodeComponent(Uri(path: base).resolveUri(uri).path);
+}
+
+/// The size `<meta name="viewport" content="width=…, height=…">` in [head] gives its page.
+Size? _viewportOf(XmlElement? head) {
+  for (final meta in head?.childElements ?? const <XmlElement>[]) {
+    if (meta.localName == 'meta' && meta.getAttribute('name') == 'viewport') {
+      final content = meta.getAttribute('content') ?? '';
+      if ((_viewportValue(content, 'width'), _viewportValue(content, 'height'))
+          case (final width?, final height?)) {
+        return Size(width, height);
+      }
+    }
+  }
+  return null;
 }
 
 double? _viewportValue(String content, String name) {

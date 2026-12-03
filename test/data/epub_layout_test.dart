@@ -61,6 +61,32 @@ $head
 
   RunStyle styleOf(FixedPage page) => page.lines.single.runs.single.style;
 
+  test("a page's size comes from its viewport alone, its attributes in either order; a page sized "
+      'by its CSS, or broken, gives none', () {
+    final styles = open({
+      'a.xhtml': fixedPageXhtml('<p>a</p>'),
+      'b.xhtml':
+          '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+          '<meta name="viewport" content="height=800, width=1200"/></head>'
+          '<body><p>b</p></body></html>',
+      'c.xhtml': fixedPageXhtml(
+        '<div style="width:600px;height:900px">c</div>',
+        viewport: null,
+      ),
+      'd.xhtml':
+          '<html><head><meta name="viewport" content="width=1, height=2">'
+          '</head>',
+    });
+
+    expect(
+      [
+        for (var index = 0; index < 4; index++)
+          FixedPage.viewportOf(styles.book, index),
+      ],
+      [const Size(1000, 1500), const Size(1200, 800), null, null],
+    );
+  });
+
   /// A transform whose `a`–`f` are [expected], each within rounding.
   Matcher isTransform(List<double> expected) => isA<LineTransform>().having(
     (transform) => [

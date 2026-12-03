@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/epub_book.dart';
+import 'package:bookserver/data/epub_layout.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -13,10 +14,12 @@ import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/anchored_list.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
+import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/fixed_layout_page.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
+import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -48,11 +51,23 @@ class _EpubReaderState extends State<EpubReader> {
   List<Map<String, int>> _anchors = const [];
 
   FixedLayoutBook? _fixedLayout;
+
+  /// Each fixed-layout page's shape as its viewport gives it, read as the book opens; null for a
+  /// page that gives none there.
+  List<double?> _shapes = const [];
+
+  /// The fixed-layout pages two by two, as the book declares them or as a book lies open; none
+  /// for a book that asks for its pages one at a time.
+  PageSpreads? _pairs;
   String? _errorKey;
   double? _received;
 
-  /// The fixed-layout page on screen.
+  /// The fixed-layout page on screen: of two side by side, the one the turner counts as current.
   var _page = 0;
+
+  /// The later fixed-layout page last on screen, to tell when the book's end comes on screen
+  /// without a turn.
+  int? _lastShown;
 
   /// The block a flowing book opens at.
   var _openingBlock = 0;
@@ -116,8 +131,13 @@ class _EpubReaderState extends State<EpubReader> {
         final fixedLayout = FixedLayoutBook(epub, widget.book.id);
         final count = epub.chapters.length;
         final opening = progress.openAt(count);
-        // The opening page right away, while "Opening the book…" still shows.
+        // The opening page right away, and every page's size to pair them by, while "Opening the
+        // book…" still shows.
         await fixedLayout.prepare(opening);
+        final shapes = [
+          for (var index = 0; index < count; index++)
+            FixedPage.viewportOf(epub, index)?.aspectRatio,
+        ];
         if (!mounted) {
           epub.close();
           return;
@@ -126,11 +146,18 @@ class _EpubReaderState extends State<EpubReader> {
           _epub = epub;
           _fixedLayout = fixedLayout;
           _page = opening;
+          _shapes = shapes;
+          _pairs = epub.singlePagesOnly
+              ? null
+              : PageSpreads.pair(
+                  count,
+                  shapeOf: (index) => shapes[index],
+                  sides: epub.pageSides,
+                  rightToLeft: epub.isRightToLeft,
+                );
         });
+        // The book's end on screen as it opens is saved once its pages show (_noteShown).
         _startSaving(progress, opening, count);
-        if (count > 0 && opening == count - 1) {
-          _saver?.ended(opening, count);
-        }
         return;
       }
       final blocks = <_Block>[];
@@ -303,6 +330,9 @@ class _EpubReaderState extends State<EpubReader> {
     final preferences = PreferencesScope.of(context);
     final fontPercent = preferences.preferences.fontPercent;
     final flowing = epub != null && _fixedLayout == null && _errorKey == null;
+    final fixed = epub != null && _fixedLayout != null && _errorKey == null;
+    final spreads = fixed ? spreadsShown(context, _pairs) : null;
+    final count = epub?.chapters.length ?? 0;
     final contents = epub == null || _errorKey != null
         ? const <ContentsRow>[]
         : _contents(epub);
@@ -311,8 +341,10 @@ class _EpubReaderState extends State<EpubReader> {
       title: widget.book.shownTitle,
       controls: [
         if (contents.isNotEmpty) ContentsButton(rows: contents),
-        if (_fixedLayout != null && _errorKey == null)
+        if (fixed)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
+        if (fixed && _pairs != null && pairsFit(context))
+          const DoublePagesButton(),
         if (flowing)
           _FontSize(
             percent: fontPercent,
@@ -324,19 +356,33 @@ class _EpubReaderState extends State<EpubReader> {
                 : null,
           ),
       ],
-      status: epub == null || _fixedLayout == null || _errorKey != null
-          ? null
-          : Text(
-              context.t('reader.page_of', {
-                'page': _page + 1,
-                'count': epub.chapters.length,
-              }),
-            ),
-      body: _body(context),
+      status: fixed
+          ? Text(
+              pagesShown(context, spreads: spreads, page: _page, count: count),
+            )
+          : null,
+      body: _body(context, spreads),
     );
   }
 
-  Widget _body(BuildContext context) {
+  /// Marks the book finished once its last fixed-layout page is on screen without a turn: as the
+  /// book opens, as two pages pair up, as the window turns.
+  void _noteShown(int last, int count) {
+    if (last == _lastShown) {
+      return;
+    }
+    _lastShown = last;
+    if (last == count - 1) {
+      // After the frame: a save starts a request, which a build must not.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _saver?.ended(last, count);
+        }
+      });
+    }
+  }
+
+  Widget _body(BuildContext context, PageSpreads? spreads) {
     if (_errorKey case final errorKey?) {
       return Notice(
         text: context.t(errorKey),
@@ -358,24 +404,31 @@ class _EpubReaderState extends State<EpubReader> {
       );
     }
     if (_fixedLayout case final fixedLayout?) {
+      final count = epub.chapters.length;
+      // Of two pages on screen, the later one is the place saved.
+      _noteShown(spreads?.lastWith(_page) ?? _page, count);
       return PageTurner(
         key: _turner,
-        count: epub.chapters.length,
+        count: count,
         initialIndex: _page,
+        spreads: spreads,
         rightToLeft: epub.isRightToLeft,
         initialZoom: _zoom,
-        // A page not parsed yet takes the first page's size, as nearly every book's pages share
-        // one.
+        // A page without a viewport takes its parsed size, else the first page's, as nearly
+        // every book's pages share one.
         pageShape: (index) =>
+            _shapes[index] ??
             (fixedLayout.prepared(index) ?? fixedLayout.prepared(0))
                 ?.size
                 .aspectRatio,
         onPageChanged: (index) {
+          final last = spreads?.lastWith(index) ?? index;
+          _lastShown = last;
           setState(() {
             _page = index;
             _pinched = false;
           });
-          _saver?.pageShown(index, epub.chapters.length);
+          _saver?.pageShown(last, count);
         },
         onPinch: () => setState(() => _pinched = true),
         onTap: _toggleBar,

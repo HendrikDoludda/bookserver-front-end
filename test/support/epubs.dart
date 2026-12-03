@@ -12,28 +12,34 @@ String containerXml([String packagePath = 'OEBPS/content.opf']) =>
 </container>''';
 
 /// A package file listing [items] (id → href) in its manifest and [spine] (idrefs, in reading
-/// order) in its spine, declaring the book's pages fixed when [fixedLayout] is true, and the
-/// spine's `page-progression-direction` [pageProgression] unless it's null. An item named in
-/// [properties] carries them, such as `nav` for the navigation file; [toc] is the spine's `toc`,
-/// the id of the NCX.
+/// order) in its spine, declaring the book's pages fixed when [fixedLayout] is true, its
+/// `rendition:spread` [spread] and the spine's `page-progression-direction` [pageProgression]
+/// unless they're null. An item named in [properties] carries them, such as `nav` for the
+/// navigation file, and an itemref named in [spineProperties] its own, such as
+/// `page-spread-left`; one in [nonLinear] is `linear="no"`. [toc] is the spine's `toc`, the id of
+/// the NCX.
 String packageXml(
   Map<String, String> items,
   List<String> spine, {
   bool fixedLayout = false,
+  String? spread,
   String? pageProgression,
   Map<String, String> properties = const {},
+  Map<String, String> spineProperties = const {},
+  Set<String> nonLinear = const {},
   String? toc,
 }) =>
     '''<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
   <metadata>
     ${fixedLayout ? '<meta property="rendition:layout">pre-paginated</meta>' : ''}
+    ${spread == null ? '' : '<meta property="rendition:spread">$spread</meta>'}
   </metadata>
   <manifest>
 ${[for (final MapEntry(key: id, value: href) in items.entries) '    <item id="$id" href="$href" media-type="application/xhtml+xml"${properties[id] == null ? '' : ' properties="${properties[id]}"'}/>'].join('\n')}
   </manifest>
   <spine${pageProgression == null ? '' : ' page-progression-direction="$pageProgression"'}${toc == null ? '' : ' toc="$toc"'}>
-${[for (final idref in spine) '    <itemref idref="$idref"/>'].join('\n')}
+${[for (final idref in spine) '    <itemref idref="$idref"${nonLinear.contains(idref) ? ' linear="no"' : ''}${spineProperties[idref] == null ? '' : ' properties="${spineProperties[idref]}"'}/>'].join('\n')}
   </spine>
 </package>''';
 

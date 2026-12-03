@@ -3,7 +3,6 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
-import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/page_column.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
@@ -128,12 +127,7 @@ class _PageReaderState extends State<PageReader> {
   Widget build(BuildContext context) {
     final count = _pages?.length ?? 0;
     final turning = count > 0 && _mode != ReadingMode.continuous;
-    final spreads =
-        turning &&
-            PreferencesScope.of(context).preferences.doublePages &&
-            pairsFit(context)
-        ? _pairs
-        : null;
+    final spreads = turning ? spreadsShown(context, _pairs) : null;
     return ReaderFrame(
       key: _frame,
       title: widget.book.shownTitle,
@@ -149,29 +143,13 @@ class _PageReaderState extends State<PageReader> {
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
         if (turning && pairsFit(context)) const DoublePagesButton(),
       ],
-      status: count > 0 ? Text(_status(context, spreads, count)) : null,
+      status: count > 0
+          ? Text(
+              pagesShown(context, spreads: spreads, page: _index, count: count),
+            )
+          : null,
       body: _body(context, spreads),
     );
-  }
-
-  /// "Page X of Y", or "Pages X–Y of Z" while two are on screen.
-  String _status(BuildContext context, PageSpreads? spreads, int count) =>
-      switch (_spreadShown(spreads)) {
-        Spread(:final first, :final second?) => context.t('reader.pages_of', {
-          'first': first + 1,
-          'last': second + 1,
-          'count': count,
-        }),
-        _ => context.t('reader.page_of', {'page': _index + 1, 'count': count}),
-      };
-
-  /// The pages on screen while [spreads] group them; null without spreads.
-  Spread? _spreadShown(PageSpreads? spreads) {
-    if (spreads == null) {
-      return null;
-    }
-    final turn = spreads.turnOf(_index);
-    return turn == null ? null : spreads.spreads[turn];
   }
 
   /// Marks the book finished once its last page is on screen without a turn: as the book opens,
@@ -222,10 +200,7 @@ class _PageReaderState extends State<PageReader> {
       ),
     );
     // Of two pages on screen, the later one is the place saved.
-    int lastOf(int index) => switch (spreads?.turnOf(index)) {
-      final turn? => spreads!.spreads[turn].last,
-      null => index,
-    };
+    int lastOf(int index) => spreads?.lastWith(index) ?? index;
     _noteShown(lastOf(_index), pages.length);
     // A turn shows the next page at the zoom step again.
     void pageChanged(int index) {
