@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -77,6 +78,36 @@ void main() {
     );
     expectGet(server, '/api/v1/libraries');
   });
+
+  test(
+    "reads each library's type; one left out or unknown counts as others",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {
+            'id': 1,
+            'name': 'Comics',
+            'library_type': 'comics',
+            'series_count': 1,
+          },
+          {'id': 2, 'name': 'Old', 'series_count': 1},
+          {
+            'id': 3,
+            'name': 'Audio',
+            'library_type': 'audiobooks',
+            'series_count': 1,
+          },
+        ]),
+      );
+
+      final libraries = await apiFor(server).libraries('session-1');
+
+      expect(
+        [for (final library in libraries) library.type],
+        [LibraryType.comics, LibraryType.others, LibraryType.others],
+      );
+    },
+  );
 
   test("lists a library's series", () async {
     final server = FakeServer(

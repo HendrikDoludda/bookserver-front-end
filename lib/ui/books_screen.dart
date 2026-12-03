@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -21,8 +22,8 @@ import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A series' books, in the order the device keeps and through the filter chosen while the screen
-/// is open, with the [libraries] to switch to beside them, and above them what is known about the
-/// series. Each book shows how far the user has read it; a long press marks it read or unread, and
+/// is open, with the [libraries] to switch to beside them, and above them the series' cover, its
+/// name and what is known about it, also when the filter leaves no books. Each book shows how far the user has read it; a long press marks it read or unread, and
 /// lets an admin edit it. A bookmark in the top bar puts the series on the user's plan to read, or
 /// takes it off.
 class BooksScreen extends StatefulWidget {
@@ -184,6 +185,11 @@ class _BooksScreenState extends State<BooksScreen> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final filtered = _readFilter != ReadFilter.all;
+    final header = SeriesHeader(
+      session: session,
+      series: _details ?? widget.series,
+      heading: context.t(booksHeadingKey(widget.library.type)),
+    );
     return ListScreen<Book>(
       title: widget.series.name,
       emptyKey: filtered ? 'browse.books_none_match' : 'browse.books_empty',
@@ -193,6 +199,7 @@ class _BooksScreenState extends State<BooksScreen> {
               child: Text(context.t('browse.clear_filters')),
             )
           : null,
+      emptyHeader: header,
       reloadKey: 'browse.reload',
       reloadOn: _reloads,
       load: _load,
@@ -223,10 +230,7 @@ class _BooksScreenState extends State<BooksScreen> {
         current: widget.library,
       ),
       builder: (context, books) => CoverGrid(
-        header: switch (_details) {
-          final details? => SeriesDetails.of(details),
-          null => null,
-        },
+        header: header,
         itemCount: books.length,
         withDetail: books.any((book) => _titleLine(book) != null),
         itemBuilder: (context, index) {
@@ -251,6 +255,74 @@ class _BooksScreenState extends State<BooksScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+/// The heading above a series' books, by the type of the library it was opened from.
+String booksHeadingKey(LibraryType type) => switch (type) {
+  LibraryType.comics || LibraryType.magazines => 'browse.issues',
+  LibraryType.books ||
+  LibraryType.manga ||
+  LibraryType.documents ||
+  LibraryType.others => 'browse.volumes',
+};
+
+/// The top of a series' screen: its cover beside its name and what is known about it — above
+/// them in a narrow window — then [heading] over a divider.
+class SeriesHeader extends StatelessWidget {
+  const SeriesHeader({
+    super.key,
+    required this.session,
+    required this.series,
+    required this.heading,
+  });
+
+  final SessionController session;
+  final Series series;
+  final String heading;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cover = SizedBox(
+      width: Covers.maxTileWidth,
+      child: Cover(session: session, kind: CoverKind.series, id: series.id),
+    );
+    final about = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: Spacing.small,
+      children: [
+        Text(series.name, style: theme.textTheme.titleLarge),
+        ?SeriesDetails.of(series),
+      ],
+    );
+    final beside = MediaQuery.sizeOf(context).width >= Breakpoints.coverBeside;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (beside)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Spacing.large,
+            children: [
+              cover,
+              Expanded(child: about),
+            ],
+          )
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Spacing.medium,
+            children: [cover, about],
+          ),
+        const SizedBox(height: Spacing.large),
+        Semantics(
+          header: true,
+          child: Text(heading, style: theme.textTheme.titleMedium),
+        ),
+        const Divider(),
+      ],
     );
   }
 }

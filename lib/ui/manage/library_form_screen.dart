@@ -1,5 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';

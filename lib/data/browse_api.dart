@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 class Library {
@@ -11,6 +12,7 @@ class Library {
     required this.seriesCount,
     this.bookCount = 0,
     this.finishedCount = 0,
+    this.type = LibraryType.others,
   });
 
   final int id;
@@ -22,6 +24,9 @@ class Library {
   /// How many books its series hold, and how many of them the signed-in user finished.
   final int bookCount;
   final int finishedCount;
+
+  /// What the library holds.
+  final LibraryType type;
 }
 
 class Series {
@@ -412,6 +417,10 @@ class BrowseApi {
         finishedCount: switch (entry) {
           {'finished_count': int finished} => finished,
           _ => 0,
+        },
+        type: switch (entry) {
+          {'library_type': String type} => LibraryType.fromServer(type),
+          _ => LibraryType.others,
         },
       ),
       _ => throw const FormatException('Not a library.'),

@@ -30,6 +30,10 @@ abstract final class Breakpoints {
   /// From here the library sidebar sits beside the content rather than over it: where
   /// Material's "expanded" window class starts.
   static const double sidebarBeside = 840;
+
+  /// From here a series' cover sits beside its name and details rather than above them: where
+  /// Material's "medium" window class starts.
+  static const double coverBeside = 600;
 }
 
 /// Text whose characters line up in columns, such as recovery codes.

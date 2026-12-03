@@ -16,6 +16,7 @@ class ListScreen<T> extends StatefulWidget {
     required this.emptyKey,
     required this.reloadKey,
     this.emptyAction,
+    this.emptyHeader,
     this.reloadInAppBar = true,
     this.actions = const [],
     this.sidebar,
@@ -35,6 +36,10 @@ class ListScreen<T> extends StatefulWidget {
 
   /// A button under that text, such as one that clears the filters that left the list empty.
   final Widget? emptyAction;
+
+  /// What stays above that text, as [builder] puts it above a list's entries — what is known
+  /// about the series whose books the list holds.
+  final Widget? emptyHeader;
 
   /// The text of the Reload buttons.
   final String reloadKey;
@@ -194,13 +199,31 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
         ),
       );
     }
-    return switch (_items) {
-      null => const SizedBox.shrink(),
-      [] => Notice(
-        text: context.t(widget.emptyKey),
-        action: widget.emptyAction,
-      ),
-      final items => widget.builder(context, items),
+    final empty = Notice(
+      text: context.t(widget.emptyKey),
+      action: widget.emptyAction,
+    );
+    return switch ((_items, widget.emptyHeader)) {
+      (null, _) => const SizedBox.shrink(),
+      ([], final header?) => _headed(context, header, empty),
+      ([], null) => empty,
+      (final items?, _) => widget.builder(context, items),
     };
+  }
+
+  /// [header] at the top, scrolling with [empty] in the space under it, as a cover grid's header
+  /// lies above its cards.
+  Widget _headed(BuildContext context, Widget header, Widget empty) {
+    final padding =
+        MediaQuery.paddingOf(context) + const EdgeInsets.all(Spacing.medium);
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: padding.copyWith(bottom: 0),
+          sliver: SliverToBoxAdapter(child: header),
+        ),
+        SliverFillRemaining(hasScrollBody: false, child: empty),
+      ],
+    );
   }
 }

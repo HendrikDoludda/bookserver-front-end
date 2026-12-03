@@ -110,4 +110,46 @@ void main() {
     );
     expect(pressed, 1);
   });
+
+  /// Shows a list of [items] with the header "About these" for when it is empty.
+  Future<void> showHeaded(WidgetTester tester, List<String> items) async {
+    await pumpScreen(
+      tester,
+      catalog: english,
+      screen: ListScreen<String>(
+        title: 'Things',
+        emptyKey: 'browse.books_empty',
+        emptyHeader: const Text('About these'),
+        reloadKey: 'browse.reload',
+        load: () async => items,
+        builder: (context, items) =>
+            ListView(children: [for (final item in items) Text(item)]),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('an empty list shows its header above the notice', (
+    tester,
+  ) async {
+    await showHeaded(tester, []);
+
+    final header = find.text('About these');
+    final notice = find.text(english.text('browse.books_empty'));
+    expect(header, findsOneWidget);
+    expect(notice, findsOneWidget);
+    expect(
+      tester.getBottomLeft(header).dy,
+      lessThan(tester.getTopLeft(notice).dy),
+    );
+  });
+
+  testWidgets('a list with entries leaves its header to the builder', (
+    tester,
+  ) async {
+    await showHeaded(tester, ['first']);
+
+    expect(find.text('first'), findsOneWidget);
+    expect(find.text('About these'), findsNothing);
+  });
 }

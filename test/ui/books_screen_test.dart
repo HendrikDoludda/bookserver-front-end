@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/settings_screen.dart';
@@ -330,7 +332,11 @@ void main() {
     expect(find.text(english.text('reader.unsupported')), findsOneWidget);
     expect(find.byType(BooksScreen), findsOneWidget, reason: 'nothing opened');
 
-    await tester.tap(cardNamed(english.text('browse.volume', {'number': 1})));
+    // The series' header puts the cards at the window's lower edge, under the notice.
+    final first = cardNamed(english.text('browse.volume', {'number': 1}));
+    await tester.ensureVisible(first);
+    await tester.pumpAndSettle();
+    await tester.tap(first);
     await tester.pumpAndSettle();
     expect(find.byType(PageReader), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'Alpha'), findsOneWidget);
@@ -735,13 +741,14 @@ void main() {
 
   /// A server like [alphaServer] whose series "alpha" has, in its own answer, [description], the
   /// years [start] to [end], [score], [authors] and [tags]; it holds [books], or those [booksFor]
-  /// gives for the query a books list asks with.
+  /// gives for the query a books list asks with. Its library is of [libraryType], when given.
   FakeServer describedServer({
     String? description,
     int? start,
     int? end,
     int? score,
     String? metadataProvider,
+    String? libraryType,
     List<String> authors = const [],
     List<String> tags = const [],
     List<Map<String, Object?>> books = const [],
@@ -749,7 +756,12 @@ void main() {
   }) => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([
-        {'id': 3, 'name': 'Manga', 'series_count': 1},
+        {
+          'id': 3,
+          'name': 'Manga',
+          'series_count': 1,
+          'library_type': ?libraryType,
+        },
       ]),
       '/api/v1/libraries/3/series' => jsonAnswer([
         {'id': 4, 'name': 'alpha', 'book_count': books.length},
@@ -866,7 +878,7 @@ void main() {
   );
 
   testWidgets(
-    'a series its own answer knows nothing about shows its books alone, whatever they name',
+    'a series its own answer knows nothing about shows no details, whatever its books name',
     (tester) async {
       final server = describedServer(
         books: [
@@ -1049,6 +1061,167 @@ void main() {
     for (final tag in ['Action', 'Drama']) {
       expect(find.widgetWithText(Chip, tag), findsOneWidget, reason: tag);
     }
+  });
+
+  Finder inHeader(Finder finder) =>
+      find.descendant(of: find.byType(SeriesHeader), matching: finder);
+
+  testWidgets(
+    'a series without details shows its cover and name above its books',
+    (tester) async {
+      final server = describedServer(books: [writtenBy(1, 'Kentarou Miura')]);
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      expect(inHeader(find.byType(Cover)), findsOneWidget);
+      expect(requestedCovers(server), contains('/api/v1/covers/series/4'));
+      expect(find.byType(SeriesDetails), findsNothing);
+      final name = inHeader(find.text('alpha'));
+      expect(name, findsOneWidget);
+      expect(
+        tester.getBottomLeft(name).dy,
+        lessThan(tester.getTopLeft(cardNamed(volume(1))).dy),
+        reason: 'above the books',
+      );
+    },
+  );
+
+  testWidgets('in a wide window the cover sits beside the name and details', (
+    tester,
+  ) async {
+    await openAlpha(
+      tester,
+      describedServer(score: 90, books: [writtenBy(1, 'Kentarou Miura')]),
+    );
+    await tester.pumpAndSettle();
+
+    final cover = tester.getRect(inHeader(find.byType(Cover)));
+    final name = tester.getRect(inHeader(find.text('alpha')));
+    final score = tester.getRect(
+      find.text(english.text('browse.score', {'score': '90'})),
+    );
+    expect(cover.right, lessThan(name.left));
+    expect(name.top, cover.top, reason: 'side by side from the top');
+    expect(score.left, name.left, reason: 'the details under the name');
+  });
+
+  testWidgets('in a window narrower than 600 the cover sits above them', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await openAlpha(
+      tester,
+      describedServer(score: 90, books: [writtenBy(1, 'Kentarou Miura')]),
+    );
+    await tester.pumpAndSettle();
+
+    final cover = tester.getRect(inHeader(find.byType(Cover)));
+    final name = tester.getRect(inHeader(find.text('alpha')));
+    expect(cover.bottom, lessThan(name.top));
+    expect(name.left, cover.left);
+  });
+
+  test('comics and magazines head their books "Issues", every other type '
+      '"Volumes"', () {
+    expect(
+      {for (final type in LibraryType.values) type: booksHeadingKey(type)},
+      {
+        LibraryType.books: 'browse.volumes',
+        LibraryType.comics: 'browse.issues',
+        LibraryType.manga: 'browse.volumes',
+        LibraryType.magazines: 'browse.issues',
+        LibraryType.documents: 'browse.volumes',
+        LibraryType.others: 'browse.volumes',
+      },
+    );
+  });
+
+  testWidgets(
+    'a series opened from a comics library heads its books "Issues", over a divider',
+    (tester) async {
+      await openAlpha(
+        tester,
+        describedServer(
+          libraryType: 'comics',
+          books: [writtenBy(1, 'Mike Mignola')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final heading = inHeader(find.text(english.text('browse.issues')));
+      expect(heading, findsOneWidget);
+      expect(find.text(english.text('browse.volumes')), findsNothing);
+      final divider = inHeader(find.byType(Divider));
+      expect(divider, findsOneWidget);
+      expect(
+        tester.getBottomLeft(heading).dy,
+        lessThanOrEqualTo(tester.getTopLeft(divider).dy),
+      );
+    },
+  );
+
+  testWidgets('one opened from a manga library heads them "Volumes"', (
+    tester,
+  ) async {
+    await openAlpha(
+      tester,
+      describedServer(
+        libraryType: 'manga',
+        books: [writtenBy(1, 'Kentarou Miura')],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(inHeader(find.text(english.text('browse.volumes'))), findsOneWidget);
+    expect(find.text(english.text('browse.issues')), findsNothing);
+  });
+
+  testWidgets(
+    'a filter that leaves no books keeps the header above its notice, Clear filters under it',
+    (tester) async {
+      final server = describedServer(
+        description: 'His name is Guts.',
+        booksFor: (query) => [
+          if (!query.containsKey('finished')) writtenBy(1, 'Kentarou Miura'),
+        ],
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      await chooseInSheet(tester, english.text('browse.show_finished'));
+      await tester.tapAt(const Offset(400, 20));
+      await tester.pumpAndSettle();
+
+      final notice = find.text(english.text('browse.books_none_match'));
+      final description = find.text('His name is Guts.');
+      expect(notice, findsOneWidget);
+      expect(description, findsOneWidget);
+      expect(inHeader(find.text('alpha')), findsOneWidget);
+      expect(
+        tester.getBottomLeft(description).dy,
+        lessThan(tester.getTopLeft(notice).dy),
+      );
+      expect(
+        find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('a series without books shows its header above the notice', (
+    tester,
+  ) async {
+    await openAlpha(tester, describedServer(score: 90));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('browse.books_empty')), findsOneWidget);
+    expect(inHeader(find.text('alpha')), findsOneWidget);
+    expect(
+      inHeader(find.text(english.text('browse.score', {'score': '90'}))),
+      findsOneWidget,
+    );
   });
 
   testWidgets("a series that doesn't load says why, with Reload under it", (

@@ -1,5 +1,5 @@
 import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/manage_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
