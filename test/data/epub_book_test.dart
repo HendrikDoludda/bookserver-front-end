@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bookserver/data/epub_book.dart';
+import 'package:bookserver/data/epub_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html;
 
@@ -582,5 +583,279 @@ Loose <b id="bold">text</b>
         expect(book.chapter(0).anchors, {'a': 0, 'b': 0});
       },
     );
+  });
+
+  /// The one chapter of a flowing book whose body holds [body] and whose stylesheet holds [css],
+  /// split with what [css] gives its elements.
+  ChapterBlocks styled(String body, [String css = '']) {
+    final book = open({
+      'META-INF/container.xml': containerXml(),
+      'OEBPS/content.opf': packageXml({'one': 'one.xhtml'}, ['one']),
+      'OEBPS/one.xhtml': chapterXhtml(body),
+      'OEBPS/style.css': css,
+    });
+    addTearDown(book.close);
+    return book.chapter(0, styler: BookStyles(book));
+  }
+
+  /// The declarations the first [tag] in [block] carries in its `data-book-style`.
+  Map<String, String> bookStyle(String block, String tag) {
+    final element = html.parseFragment(block).querySelector(tag)!;
+    final written = element.attributes['data-book-style'];
+    if (written == null) {
+      return const {};
+    }
+    return {
+      for (final declaration in written.split(';'))
+        if (declaration.contains(':'))
+          declaration.substring(0, declaration.indexOf(':')).trim(): declaration
+              .substring(declaration.indexOf(':') + 1)
+              .trim(),
+    };
+  }
+
+  group('styled', () {
+    test('an element carries what the stylesheets give it in data-book-style, and one they give '
+        'nothing carries none', () {
+      final chapter = styled(
+        '<p class="x">Red <em>word</em></p><p>Plain</p>',
+        'p.x { color: #ff0000; font-weight: bold }',
+      );
+
+      expect(chapter.blocks, [
+        '<p class="x" data-book-style="color: #ff0000; font-weight: 700">Red <em>word</em></p>',
+        '<p>Plain</p>',
+      ]);
+    });
+
+    test('an aside, and a box framed by a border or a background, stays one block; one whose border '
+        'is none opens up', () {
+      final chapter = styled(
+        '<aside><p>A1</p><p>A2</p></aside>'
+            '<div class="box"><p>B1</p><p>B2</p></div>'
+            '<div class="tint"><p>C1</p><p>C2</p></div>'
+            '<div class="plain"><p>D1</p><p>D2</p></div>',
+        '''
+.box { border: 1px solid #000000 }
+.tint { background-color: #eeeeee }
+.plain { border: none; background-color: transparent }''',
+      );
+
+      expect(chapter.blocks, hasLength(5));
+      expect(chapter.blocks[0], startsWith('<aside><p>A1</p><p>A2</p>'));
+      expect(chapter.blocks[1], contains('B1</p><p>B2'));
+      expect(chapter.blocks[2], contains('C1</p><p>C2'));
+      expect(chapter.blocks[3], contains('D1'));
+      expect(chapter.blocks[4], contains('D2'));
+    });
+
+    test('a box holding more text than a block should is opened, without its frame', () {
+      final chapter = styled(
+        '<div class="box"><p>${'word ' * 700}</p><p>more</p></div>',
+        '.box { border: 1px solid #000000; color: #0000ff }',
+      );
+
+      expect(chapter.blocks, hasLength(2));
+      for (final block in chapter.blocks) {
+        expect(bookStyle(block, 'div'), {'color': '#0000ff'});
+      }
+    });
+
+    test('a wrapper around several blocks keeps around each what it passes on and what lies beside '
+        'the text; its vertical room is the gap before its first block and after its last', () {
+      final chapter = styled(
+        '<div class="w"><p>One</p><p>Two</p></div>',
+        '.w { color: #00ff00; margin: 2em 1em; padding: 0 3em; font-size: 2em }',
+      );
+
+      for (final block in chapter.blocks) {
+        expect(bookStyle(block, 'div'), {
+          'color': '#00ff00',
+          'margin-right': '1em',
+          'margin-left': '1em',
+          'padding-right': '3em',
+          'padding-left': '3em',
+          'font-size': '2em',
+        });
+      }
+      expect(
+        [
+          for (final layout in chapter.layouts)
+            (layout.marginTop, layout.marginBottom),
+        ],
+        [(4.0, 2.0), (2.0, 4.0)],
+        reason: "2em of 32px, in parts of 16px; between them a paragraph's own 1 em",
+      );
+    });
+
+    test(
+      'the room around a block is the largest margin along the elements that start or end it, '
+      'in parts of the base size, until a border or padding closes them off',
+      () {
+        final chapter = styled(
+          '<aside><div class="box"><p class="far">a</p></div></aside>'
+              '<figure><div class="figure"><img src="a.png"/></div></figure>'
+              '<h3>c</h3>'
+              '<div class="framed"><p class="far">d</p></div>'
+              '<p class="negative">e</p>'
+              '<section class="part"><h2>f</h2><p>g</p></section>',
+          '''
+.box { margin-top: 1em; margin-bottom: 1.5em; border: 1px solid #000000 }
+.far { margin-top: 5em; margin-bottom: 5em }
+.figure { margin-top: 1em }
+h3 { font-size: 110%; margin-top: 1.5em }
+.framed { border-top: 1px solid #000000; margin-top: 0.5em }
+.negative { margin-top: -2em }
+.part { margin-top: 2em }
+h2 { margin-top: 1em }''',
+        );
+
+        expect(
+          [
+            for (final layout in chapter.layouts)
+              double.parse(layout.marginTop.toStringAsFixed(4)),
+          ],
+          [1.0, 1.0, 1.65, 0.5, 0.0, 2.0, 1.0],
+        );
+        expect(chapter.layouts[0].marginBottom, 1.5);
+      },
+    );
+
+    test('a block the book hides, or one inside a wrapper it hides, is hidden', () {
+      final chapter = styled(
+        '<p class="hide">a</p><div class="hide"><p>b</p><p>c</p></div><p>d</p>',
+        '.hide { display: none }',
+      );
+
+      expect(
+        [for (final layout in chapter.layouts) layout.hidden],
+        [true, true, true, false],
+      );
+    });
+
+    test('each block is wrapped in what <body> and <html> pass on, the font size against the base '
+        'one', () {
+      final chapter = styled(
+        '<p>x</p>',
+        '''
+html { font-size: 20px; color: #111111 }
+body { color: #333333; font-family: Georgia; margin: 2em; text-align: justify }''',
+      );
+
+      expect(chapter.blocks.single, startsWith('<div data-book-style='));
+      expect(bookStyle(chapter.blocks.single, 'div'), {
+        'color': '#333333',
+        'font-family': 'Georgia',
+        'text-align': 'justify',
+        'font-size': '1.25em',
+      });
+      expect(styled('<p>x</p>').blocks.single, '<p>x</p>');
+    });
+
+    test('a first line that starts with text gets the indent, in parts of the base size; a negative '
+        'one, or one before a picture, none', () {
+      final chapter = styled(
+        '<p>Indented</p><p class="ing">Hanging</p><p class="pic"><img src="a.png"/> caption</p>'
+            '<p class="big">Larger</p>',
+        '''
+p { text-indent: 1.5em }
+.ing { text-indent: -1em; padding-left: 1em }
+.big { font-size: 2em }''',
+      );
+
+      expect(bookStyle(chapter.blocks[0], 'p'), {'text-indent': '1.5rem'});
+      expect(bookStyle(chapter.blocks[1], 'p'), {'padding-left': '1em'});
+      expect(bookStyle(chapter.blocks[2], 'p'), isEmpty);
+      expect(bookStyle(chapter.blocks[3], 'p'), {
+        'font-size': '2em',
+        'text-indent': '3rem',
+      });
+      expect(chapter.layouts[3].sizeFactor, 2);
+    });
+
+    test('a block element that puts nothing on the page makes no block; its anchors land on the next '
+        'one, and a rule still shows', () {
+      for (final chapter in [
+        styled(
+          '<p>One</p><p class="groupa"/><p id="after"></p><hr/><p>Two</p>',
+        ),
+        styled(
+          '<p>One</p><p class="groupa"/><p id="after"></p><hr/><p>Two</p>',
+          'p { margin: 0 }',
+        ),
+      ]) {
+        expect(chapter.blocks, hasLength(3));
+        expect(chapter.blocks[1], startsWith('<hr'));
+        expect(chapter.anchors['after'], 1);
+      }
+    });
+  });
+
+  group('printed pages', () {
+    /// [body] inside a section that names EPUB's namespace, as a book declares it.
+    String marked(String body) =>
+        '<section xmlns:epub="http://www.idpf.org/2007/ops">$body</section>';
+
+    test('a block starts on the last page marked before its text; a mark after its first text counts '
+        'for the blocks after it', () {
+      final chapter = styled(
+        marked(
+          '<h1><span epub:type="pagebreak" title="52"/><span epub:type="pagebreak" title="53"/>Title</h1>'
+          '<p>Text <span role="doc-pagebreak" title="54"/>more</p>'
+          '<p>Next</p>',
+        ),
+      );
+
+      expect(
+        [for (final layout in chapter.layouts) layout.page],
+        ['53', '53', '54'],
+      );
+    });
+
+    test('a mark between blocks, in nothing that shows, counts for the next block; a picture before '
+        'its text starts on the picture\'s page', () {
+      final chapter = styled(
+        marked(
+          '<p>Before</p><span epub:type="pagebreak" title="7"/><p>After</p>'
+          '<figure><div><span epub:type="pagebreak" title="55"/><img src="a.png"/></div></figure>'
+          '<h2><span epub:type="pagebreak" title="54"/>Title</h2>',
+        ),
+      );
+
+      expect(
+        [for (final layout in chapter.layouts) layout.page],
+        [null, '7', '55', '54'],
+      );
+    });
+
+    test("a mark's label is its title, else its text, else its aria-label; the chapter's last page "
+        'is its highest number', () {
+      final chapter = styled(
+        marked(
+          '<p><span role="doc-pagebreak" title="208" aria-label="x"/>a</p>'
+          '<p><span role="doc-pagebreak">xii</span>b</p>'
+          '<p><span role="doc-pagebreak" aria-label="3"/>c</p>'
+          '<p><span role="doc-pagebreak" title="2"/>d</p>',
+        ),
+      );
+
+      expect(
+        [for (final layout in chapter.layouts) layout.page],
+        ['208', 'xii', '3', '2'],
+      );
+      expect(chapter.lastPage, 208);
+      expect(
+        chapter.blocks[1],
+        contains('xii'),
+        reason: 'a label stays in the text',
+      );
+    });
+
+    test('a chapter without marks has no pages', () {
+      final chapter = styled('<p>a</p><p>b</p>');
+
+      expect([for (final layout in chapter.layouts) layout.page], [null, null]);
+      expect(chapter.lastPage, isNull);
+    });
   });
 }

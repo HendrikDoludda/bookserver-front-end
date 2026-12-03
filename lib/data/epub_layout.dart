@@ -240,6 +240,14 @@ class BookStyles implements ChapterStyler {
   final EpubBook book;
   final _sheets = <String, _StyleSheet?>{};
   final _chapters = Expando<_FlowingChapter>();
+  final _fonts = <String, Set<String>>{};
+
+  /// The font files of every family a stylesheet read so far declares: family → paths in the
+  /// archive.
+  Map<String, List<String>> get fonts => {
+    for (final MapEntry(key: family, value: files) in _fonts.entries)
+      family: [...files],
+  };
 
   @override
   ElementStyle styleOf(XmlElement element, String path) {
@@ -628,7 +636,8 @@ class _FlowingChapter {
         ? _medium
         : _resolve(_top(element)).style.fontSize;
     final declarations = _cascade.declarationsOf(element);
-    var fontSize = parentSize;
+    // A heading's own size, as an HTML widget gives it, until the book sets one.
+    var fontSize = parentSize * (_defaultFontSizes[element.localName] ?? 1);
     for (final (property, value) in declarations) {
       final size = switch (property) {
         'font-size' => value.text,
@@ -701,6 +710,19 @@ typedef _Sizes = ({double own, double parent, double root});
 
 /// CSS's `medium` font size, in CSS pixels: the root's unless a book sets another.
 const _medium = 16.0;
+
+/// The font sizes an HTML widget gives these elements of its own, as parts of their parent's.
+const _defaultFontSizes = {
+  'h1': 2.0,
+  'h2': 1.5,
+  'h3': 1.17,
+  'h5': 0.83,
+  'h6': 0.67,
+  'big': 1.2,
+  'small': 1 / 1.2,
+  'sub': 1 / 1.2,
+  'sup': 1 / 1.2,
+};
 
 /// The values that hand a property back to what it inherits, or to its start.
 const _resets = {'inherit', 'initial', 'unset', 'revert'};
@@ -834,7 +856,7 @@ String? _readable(String property, String text, _Sizes sizes) {
         parent: sizes.parent,
         root: sizes.root,
       );
-      return pixels == null ? null : '${_decimal(pixels / sizes.parent)}em';
+      return pixels == null ? null : '${cssNumber(pixels / sizes.parent)}em';
     case 'font-weight':
       return switch (value) {
         'normal' => '400',
@@ -858,7 +880,7 @@ String? _readable(String property, String text, _Sizes sizes) {
         return value;
       }
       if (_plainNumberPattern.hasMatch(value)) {
-        return double.parse(value) > 0 ? _decimal(double.parse(value)) : null;
+        return double.parse(value) > 0 ? cssNumber(double.parse(value)) : null;
       }
       return _emOf(text, sizes);
     case 'text-align':
@@ -926,10 +948,10 @@ String? _readable(String property, String text, _Sizes sizes) {
         return null;
       }
       return switch (length.unit) {
-        '%' => '${_decimal(length.value)}%',
-        'em' => '${_decimal(length.value)}em',
+        '%' => '${cssNumber(length.value)}%',
+        'em' => '${cssNumber(length.value)}em',
         _ => switch (_pixels(length, em: sizes.own, rem: sizes.root)) {
-          final pixels? => '${_decimal(pixels)}px',
+          final pixels? => '${cssNumber(pixels)}px',
           null => null,
         },
       };
@@ -949,11 +971,11 @@ String? _emOf(String text, _Sizes sizes, {bool percent = false}) {
   }
   if (length.unit == '%') {
     return percent
-        ? '${_decimal(length.value)}%'
-        : '${_decimal(length.value / 100)}em';
+        ? '${cssNumber(length.value)}%'
+        : '${cssNumber(length.value / 100)}em';
   }
   return switch (_pixels(length, em: sizes.own, rem: sizes.root)) {
-    final pixels? => '${_decimal(pixels / sizes.own)}em',
+    final pixels? => '${cssNumber(pixels / sizes.own)}em',
     null => null,
   };
 }
@@ -1047,7 +1069,7 @@ String? _cssColor(String text) {
       for (final value in [red, green, blue]) value.toRadixString(16).padLeft(2, '0'),
     ].join()}';
   }
-  return 'rgba($red, $green, $blue, ${_decimal(color.a)})';
+  return 'rgba($red, $green, $blue, ${cssNumber(color.a)})';
 }
 
 /// A `font` shorthand's parts as written, `normal` for each it leaves out; null for one that names
@@ -1128,15 +1150,6 @@ List<String> _splitOutsideBrackets(String text) {
     parts.add(part.toString());
   }
   return parts;
-}
-
-/// [value] with at most four decimals, and none it doesn't need: 0.625, 1.5, 2.
-String _decimal(double value) {
-  final fixed = value.toStringAsFixed(4);
-  final trimmed = fixed.contains('.')
-      ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
-      : fixed;
-  return trimmed == '-0' ? '0' : trimmed;
 }
 
 /// What the elements inside a placed box are placed from: the box's top left on the page, and the
@@ -1301,6 +1314,9 @@ class _StyleSheet {
     }
 
     read(_withoutComments(text));
+    for (final MapEntry(key: family, value: files) in fonts.entries) {
+      (styles._fonts[family] ??= {}).addAll(files);
+    }
     return _StyleSheet._(rules, fonts);
   }
 

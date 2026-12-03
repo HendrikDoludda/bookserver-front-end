@@ -19,6 +19,7 @@ class Preferences {
     this.seriesOrder = SeriesOrder.name,
     this.bookOrder = BookOrder.readingOrder,
     this.doublePages = false,
+    this.bookStyle = true,
   }) : assert(
          fontPercent >= smallestFont &&
              fontPercent <= largestFont &&
@@ -50,6 +51,7 @@ class Preferences {
           BookOrder.values.asNameMap()[json['bookOrder']] ??
           BookOrder.readingOrder,
       doublePages: json['doublePages'] == true,
+      bookStyle: json['bookStyle'] != false,
     );
   }
 
@@ -73,18 +75,24 @@ class Preferences {
   /// Whether pages that turn show two side by side, in a window wider than tall.
   final bool doublePages;
 
+  /// Whether a flowing book shows in the styles its own stylesheets give it, or the app's plain
+  /// one.
+  final bool bookStyle;
+
   Preferences copyWith({
     Handedness? handedness,
     int? fontPercent,
     SeriesOrder? seriesOrder,
     BookOrder? bookOrder,
     bool? doublePages,
+    bool? bookStyle,
   }) => Preferences(
     handedness: handedness ?? this.handedness,
     fontPercent: fontPercent ?? this.fontPercent,
     seriesOrder: seriesOrder ?? this.seriesOrder,
     bookOrder: bookOrder ?? this.bookOrder,
     doublePages: doublePages ?? this.doublePages,
+    bookStyle: bookStyle ?? this.bookStyle,
   );
 
   Map<String, Object?> toJson() => {
@@ -93,6 +101,7 @@ class Preferences {
     'seriesOrder': seriesOrder.name,
     'bookOrder': bookOrder.name,
     'doublePages': doublePages,
+    'bookStyle': bookStyle,
   };
 
   @override
@@ -102,11 +111,18 @@ class Preferences {
       other.fontPercent == fontPercent &&
       other.seriesOrder == seriesOrder &&
       other.bookOrder == bookOrder &&
-      other.doublePages == doublePages;
+      other.doublePages == doublePages &&
+      other.bookStyle == bookStyle;
 
   @override
-  int get hashCode =>
-      Object.hash(handedness, fontPercent, seriesOrder, bookOrder, doublePages);
+  int get hashCode => Object.hash(
+    handedness,
+    fontPercent,
+    seriesOrder,
+    bookOrder,
+    doublePages,
+    bookStyle,
+  );
 }
 
 /// Where the app keeps its [Preferences] between launches.
@@ -166,6 +182,9 @@ class PreferencesController extends ChangeNotifier {
 
   Future<void> setDoublePages(bool on) =>
       _change(_preferences.copyWith(doublePages: on));
+
+  Future<void> setBookStyle(bool on) =>
+      _change(_preferences.copyWith(bookStyle: on));
 
   Future<void> _change(Preferences preferences) async {
     if (preferences == _preferences) {

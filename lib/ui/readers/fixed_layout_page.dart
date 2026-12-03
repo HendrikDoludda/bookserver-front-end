@@ -5,21 +5,20 @@ import 'package:bookserver/data/epub_layout.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/epub_image.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/readers/book_fonts.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Loads the [files] of one font family under the name [family].
-typedef FontLoad = Future<void> Function(String family, List<Uint8List> files);
+export 'package:bookserver/ui/readers/book_fonts.dart' show FontLoad;
 
 /// A fixed-layout book's pages, each parsed the first time it's needed, and the fonts they use.
 class FixedLayoutBook {
   FixedLayoutBook(this.book, this.id, {FontLoad? loadFont})
     : _styles = BookStyles(book),
-      _loadFont = loadFont ?? _loadWithFontLoader;
+      _fonts = BookFonts(book, id, loadFont: loadFont);
 
   final EpubBook book;
 
@@ -27,15 +26,11 @@ class FixedLayoutBook {
   final int id;
 
   final BookStyles _styles;
-  final FontLoad _loadFont;
+  final BookFonts _fonts;
 
   /// Pages parsed so far; null for one that isn't well-formed or gives no size.
   final _pages = <int, FixedPage?>{};
   final _prepared = <int>{};
-
-  /// The font families loaded in this run of the app, by name: Flutter can't unload a font, so
-  /// each is loaded once.
-  static final _fonts = <String, Future<void>>{};
 
   /// Page [index], parsed if it hasn't been, with its fonts loaded; null for a page that isn't
   /// well-formed or gives no size.
@@ -48,10 +43,7 @@ class FixedLayoutBook {
       }
     });
     if (page != null) {
-      await Future.wait([
-        for (final MapEntry(key: family, value: files) in page.fonts.entries)
-          _fonts[fontFamily(family)] ??= _load(fontFamily(family), files),
-      ]);
+      await _fonts.load(page.fonts);
       _prepared.add(index);
     }
     return page;
@@ -65,23 +57,7 @@ class FixedLayoutBook {
   bool failed(int index) => _pages.containsKey(index) && _pages[index] == null;
 
   /// The name the book's font [family] is loaded under.
-  String fontFamily(String family) => 'book$id-$family';
-
-  Future<void> _load(String name, List<String> files) async {
-    try {
-      await _loadFont(name, [for (final path in files) ?book.read(path)]);
-    } on Exception {
-      // A font that can't be loaded leaves its text in the default font.
-    }
-  }
-}
-
-Future<void> _loadWithFontLoader(String family, List<Uint8List> files) {
-  final loader = FontLoader(family);
-  for (final bytes in files) {
-    loader.addFont(Future.value(ByteData.sublistView(bytes)));
-  }
-  return loader.load();
+  String fontFamily(String family) => _fonts.nameOf(family);
 }
 
 /// A page of a fixed-layout book, drawn at the size the book gives it and scaled to fit: its

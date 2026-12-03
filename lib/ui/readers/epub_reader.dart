@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:bookserver/data/account_controller.dart';
@@ -15,6 +16,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/anchored_list.dart';
+import 'package:bookserver/ui/readers/book_fonts.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/fixed_layout_page.dart';
@@ -24,7 +26,9 @@ import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:csslib/visitor.dart' as css;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -43,6 +47,10 @@ class EpubReader extends StatefulWidget {
   final Book book;
   final AccountController? account;
 
+  /// Loads a flowing book's fonts in place of Flutter's `FontLoader`.
+  @visibleForTesting
+  static FontLoad? loadFontForTests;
+
   @override
   State<EpubReader> createState() => _EpubReaderState();
 }
@@ -60,6 +68,18 @@ class _EpubReaderState extends State<EpubReader> {
   /// in it lands on, counted from that first block.
   List<int> _chapterStarts = const [];
   List<Map<String, int>> _anchors = const [];
+
+  /// A flowing book's fonts, and the families among them it brings.
+  BookFonts? _fonts;
+  Set<String> _families = const {};
+
+  /// For each block of a flowing book, the printed page its top is on — the last one marked before
+  /// it — and the book's highest page number; none for a book without page marks.
+  List<String?> _printedPages = const [];
+  int? _lastPrintedPage;
+
+  /// The printed page at the top of the screen, as the book labels it.
+  final _printedPage = ValueNotifier<String?>(null);
 
   FixedLayoutBook? _fixedLayout;
 
@@ -100,6 +120,7 @@ class _EpubReaderState extends State<EpubReader> {
   void dispose() {
     _saver?.close();
     _chapters.dispose();
+    _printedPage.dispose();
     _epub?.close();
     if (_file case final file?) {
       unawaited(_delete(file));
@@ -132,6 +153,7 @@ class _EpubReaderState extends State<EpubReader> {
         await _delete(file);
         return;
       }
+      final path = file.path;
       final EpubBook epub;
       try {
         epub = EpubBook.open(file);
@@ -175,30 +197,34 @@ class _EpubReaderState extends State<EpubReader> {
         _startSaving(progress, opening, count);
         return;
       }
-      final blocks = <_Block>[];
-      final chapterStarts = <int>[];
-      final anchors = <Map<String, int>>[];
-      for (var chapter = 0; chapter < epub.chapters.length; chapter++) {
-        final made = epub.chapter(chapter);
-        chapterStarts.add(blocks.length);
-        anchors.add(made.anchors);
-        for (final (index, html) in made.blocks.indexed) {
-          blocks.add((
-            chapter: chapter,
-            html: html,
-            startsChapter: index == 0,
-            textLength: _textOf(html).length,
-          ));
-        }
+      final split = await _splitInBackground(path);
+      // Before the first block builds, so no block grows once a font arrives.
+      final fonts = BookFonts(
+        epub,
+        widget.book.id,
+        loadFont: EpubReader.loadFontForTests,
+      );
+      await fonts.load(split.fonts);
+      if (!mounted) {
+        epub.close();
+        return;
       }
+      final blocks = split.blocks;
       final opening = progress.openAt(blocks.length);
       setState(() {
         _epub = epub;
         _blocks = blocks;
-        _chapterStarts = chapterStarts;
-        _anchors = anchors;
+        _chapterStarts = split.chapterStarts;
+        _anchors = split.anchors;
         _openingBlock = opening;
+        _fonts = fonts;
+        _families = split.fonts.keys.toSet();
+        _printedPages = _carriedOver([
+          for (final block in blocks) block.layout.page,
+        ]);
+        _lastPrintedPage = split.lastPage;
       });
+      _printedPage.value = blocks.isEmpty ? null : _printedPages[opening];
       _startSaving(progress, opening, blocks.length);
     } on Exception catch (error) {
       if (mounted) {
@@ -242,8 +268,9 @@ class _EpubReaderState extends State<EpubReader> {
   void _scrolled(ScrollMetrics metrics) =>
       _saveTop(atEnd: metrics.extentAfter < 1);
 
-  /// Saves the block at the top, [atEnd] as the book's end, once the coming frame is laid out: a
-  /// scroll ends, and a jump is asked for, before the blocks have moved.
+  /// Saves the block at the top, [atEnd] as the book's end, and shows its printed page, once the
+  /// coming frame is laid out: a scroll ends, and a jump is asked for, before the blocks have
+  /// moved.
   void _saveTop({bool atEnd = false}) {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
@@ -251,6 +278,9 @@ class _EpubReaderState extends State<EpubReader> {
         if (top == null) {
           return;
         }
+        _printedPage.value = top < _printedPages.length
+            ? _printedPages[top]
+            : null;
         if (atEnd) {
           _saver?.ended(top, _blocks.length);
         } else {
@@ -344,6 +374,17 @@ class _EpubReaderState extends State<EpubReader> {
     }
   }
 
+  /// Shows a flowing book in its own style, or the app's plain one unless [on], the block at the
+  /// top staying there.
+  void _setBookStyle(PreferencesController preferences, bool on) {
+    final top = _list.currentState?.topItem;
+    unawaited(preferences.setBookStyle(on));
+    if (top != null) {
+      _list.currentState?.showItem(top);
+      _saveTop();
+    }
+  }
+
   /// Makes a flowing book's text [by] percent larger, the block at the top staying there.
   void _changeFont(PreferencesController preferences, int by) {
     // Taken while the screen still shows the text at its old size.
@@ -392,6 +433,11 @@ class _EpubReaderState extends State<EpubReader> {
         if (fixed && _pairs != null && pairsFit(context))
           const DoublePagesButton(),
         if (flowing)
+          _BookStyleButton(
+            on: preferences.preferences.bookStyle,
+            onChanged: (on) => _setBookStyle(preferences, on),
+          ),
+        if (flowing)
           _FontSize(
             percent: fontPercent,
             onSmaller: fontPercent > Preferences.smallestFont
@@ -405,6 +451,12 @@ class _EpubReaderState extends State<EpubReader> {
       status: fixed
           ? Text(
               pagesShown(context, spreads: spreads, page: _page, count: count),
+            )
+          : flowing && _printedPages.any((page) => page != null)
+          ? ValueListenableBuilder(
+              valueListenable: _printedPage,
+              builder: (context, page, _) =>
+                  Text(_printedPageLine(context, page, _lastPrintedPage)),
             )
           : null,
       body: _body(context, spreads),
@@ -502,6 +554,13 @@ class _EpubReaderState extends State<EpubReader> {
           blocks: _blocks,
           initialBlock: _openingBlock,
           fontPercent: PreferencesScope.of(context).preferences.fontPercent,
+          bookStyle: PreferencesScope.of(context).preferences.bookStyle,
+          fontName: switch (_fonts) {
+            final fonts? => (
+              family,
+            ) => _families.contains(family) ? fonts.nameOf(family) : null,
+            null => (_) => null,
+          },
           onLink: _follow,
         ),
       ),
@@ -543,17 +602,111 @@ class _FontSize extends StatelessWidget {
   }
 }
 
-/// A block of a chapter — a paragraph, a heading, a list — as HTML, and how many characters of
-/// text it holds.
+/// A block of a chapter — a paragraph, a heading, a list, a box — as HTML, how many characters of
+/// text it holds, and how it sits among the others.
 typedef _Block = ({
   int chapter,
   String html,
   bool startsChapter,
   int textLength,
+  BlockLayout layout,
 });
 
+/// A flowing book as [_splitBook] makes it.
+typedef _SplitBook = ({
+  List<_Block> blocks,
+  List<int> chapterStarts,
+  List<Map<String, int>> anchors,
+  Map<String, List<String>> fonts,
+  int? lastPage,
+});
+
+/// [_splitBook] in a background isolate, as a big book's styles take a while.
+// A function of its own: a closure made inside the reader would take the reader's state along,
+// which can't be sent to another isolate.
+Future<_SplitBook> _splitInBackground(String path) =>
+    Isolate.run(() => _splitBook(path));
+
+/// Opens the EPUB at [path] and splits each chapter into blocks, every element carrying what the
+/// book's stylesheets give it.
+_SplitBook _splitBook(String path) {
+  final epub = EpubBook.open(File(path));
+  try {
+    final styles = BookStyles(epub);
+    final blocks = <_Block>[];
+    final chapterStarts = <int>[];
+    final anchors = <Map<String, int>>[];
+    int? lastPage;
+    for (var chapter = 0; chapter < epub.chapters.length; chapter++) {
+      final made = epub.chapter(chapter, styler: styles);
+      chapterStarts.add(blocks.length);
+      anchors.add(made.anchors);
+      for (final (index, html) in made.blocks.indexed) {
+        blocks.add((
+          chapter: chapter,
+          html: html,
+          startsChapter: index == 0,
+          textLength: _textOf(html).length,
+          layout: made.layouts[index],
+        ));
+      }
+      if (made.lastPage case final page?) {
+        lastPage = lastPage == null ? page : math.max(lastPage, page);
+      }
+    }
+    return (
+      blocks: blocks,
+      chapterStarts: chapterStarts,
+      anchors: anchors,
+      fonts: styles.fonts,
+      lastPage: lastPage,
+    );
+  } finally {
+    epub.close();
+  }
+}
+
+/// [pages] with each gap filled by the page before it: a block a chapter starts with before its
+/// first mark is still on the last page the chapter before it marked.
+List<String?> _carriedOver(List<String?> pages) {
+  String? last;
+  return [for (final page in pages) last = page ?? last];
+}
+
+/// The status line for the printed page [page]: "Page 15 of 208" while the book's pages are
+/// numbered up to [lastPage], else "Page xii".
+String _printedPageLine(BuildContext context, String? page, int? lastPage) {
+  if (page == null) {
+    return '';
+  }
+  return lastPage != null && int.tryParse(page) != null
+      ? context.t('reader.page_of', {'page': page, 'count': lastPage})
+      : context.t('reader.page_label', {'page': page});
+}
+
+/// The flowing reader's switch between the book's own style and the app's plain one, kept on the
+/// device.
+class _BookStyleButton extends StatelessWidget {
+  const _BookStyleButton({required this.on, required this.onChanged});
+
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      isSelected: on,
+      icon: const Icon(Icons.format_paint_outlined),
+      selectedIcon: const Icon(Icons.format_paint),
+      tooltip: context.t(on ? 'reader.plain_style' : 'reader.book_style'),
+      onPressed: () => onChanged(!on),
+    );
+  }
+}
+
 /// A book's blocks, chapter after chapter, in a column that keeps lines easy to follow, their text
-/// at [fontPercent] of its normal size; [initialBlock] at the top when it opens.
+/// at [fontPercent] of its normal size, in the book's own style while [bookStyle] says so;
+/// [initialBlock] at the top when it opens.
 class _Blocks extends StatelessWidget {
   const _Blocks({
     required this.listKey,
@@ -561,6 +714,8 @@ class _Blocks extends StatelessWidget {
     required this.blocks,
     required this.initialBlock,
     required this.fontPercent,
+    required this.bookStyle,
+    required this.fontName,
     required this.onLink,
   });
 
@@ -569,6 +724,10 @@ class _Blocks extends StatelessWidget {
   final List<_Block> blocks;
   final int initialBlock;
   final int fontPercent;
+  final bool bookStyle;
+
+  /// The name a font family the book brings is loaded under; null for one it doesn't bring.
+  final String? Function(String family) fontName;
 
   /// Called with a link's address, resolved against its chapter, when it's tapped.
   final bool Function(String url) onLink;
@@ -582,6 +741,9 @@ class _Blocks extends StatelessWidget {
     final textStyle = normal.copyWith(
       fontSize: normal.fontSize! * fontPercent / 100,
     );
+    // An em as the text shows it, the system's text size included.
+    final em = MediaQuery.textScalerOf(context).scale(textStyle.fontSize!);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) => AnchoredList(
         key: listKey,
@@ -590,6 +752,7 @@ class _Blocks extends StatelessWidget {
         guessedHeights: _guessedHeights(
           context,
           textStyle,
+          em,
           math.min(constraints.maxWidth, Widths.reading) - 2 * Spacing.large,
         ),
         // One item per block, each built in the frame it appears: an item that grows once it's
@@ -600,7 +763,7 @@ class _Blocks extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 Spacing.large,
-                _gapAbove(index, textStyle),
+                _gapAbove(index, em),
                 Spacing.large,
                 _gapBelow(index),
               ),
@@ -611,7 +774,12 @@ class _Blocks extends StatelessWidget {
                   scheme: _scheme,
                   path: '/${book.chapters[blocks[index].chapter]}',
                 ),
-                factoryBuilder: () => _BookPictures(book, imageWidth),
+                customStylesBuilder: bookStyle
+                    ? (element) =>
+                          _bookStyleOf(element, dark: dark, fontName: fontName)
+                    : null,
+                rebuildTriggers: [bookStyle, dark],
+                factoryBuilder: () => _BookFactory(book, imageWidth, em),
                 onTapUrl: onLink,
                 textStyle: textStyle,
               ),
@@ -622,22 +790,41 @@ class _Blocks extends StatelessWidget {
     );
   }
 
-  double _gapAbove(int index, TextStyle textStyle) => index == 0
-      ? Spacing.large
-      : blocks[index].startsChapter
-      ? Spacing.large * 2
-      // HtmlWidget leaves out the margins at its edges; 1 em is the gap it puts between two
-      // paragraphs.
-      : textStyle.fontSize!;
+  /// The room above block [index], [em] an em of the text on screen: the larger of the book's
+  /// margins below the block before it and above this one — at least a chapter's gap where one
+  /// starts, none above a block the book hides. In the plain style, 1 em, as `HtmlWidget` puts
+  /// between two paragraphs, as it leaves out the margins at its edges.
+  double _gapAbove(int index, double em) {
+    if (index == 0) {
+      return Spacing.large;
+    }
+    final block = blocks[index];
+    if (!bookStyle) {
+      return block.startsChapter ? Spacing.large * 2 : em;
+    }
+    if (block.layout.hidden) {
+      return 0;
+    }
+    final before = blocks[index - 1].layout;
+    final margin =
+        math.max(
+          before.hidden ? 0.0 : before.marginBottom,
+          block.layout.marginTop,
+        ) *
+        em;
+    return block.startsChapter ? math.max(Spacing.large * 2, margin) : margin;
+  }
 
   double _gapBelow(int index) => index == blocks.length - 1 ? Spacing.large : 0;
 
   /// For each block, a guess at how tall it is: so many lines, with as many characters to a line
-  /// as the book's own text makes when wrapped to [textWidth] in [textStyle] — lines break between
-  /// words, so none is filled to the end.
+  /// as the book's own text makes when wrapped to [textWidth] in [textStyle] at the block's size —
+  /// lines break between words, so none is filled to the end — and the gaps as [_gapAbove] leaves
+  /// them.
   List<double> _guessedHeights(
     BuildContext context,
     TextStyle textStyle,
+    double em,
     double textWidth,
   ) {
     final sample = [for (final block in blocks.take(100)) _textOf(block.html)]
@@ -646,22 +833,42 @@ class _Blocks extends StatelessWidget {
     final text = sample.isEmpty
         ? ' '
         : sample.substring(0, math.min(sample.length, 2000));
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: textStyle),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: textWidth);
-    final sampleLines = painter.computeLineMetrics().length;
-    final perLine = text.length / sampleLines;
-    final lineHeight = painter.height / sampleLines;
-    painter.dispose();
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+
+    /// The sample's characters to a line and a line's height, at [size] times the text's size.
+    ({double perLine, double lineHeight}) linesAt(double size) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: textStyle.copyWith(fontSize: textStyle.fontSize! * size),
+        ),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout(maxWidth: textWidth);
+      final count = painter.computeLineMetrics().length;
+      final lines = (
+        perLine: text.length / count,
+        lineHeight: painter.height / count,
+      );
+      painter.dispose();
+      return lines;
+    }
+
+    final measured = <double, ({double perLine, double lineHeight})>{};
+    double heightOf(_Block block) {
+      if (bookStyle && block.layout.hidden) {
+        return 0;
+      }
+      final size = bookStyle ? block.layout.sizeFactor : 1.0;
+      final lines = measured.putIfAbsent(size, () => linesAt(size));
+      return math.max(1, (block.textLength / lines.perLine).ceil()) *
+          lines.lineHeight;
+    }
 
     return [
       for (var index = 0; index < blocks.length; index++)
-        _gapAbove(index, textStyle) +
-            math.max(1, (blocks[index].textLength / perLine).ceil()) *
-                lineHeight +
-            _gapBelow(index),
+        _gapAbove(index, em) + heightOf(blocks[index]) + _gapBelow(index),
     ];
   }
 }
@@ -673,12 +880,97 @@ String _textOf(String html) =>
 final _tag = RegExp('<[^>]*>');
 final _whiteSpace = RegExp(r'\s+');
 
-/// Gives an `<img>` its picture from the book's own archive, and any other picture none.
-class _BookPictures extends WidgetFactory {
-  _BookPictures(this._book, this._width);
+/// What the book's stylesheets give [element], as its `data-book-style` carries them, for a page
+/// that is [dark] or light: on a dark one the book's text colours and backgrounds give way to the
+/// app's, and a link keeps the app's colour either way; a font the book brings is named as it was
+/// loaded ([fontName]).
+Map<String, String>? _bookStyleOf(
+  dom.Element element, {
+  required bool dark,
+  required String? Function(String family) fontName,
+}) {
+  final written = element.attributes['data-book-style'];
+  if (written == null) {
+    return null;
+  }
+  final styles = <String, String>{};
+  for (final declaration in written.split(';')) {
+    final colon = declaration.indexOf(':');
+    if (colon < 0) {
+      continue;
+    }
+    final property = declaration.substring(0, colon).trim();
+    final value = declaration.substring(colon + 1).trim();
+    final dropped = switch (property) {
+      'color' => dark || element.localName == 'a',
+      'background-color' => dark,
+      _ => false,
+    };
+    if (!dropped && value.isNotEmpty) {
+      styles[property] = property == 'font-family'
+          ? _loadedFamilies(value, fontName)
+          : value;
+    }
+  }
+  return styles;
+}
+
+/// The font families of a `font-family` [value], each the book brings named as it was loaded,
+/// quoted, so the text shows in the book's own font.
+String _loadedFamilies(
+  String value,
+  String? Function(String family) fontName,
+) => [
+  for (final family in value.split(','))
+    switch (fontName(_unquoted(family.trim()))) {
+      final loaded? => '"$loaded"',
+      null => family.trim(),
+    },
+].join(', ');
+
+String _unquoted(String family) =>
+    family.length >= 2 &&
+        (family.startsWith('"') && family.endsWith('"') ||
+            family.startsWith("'") && family.endsWith("'"))
+    ? family.substring(1, family.length - 1)
+    : family;
+
+/// Gives an `<img>` its picture from the book's own archive, and any other picture none; and draws
+/// a first line's `text-indent`, which `HtmlWidget` leaves out, in parts of [_rem], the text's base
+/// size on screen.
+class _BookFactory extends WidgetFactory {
+  _BookFactory(this._book, this._width, this._rem);
 
   final EpubBook _book;
   final int _width;
+  final double _rem;
+
+  @override
+  void parseStyle(BuildTree tree, css.Declaration style) {
+    if (style.property != 'text-indent') {
+      super.parseStyle(tree, style);
+      return;
+    }
+    final expression = style.expression;
+    final term = expression is css.Expressions
+        ? expression.expressions.singleOrNull
+        : null;
+    if (term is! css.RemTerm) {
+      return;
+    }
+    final width = (term.value as num).toDouble() * _rem;
+    if (width > 0) {
+      tree.register(
+        BuildOp.v2(
+          debugLabel: 'text-indent',
+          onParsed: (tree) {
+            tree.prepend(WidgetBit.inline(tree, SizedBox(width: width)));
+            return tree;
+          },
+        ),
+      );
+    }
+  }
 
   @override
   ImageProvider? imageProviderFromNetwork(String url) {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -45,9 +46,64 @@ class TocEntry {
       '${children.isEmpty ? '' : ', $children'})';
 }
 
-/// A chapter as the flowing reader shows it: its blocks of HTML, and the block each anchor in it
-/// lands on.
-typedef ChapterBlocks = ({List<String> blocks, Map<String, int> anchors});
+/// A chapter as the flowing reader shows it: its blocks of HTML, the block each anchor in it lands
+/// on, how each block sits among the others, and the highest printed page it marks.
+typedef ChapterBlocks = ({
+  List<String> blocks,
+  Map<String, int> anchors,
+  List<BlockLayout> layouts,
+  int? lastPage,
+});
+
+/// How a block sits among the others: the room its book leaves above and below it, in parts of
+/// the book's base text size; whether the book hides it; its text's size, as a part of the base
+/// size; and the printed page it starts on, as the book labels its pages.
+@immutable
+class BlockLayout {
+  const BlockLayout({
+    this.marginTop = 0,
+    this.marginBottom = 0,
+    this.hidden = false,
+    this.sizeFactor = 1,
+    this.page,
+  });
+
+  final double marginTop;
+  final double marginBottom;
+  final bool hidden;
+  final double sizeFactor;
+
+  /// Null before the chapter's first page mark, and in a book without any.
+  final String? page;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BlockLayout &&
+      other.marginTop == marginTop &&
+      other.marginBottom == marginBottom &&
+      other.hidden == hidden &&
+      other.sizeFactor == sizeFactor &&
+      other.page == page;
+
+  @override
+  int get hashCode =>
+      Object.hash(marginTop, marginBottom, hidden, sizeFactor, page);
+
+  @override
+  String toString() =>
+      'BlockLayout($marginTop, $marginBottom'
+      '${hidden ? ', hidden' : ''}, ×$sizeFactor${page == null ? '' : ', page $page'})';
+}
+
+/// [value] as CSS writes a number: at most four decimals, and none it doesn't need — 0.625, 1.5,
+/// 2.
+String cssNumber(double value) {
+  final fixed = value.toStringAsFixed(4);
+  final trimmed = fixed.contains('.')
+      ? fixed.replaceFirst(RegExp(r'\.?0+$'), '')
+      : fixed;
+  return trimmed == '-0' ? '0' : trimmed;
+}
 
 /// What a book's stylesheets give one element of a flowing chapter, in the CSS an HTML widget
 /// reads.
@@ -183,14 +239,17 @@ class EpubBook {
   Uint8List? read(String path) => _bytesAt(_archive, path);
 
   /// What chapter [index]'s `<body>` holds, as blocks of HTML in reading order — paragraphs,
-  /// headings, lists — each inside the tags of the elements that wrap it, so their styles still
-  /// apply.
+  /// headings, lists, boxes — each inside the tags of the elements that wrap it, so their styles
+  /// still apply.
   List<String> chapterBlocks(int index) => chapter(index).blocks;
 
   /// Chapter [index] as [chapterBlocks] makes it, with the block each anchor in it lands on — an
   /// element's `id`, an `<a>`'s `name`: the block that holds it, or for one that holds no text,
-  /// such as a page marker or a wrapper's start, the first block after it.
-  ChapterBlocks chapter(int index) {
+  /// such as a page marker or a wrapper's start, the first block after it — and how each block
+  /// sits among the others. With a [styler], each element carries what the book's stylesheets
+  /// give it in a `data-book-style` attribute, each block is wrapped in what `<body>` passes on,
+  /// and a box its stylesheets frame stays one block.
+  ChapterBlocks chapter(int index, {ChapterStyler? styler}) {
     final text = utf8.decode(read(chapters[index])!, allowMalformed: true);
     final XmlDocument document;
     try {
@@ -205,30 +264,36 @@ class EpubBook {
       final body = html.parse(text).body;
       final inner = body?.innerHtml.trim() ?? '';
       if (body == null || inner.isEmpty) {
-        return (blocks: const [], anchors: const {});
+        return _noBlocks;
       }
       return (
         blocks: [inner],
         anchors: {
           for (final element in body.querySelectorAll('[id]')) element.id: 0,
         },
+        layouts: const [BlockLayout()],
+        lastPage: null,
       );
     }
     final body = document.rootElement.childElements
         .where((element) => element.localName == 'body')
         .firstOrNull;
     if (body == null) {
-      return (blocks: const [], anchors: const {});
+      return _noBlocks;
     }
     // Written for an HTML parser to read again, which ignores `/>` on an element that can hold
     // content.
     for (final element in body.descendantElements) {
       element.isSelfClosing = _voidElements.contains(element.localName);
     }
-    final made = _Chapter();
-    _addBlocks(body, '', '', made);
+    final path = chapters[index];
+    final made = _Chapter(switch (styler) {
+      final styler? => (element) => styler.styleOf(element, path),
+      null => null,
+    });
+    _addBlocks(body, const [], made);
     made.endWithWaiting();
-    return (blocks: made.blocks, anchors: made.anchors);
+    return made.finish(body);
   }
 
   List<TocEntry> _readToc() {
@@ -262,79 +327,530 @@ class EpubBook {
   void close() => _input.closeSync();
 }
 
-/// A chapter's blocks as they are made, and the block each anchor lands on.
+const ChapterBlocks _noBlocks = (
+  blocks: [],
+  anchors: {},
+  layouts: [],
+  lastPage: null,
+);
+
+/// A block as it is found: the wrappers around it, outermost first, and what it holds — a block
+/// element, or the loose text and inline elements between blocks — with the page marks met before
+/// it outside any block.
+typedef _Found = ({
+  List<XmlElement> around,
+  List<XmlNode> nodes,
+  bool loose,
+  List<String> marksBefore,
+});
+
+/// A chapter's blocks as they are found, and the block each anchor lands on; once every block is
+/// found, their HTML and how they sit among the others.
 class _Chapter {
-  final blocks = <String>[];
+  _Chapter(this._styleOf);
+
+  /// What the book's stylesheets give an element; null while the chapter is split without them.
+  final ElementStyle Function(XmlElement element)? _styleOf;
+
+  final _found = <_Found>[];
   final anchors = <String, int>{};
 
-  /// Anchors met before any block to hold them: they land on the next one.
+  /// Anchors and page marks met before any block to hold them: they land on the next one.
   final _waiting = <String>[];
+  final _waitingMarks = <String>[];
 
-  /// Adds a block holding the anchors [inside], which the waiting ones land on too.
-  void add(String block, Iterable<String> inside) {
-    final index = blocks.length;
-    blocks.add(block);
+  /// Whether [element], an element that only groups blocks, stays one block: an `aside`, or a box
+  /// its stylesheets frame with a border or a background — unless it holds more text than a block
+  /// should.
+  bool keepsWhole(XmlElement element) {
+    final styleOf = _styleOf;
+    return (element.localName == 'aside' ||
+            (styleOf != null && _framed(styleOf(element)))) &&
+        _textOf(element).length <= _wholeBoxText;
+  }
+
+  /// Adds a block of [nodes] inside the wrappers [around], holding the anchors [inside], which the
+  /// waiting ones land on too.
+  void add(
+    List<XmlElement> around,
+    List<XmlNode> nodes,
+    Iterable<String> inside, {
+    required bool loose,
+  }) {
+    final index = _found.length;
+    _found.add((
+      around: around,
+      nodes: nodes,
+      loose: loose,
+      marksBefore: [..._waitingMarks],
+    ));
     for (final anchor in [..._waiting, ...inside]) {
       // The first of two equal ids is the one a link finds.
       anchors.putIfAbsent(anchor, () => index);
     }
     _waiting.clear();
+    _waitingMarks.clear();
   }
 
-  void wait(Iterable<String> anchors) => _waiting.addAll(anchors);
+  /// Keeps the anchors [inside] what makes no block, and the page marks in the [skipped] nodes, for
+  /// the next block.
+  void wait(Iterable<String> inside, [Iterable<XmlNode> skipped = const []]) {
+    _waiting.addAll(inside);
+    _waitingMarks.addAll(skipped.expand(_marksIn));
+  }
 
   /// Lands the anchors after the last block on it.
   void endWithWaiting() {
-    if (blocks.isNotEmpty) {
+    if (_found.isNotEmpty) {
       for (final anchor in _waiting) {
-        anchors.putIfAbsent(anchor, () => blocks.length - 1);
+        anchors.putIfAbsent(anchor, () => _found.length - 1);
       }
     }
     _waiting.clear();
   }
+
+  /// The blocks' HTML in order, and how each sits among the others, the chapter's body being
+  /// [body].
+  ChapterBlocks finish(XmlElement body) {
+    final styleOf = _styleOf;
+    // The block each wrapper starts with and ends with.
+    final firstIn = Map<XmlElement, int>.identity();
+    final lastIn = Map<XmlElement, int>.identity();
+    for (final (index, found) in _found.indexed) {
+      for (final wrapper in found.around) {
+        firstIn.putIfAbsent(wrapper, () => index);
+        lastIn[wrapper] = index;
+      }
+    }
+    final blocks = <String>[];
+    final layouts = <BlockLayout>[];
+    String? page;
+    int? lastPage;
+    for (final (index, found) in _found.indexed) {
+      // The page a block starts on: the last mark before its first text, in it or before it; a
+      // mark after that counts for the blocks after it.
+      for (final mark in found.marksBefore) {
+        page = mark;
+      }
+      String? startsOn;
+      var seenText = false;
+      for (final node in found.nodes) {
+        for (final (mark, isText) in _marksAndText(node)) {
+          if (mark != null) {
+            page = mark;
+          } else if (isText && !seenText) {
+            seenText = true;
+            startsOn = page;
+          }
+        }
+      }
+      if (!seenText) {
+        startsOn = page;
+      }
+      for (final mark in [
+        ...found.marksBefore,
+        for (final node in found.nodes) ..._marksIn(node),
+      ]) {
+        if (int.tryParse(mark) case final number?) {
+          lastPage = lastPage == null ? number : math.max(lastPage, number);
+        }
+      }
+      if (styleOf == null) {
+        blocks.add(_plainHtml(found));
+        layouts.add(BlockLayout(page: startsOn));
+      } else {
+        blocks.add(_styledHtml(found, body, styleOf));
+        layouts.add(
+          _layoutOf(found, index, body, firstIn, lastIn, styleOf, startsOn),
+        );
+      }
+    }
+    return (
+      blocks: blocks,
+      anchors: anchors,
+      layouts: layouts,
+      lastPage: lastPage,
+    );
+  }
 }
 
-/// Adds what [parent] holds to [chapter], each block written between [opening] and [closing], the
-/// tags of the elements around it. A wrapper such as `<section>` is opened up into the blocks
-/// inside it; loose text and inline elements between blocks become a block of their own.
-void _addBlocks(
-  XmlElement parent,
-  String opening,
-  String closing,
-  _Chapter chapter,
+/// [found] as it is written without the book's stylesheets: inside its wrappers' tags as the book
+/// writes them.
+String _plainHtml(_Found found) {
+  final opening = [for (final wrapper in found.around) _openTag(wrapper, null)];
+  final closing = [
+    for (final wrapper in found.around.reversed) '</${wrapper.name.qualified}>',
+  ];
+  return '${opening.join()}${found.nodes.map((node) => node.toXmlString()).join()}'
+      '${closing.join()}';
+}
+
+/// [found] with what the book's stylesheets give each element in its `data-book-style`: whole for
+/// an element of the block; for a wrapper repeated around each of its blocks, only what it passes
+/// on and what lies beside the text — its vertical room is the gap around its first and last
+/// block, and a frame stays only on a box kept whole. The block is wrapped in what `<body>` passes
+/// on.
+String _styledHtml(
+  _Found found,
+  XmlElement body,
+  ElementStyle Function(XmlElement element) styleOf,
 ) {
+  for (final node in found.nodes) {
+    if (node is XmlElement) {
+      for (final element in [node, ...node.descendantElements]) {
+        _writeStyle(element, _ownStyle(element, styleOf));
+      }
+    }
+  }
+  // Loose text takes the indent of the element it lies in.
+  final startsWithText = found.loose && _nodesStartWithText(found.nodes);
+  final opening = [
+    for (final (index, wrapper) in found.around.indexed)
+      _openTag(wrapper, {
+        for (final MapEntry(:key, :value) in styleOf(
+          wrapper,
+        ).declarations.entries)
+          if (_passedOn.contains(key) || _besideText.contains(key)) key: value,
+        if (startsWithText && index == found.around.length - 1)
+          ..._indentOf(wrapper, styleOf),
+      }),
+  ];
+  final closing = [
+    for (final wrapper in found.around.reversed) '</${wrapper.name.qualified}>',
+  ];
+  final passedOn = {
+    ..._bodyPassesOn(body, styleOf),
+    if (startsWithText && found.around.isEmpty) ..._indentOf(body, styleOf),
+  };
+  final content =
+      '${opening.join()}${found.nodes.map((node) => node.toXmlString()).join()}'
+      '${closing.join()}';
+  return passedOn.isEmpty
+      ? content
+      : '<div ${XmlAttribute(XmlName.parts(_styleAttribute), _written(passedOn))}>'
+            '$content</div>';
+}
+
+/// What `<body>` — and `<html>` around it — pass on to every block: the declarations children
+/// inherit, its font size against the book's base one.
+Map<String, String> _bodyPassesOn(
+  XmlElement body,
+  ElementStyle Function(XmlElement element) styleOf,
+) {
+  final style = styleOf(body);
+  return {
+    for (final element in [?body.parentElement, body])
+      for (final MapEntry(:key, :value) in styleOf(
+        element,
+      ).declarations.entries)
+        if (_passedOn.contains(key) && key != 'font-size') key: value,
+    if (style.fontSize != 16)
+      'font-size': '${cssNumber(style.fontSize / 16)}em',
+  };
+}
+
+/// [element]'s own declarations, with the indent of its first line where it starts with text.
+Map<String, String> _ownStyle(
+  XmlElement element,
+  ElementStyle Function(XmlElement element) styleOf,
+) => {
+  ...styleOf(element).declarations,
+  if (_blockLevel.contains(element.localName) && _startsWithText(element))
+    ..._indentOf(element, styleOf),
+};
+
+/// [element]'s `text-indent` in parts of the book's base size, `rem`: the reader draws it itself,
+/// at its own text size. None for no positive one.
+Map<String, String> _indentOf(
+  XmlElement element,
+  ElementStyle Function(XmlElement element) styleOf,
+) {
+  final style = styleOf(element);
+  return switch (style.textIndent) {
+    final indent? when indent > 0 => {
+      'text-indent': '${cssNumber(indent * style.fontSize / 16)}rem',
+    },
+    _ => const {},
+  };
+}
+
+/// Sets [declarations] as [element]'s `data-book-style`, or takes it away for none.
+void _writeStyle(XmlElement element, Map<String, String> declarations) {
+  element.removeAttribute(_styleAttribute);
+  if (declarations.isNotEmpty) {
+    element.setAttribute(_styleAttribute, _written(declarations));
+  }
+}
+
+/// The tag that opens [wrapper] around a block, its own `data-book-style` replaced by
+/// [declarations]; with none, the book's attributes alone.
+String _openTag(XmlElement wrapper, Map<String, String>? declarations) {
+  final attributes = [
+    for (final attribute in wrapper.attributes)
+      if (attribute.name.qualified != _styleAttribute) ' $attribute',
+    if (declarations != null && declarations.isNotEmpty)
+      ' ${XmlAttribute(XmlName.parts(_styleAttribute), _written(declarations))}',
+  ];
+  return '<${wrapper.name.qualified}${attributes.join()}>';
+}
+
+/// [declarations] as a `style` attribute writes them.
+String _written(Map<String, String> declarations) =>
+    [for (final MapEntry(:key, :value) in declarations.entries) '$key: $value']
+        .join('; ');
+
+/// How [found] — block [index] of the chapter whose body is [body] — sits among the others: the
+/// room above it, the largest top margin along the elements that start where it does, from the
+/// outermost wrapper it is the first block of to the first element inside its own that no border
+/// or padding closes off, and likewise the room below it; hidden when it or a wrapper around it
+/// doesn't display; its text's size; and the [page] it starts on.
+BlockLayout _layoutOf(
+  _Found found,
+  int index,
+  XmlElement body,
+  Map<XmlElement, int> firstIn,
+  Map<XmlElement, int> lastIn,
+  ElementStyle Function(XmlElement element) styleOf,
+  String? page,
+) {
+  final element = found.loose ? null : found.nodes.single as XmlElement;
+  double room(String side, Map<XmlElement, int> edgeIn, {required bool first}) {
+    final chain = [
+      ...found.around.skipWhile((wrapper) => edgeIn[wrapper] != index),
+      if (element != null) ..._edgeChain(element, first: first),
+    ];
+    var widest = 0.0;
+    for (final link in chain) {
+      final style = styleOf(link);
+      final margin = switch (style.declarations['margin-$side']) {
+        final declared? => _pixels(declared, style.fontSize),
+        null => _defaultMargin(link.localName, top: first) * style.fontSize,
+      };
+      widest = math.max(widest, margin);
+      if (_closes(style, side)) {
+        break;
+      }
+    }
+    return widest / 16;
+  }
+
+  return BlockLayout(
+    marginTop: room('top', firstIn, first: true),
+    marginBottom: room('bottom', lastIn, first: false),
+    hidden: [
+      ...found.around,
+      ?element,
+    ].any((link) => styleOf(link).declarations['display'] == 'none'),
+    sizeFactor:
+        styleOf(element ?? found.around.lastOrNull ?? body).fontSize / 16,
+    page: page,
+  );
+}
+
+/// [element], then the element inside it that starts it — or ends it, unless [first] — then the
+/// one inside that, as long as each is a block with no text before it, or after it.
+Iterable<XmlElement> _edgeChain(
+  XmlElement element, {
+  required bool first,
+}) sync* {
+  XmlElement? link = element;
+  while (link != null) {
+    yield link;
+    XmlElement? inner;
+    for (final node in first ? link.children : link.children.reversed) {
+      if (node is XmlText || node is XmlCDATA) {
+        if ((node.value ?? '').trim().isNotEmpty) {
+          break;
+        }
+      } else if (node is XmlElement) {
+        if (_blockLevel.contains(node.localName)) {
+          inner = node;
+          break;
+        }
+        if (!_isEmpty(node)) {
+          break;
+        }
+      }
+    }
+    link = inner;
+  }
+}
+
+/// The margin an HTML widget gives [tag] of its own until a book sets one, at its top or else its
+/// bottom, in em of the element's font size.
+double _defaultMargin(String tag, {required bool top}) => switch (tag) {
+  'p' || 'h3' || 'figure' || 'blockquote' || 'ul' || 'ol' => 1,
+  'h1' => 0.67,
+  'h2' => 0.83,
+  'h4' => 1.33,
+  'h5' => 1.67,
+  'h6' => 2.33,
+  'hr' => 0.5,
+  'dd' => top ? 0 : 1,
+  _ => 0,
+};
+
+/// A margin, as the stylesheets give it, in CSS pixels at [fontSize]; none for anything but em and
+/// 0, and for a negative one.
+double _pixels(String? margin, double fontSize) {
+  if (margin == null || !margin.endsWith('em')) {
+    return 0;
+  }
+  final value = double.tryParse(margin.substring(0, margin.length - 2));
+  return value == null || value < 0 ? 0 : value * fontSize;
+}
+
+/// Whether a border or padding on [side] of an element styled [style] keeps the margins inside it
+/// apart from those outside.
+bool _closes(ElementStyle style, String side) =>
+    _visibleBorder(style.declarations['border-$side']) ||
+    _pixels(style.declarations['padding-$side'], style.fontSize) > 0;
+
+/// Whether [style] frames its element: a border that shows, or a background with a colour.
+bool _framed(ElementStyle style) =>
+    [
+      for (final side in const ['top', 'right', 'bottom', 'left'])
+        style.declarations['border-$side'],
+    ].any(_visibleBorder) ||
+    switch (style.declarations['background-color']) {
+      null || 'transparent' => false,
+      // An `rgba()` whose alpha is 0 lets everything through.
+      final color => !RegExp(r',\s*0\)$').hasMatch(color),
+    };
+
+/// Whether [border], a border's declaration, draws a line.
+bool _visibleBorder(String? border) {
+  if (border == null) {
+    return false;
+  }
+  final words = border.split(_whiteSpace).toSet();
+  return !words.contains('none') &&
+      !words.contains('hidden') &&
+      !(words.length == 1 && words.single == '0');
+}
+
+/// Whether [element]'s first line begins with its text: the first thing in it that shows is text,
+/// not a picture or a block of its own.
+bool _startsWithText(XmlElement element) =>
+    _nodesStartWithText(element.children);
+
+bool _nodesStartWithText(Iterable<XmlNode> nodes) {
+  for (final node in nodes) {
+    switch (node) {
+      case XmlText() || XmlCDATA():
+        if ((node.value ?? '').trim().isNotEmpty) {
+          return true;
+        }
+      case XmlElement():
+        if (_blockLevel.contains(node.localName) ||
+            _pictures.contains(node.localName)) {
+          return false;
+        }
+        if (!_isEmpty(node)) {
+          return _startsWithText(node);
+        }
+    }
+  }
+  return false;
+}
+
+/// Whether [element] puts nothing on the page: no text, and no picture or rule.
+bool _isEmpty(XmlElement element) =>
+    !_pictures.contains(element.localName) &&
+    !element.descendants.any(
+      (node) => switch (node) {
+        XmlText() || XmlCDATA() => (node.value ?? '').trim().isNotEmpty,
+        XmlElement() => _pictures.contains(node.localName),
+        _ => false,
+      },
+    );
+
+/// The pages [node] marks, in order.
+Iterable<String> _marksIn(XmlNode node) =>
+    _marksAndText(node).map((step) => step.$1).nonNulls;
+
+/// What [node] holds in reading order, as far as a page goes: each page mark's label, and each
+/// stretch of text or picture that shows; a mark's own text is its label, not text on the page.
+Iterable<(String?, bool)> _marksAndText(XmlNode node) sync* {
+  switch (node) {
+    case XmlText() || XmlCDATA():
+      if ((node.value ?? '').trim().isNotEmpty) {
+        yield (null, true);
+      }
+    case XmlElement():
+      if (_pageMark(node) case final label?) {
+        yield (label, false);
+        return;
+      }
+      if (_pictures.contains(node.localName)) {
+        yield (null, true);
+      }
+      for (final child in node.children) {
+        yield* _marksAndText(child);
+      }
+  }
+}
+
+/// The page [element] marks — `epub:type="pagebreak"` or `role="doc-pagebreak"` — by its `title`,
+/// else its text, else its `aria-label`; null for an element that marks none.
+String? _pageMark(XmlElement element) {
+  final types =
+      (element.getAttribute('type', namespaceUri: _opsNamespace) ?? '').split(
+        _whiteSpace,
+      );
+  if (!types.contains('pagebreak') &&
+      element.getAttribute('role') != 'doc-pagebreak') {
+    return null;
+  }
+  for (final label in [
+    element.getAttribute('title'),
+    element.innerText,
+    element.getAttribute('aria-label'),
+  ]) {
+    final trimmed = label?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return null;
+}
+
+/// [element]'s text, its white space one space.
+String _textOf(XmlElement element) => _collapsed(element.innerText);
+
+/// Adds what [parent] holds to [chapter], each block inside the wrappers [around] it, outermost
+/// first. A wrapper such as `<section>` is opened up into the blocks inside it, unless it stays one
+/// block ([_Chapter.keepsWhole]); loose text and inline elements between blocks become a block of
+/// their own; a block element that puts nothing on the page makes none.
+void _addBlocks(XmlElement parent, List<XmlElement> around, _Chapter chapter) {
   final loose = <XmlNode>[];
   void addLoose() {
     final inside = [for (final node in loose) ..._anchorsIn(node)];
     if (loose.any(_shows)) {
-      chapter.add(
-        '$opening${loose.map((node) => node.toXmlString()).join()}$closing',
-        inside,
-      );
+      chapter.add(around, [...loose], inside, loose: true);
     } else {
-      chapter.wait(inside);
+      chapter.wait(inside, loose);
     }
     loose.clear();
   }
 
   for (final node in parent.children) {
-    if (node is XmlElement && _wrappers.contains(node.localName)) {
+    if (node is XmlElement &&
+        _wrappers.contains(node.localName) &&
+        !chapter.keepsWhole(node)) {
       addLoose();
       // The wrapper's own anchor lands on its first block.
       chapter.wait(_anchorsOf(node));
-      final attributes = node.attributes
-          .map((attribute) => ' $attribute')
-          .join();
-      final name = node.name.qualified;
-      _addBlocks(
-        node,
-        '$opening<$name$attributes>',
-        '</$name>$closing',
-        chapter,
-      );
-    } else if (node is XmlElement && _blockElements.contains(node.localName)) {
+      _addBlocks(node, [...around, node], chapter);
+    } else if (node is XmlElement &&
+        (_blockElements.contains(node.localName) ||
+            _wrappers.contains(node.localName))) {
       addLoose();
-      chapter.add('$opening${node.toXmlString()}$closing', _anchorsIn(node));
+      if (_isEmpty(node)) {
+        chapter.wait(_anchorsIn(node), [node]);
+      } else {
+        chapter.add(around, [node], _anchorsIn(node), loose: false);
+      }
     } else {
       loose.add(node);
     }
@@ -527,6 +1043,53 @@ const _blockElements = {
   'pre',
   'table',
   'ul',
+};
+
+/// What a box may hold and still stay one block: about a screen of text on a phone, so no block
+/// gets longer than a reader takes in at once.
+const _wholeBoxText = 3000;
+
+/// The attribute a split chapter's elements carry their book's styles in.
+const _styleAttribute = 'data-book-style';
+
+/// The properties an element passes on to the elements inside it.
+const _passedOn = {
+  'color',
+  'direction',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-weight',
+  'line-height',
+  'text-align',
+  'white-space',
+};
+
+/// The properties that lie beside the text, which a wrapper keeps around each of its blocks.
+const _besideText = {
+  'margin-left',
+  'margin-right',
+  'padding-left',
+  'padding-right',
+  'width',
+  'max-width',
+  'min-width',
+};
+
+/// The elements that show something without text.
+const _pictures = {'img', 'svg', 'image', 'hr', 'video', 'math', 'object'};
+
+/// The elements that lay their content out as a block of its own.
+final _blockLevel = {
+  ..._wrappers,
+  ..._blockElements,
+  'li',
+  'dd',
+  'dt',
+  'figcaption',
+  'caption',
+  'td',
+  'th',
 };
 
 /// HTML's elements that never hold content: `<br></br>` would be read as two line breaks.

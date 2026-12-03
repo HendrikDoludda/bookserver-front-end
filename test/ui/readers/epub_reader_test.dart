@@ -10,6 +10,7 @@ import 'package:bookserver/ui/epub_image.dart';
 import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/readers/anchored_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
+import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
@@ -1219,4 +1220,422 @@ void main() {
       ]);
     },
   );
+
+  group("the book's own style", () {
+    /// A flowing EPUB of one chapter whose body holds [body], its stylesheet [css]; [files] are
+    /// more of its files, such as fonts, and [package] its package file, contents and all.
+    List<int> styledBook(
+      String body,
+      String css, {
+      Map<String, Object> files = const {},
+    }) => epubBytes({
+      'META-INF/container.xml': containerXml(),
+      'OEBPS/content.opf': packageXml({'one': 'one.xhtml'}, ['one']),
+      'OEBPS/one.xhtml': chapterXhtml(body),
+      'OEBPS/style.css': css,
+      ...files,
+    });
+
+    Finder text(String text) => find.text(text, findRichText: true);
+
+    double emOf(WidgetTester tester) =>
+        Theme.of(tester.element(find.byType(Scrollable).last))
+            .textTheme
+            .bodyLarge!
+            .fontSize! *
+        MediaQuery.textScalerOf(tester.element(find.byType(Scrollable).last))
+            .scale(1);
+
+    /// The room between the text [above] and the text [below] it.
+    double gap(WidgetTester tester, String above, String below) =>
+        tester.getRect(text(below)).top - tester.getRect(text(above)).bottom;
+
+    /// The style the text [shown] is drawn in, its spans' styles merged.
+    TextStyle styleOfText(WidgetTester tester, String shown) {
+      final rich = tester.widget<RichText>(text(shown));
+      TextStyle? found;
+      void visit(InlineSpan span, TextStyle inherited) {
+        final style = inherited.merge(span.style);
+        if (span is TextSpan) {
+          if (span.text?.contains(shown) ?? false) {
+            found ??= style;
+          }
+          for (final child in span.children ?? const <InlineSpan>[]) {
+            visit(child, style);
+          }
+        }
+      }
+
+      visit(rich.text, const TextStyle());
+      return found!;
+    }
+
+    /// Whether anything on screen is filled with [color].
+    bool filledWith(Color color) => find
+        .byWidgetPredicate(
+          (widget) => switch (widget) {
+            DecoratedBox(:final BoxDecoration decoration) =>
+              decoration.color == color,
+            Container(:final BoxDecoration decoration) =>
+              decoration.color == color,
+            ColoredBox(color: final filled) => filled == color,
+            _ => false,
+          },
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    testWidgets("the gap above a block is the larger of the margins the book gives it and the block "
+        'before it; in the plain style, 1 em', (tester) async {
+      await openReader(
+        tester,
+        fileServer(
+          () async => file(
+            styledBook(
+              '<p>One</p><p>Two</p><p class="far">Three</p>',
+              'p { margin: 0 } .far { margin-top: 2em }',
+            ),
+          ),
+        ),
+        text('One'),
+      );
+      final em = emOf(tester);
+
+      expect(gap(tester, 'One', 'Two'), moreOrLessEquals(0));
+      expect(gap(tester, 'Two', 'Three'), moreOrLessEquals(2 * em));
+
+      await tester.tap(find.byTooltip(english.text('reader.plain_style')));
+      await tester.pumpAndSettle();
+
+      expect(gap(tester, 'One', 'Two'), moreOrLessEquals(em));
+      expect(gap(tester, 'Two', 'Three'), moreOrLessEquals(em));
+    });
+
+    testWidgets("the gaps grow with the system's text size, as the text does", (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await openReader(
+        tester,
+        fileServer(
+          () async => file(
+            styledBook(
+              '<p>One</p><p class="far">Two</p>',
+              'p { margin: 0 } .far { margin-top: 2em }',
+            ),
+          ),
+        ),
+        text('One'),
+      );
+      final size = Theme.of(tester.element(find.byType(Scrollable).last))
+          .textTheme
+          .bodyLarge!
+          .fontSize!;
+
+      expect(gap(tester, 'One', 'Two'), moreOrLessEquals(2 * size * 1.5));
+
+      await tester.tap(find.byTooltip(english.text('reader.plain_style')));
+      await tester.pumpAndSettle();
+
+      expect(gap(tester, 'One', 'Two'), moreOrLessEquals(size * 1.5));
+    });
+
+    testWidgets(
+      'a block the book hides takes no room; the plain style shows it',
+      (tester) async {
+        await openReader(
+          tester,
+          fileServer(
+            () async => file(
+              styledBook(
+                '<p>One</p><p class="hide">Hidden</p><p>Two</p>',
+                'p { margin: 1em 0 } .hide { display: none }',
+              ),
+            ),
+          ),
+          text('One'),
+        );
+        final em = emOf(tester);
+
+        expect(text('Hidden'), findsNothing);
+        expect(gap(tester, 'One', 'Two'), moreOrLessEquals(em));
+
+        await tester.tap(find.byTooltip(english.text('reader.plain_style')));
+        await tester.pumpAndSettle();
+
+        expect(text('Hidden'), findsOneWidget);
+      },
+    );
+
+    testWidgets("a book's fonts load before its first block shows, and its text shows in them, at the "
+        'size the book gives it', (tester) async {
+      final loading = Completer<void>();
+      final loads = <(String, int)>[];
+      EpubReader.loadFontForTests = (family, files) {
+        loads.add((family, files.length));
+        return loading.future;
+      };
+      addTearDown(() => EpubReader.loadFontForTests = null);
+      final server = fileServer(
+        () async => file(
+          styledBook(
+            '<h1 class="title">Title</h1><p>Text</p>',
+            '''
+@font-face { font-family: "Gotham"; src: url(fonts/gotham.ttf) }
+.title { font-family: "Gotham", sans-serif; font-size: 140% }''',
+            files: {
+              'OEBPS/fonts/gotham.ttf': [1, 2, 3],
+            },
+          ),
+        ),
+      );
+
+      await openReader(tester, server, find.text('never shown'));
+
+      expect(loads, [('book7-Gotham', 1)]);
+      expect(text('Title'), findsNothing, reason: 'waiting for its font');
+      loading.complete();
+      await runUntil(tester, text('Title'));
+      final title = styleOfText(tester, 'Title');
+      expect(title.fontFamily, 'book7-Gotham');
+      expect(title.fontSize, moreOrLessEquals(emOf(tester) * 1.4));
+    });
+
+    testWidgets("on a light page the book's colours show; on a dark one the app's, without the book's "
+        'backgrounds; a link keeps the app\'s colour on both', (tester) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      const red = Color(0xFFFF0000);
+      const green = Color(0xFF00FF00);
+      const blue = Color(0xFF3333FF);
+      final server = fileServer(
+        () async => file(
+          styledBook(
+            '<p class="red">Red text</p><p><a href="one.xhtml">A link</a></p>',
+            '.red { color: #ff0000; background-color: #00ff00 } a { color: #3333ff }',
+          ),
+        ),
+      );
+
+      await openReader(tester, server, text('Red text'));
+      expect(styleOfText(tester, 'Red text').color, red);
+      expect(filledWith(green), isTrue);
+      expect(styleOfText(tester, 'A link').color, isNot(blue));
+
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpAndSettle();
+
+      expect(styleOfText(tester, 'Red text').color, isNot(red));
+      expect(filledWith(green), isFalse);
+      expect(styleOfText(tester, 'A link').color, isNot(blue));
+    });
+
+    testWidgets("a first line that starts with text is indented as the book gives it, at the reader's "
+        'text size', (tester) async {
+      await openReader(
+        tester,
+        fileServer(
+          () async => file(
+            styledBook(
+              '<p>Indented</p><p class="flush">Flush</p>',
+              'p { text-indent: 2em } .flush { text-indent: 0 }',
+            ),
+          ),
+        ),
+        find.textContaining('Indented', findRichText: true),
+      );
+      final em = emOf(tester);
+      Finder indents(String shown) => find.descendant(
+        of: find.ancestor(
+          of: find.textContaining(shown, findRichText: true),
+          matching: find.byType(HtmlWidget),
+        ),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is SizedBox &&
+              widget.width != null &&
+              (widget.width! - 2 * em).abs() < 0.01,
+        ),
+      );
+
+      expect(indents('Indented'), findsOneWidget);
+      expect(indents('Flush'), findsNothing);
+    });
+
+    testWidgets('the switch shows the plain style with the block at the top still there, and keeps the '
+        'choice on the device', (tester) async {
+      final store = MemoryPreferencesStore();
+      final preferences = PreferencesController(store: store);
+      await preferences.load();
+      await openReader(
+        tester,
+        fileServer(
+          () async => file(
+            styledBook(
+              '<h1 class="big">Title</h1>'
+                  '${[for (var paragraph = 1; paragraph <= 60; paragraph++) '<p>Paragraph $paragraph: ${'words ' * 30}</p>'].join()}',
+              '.big { font-size: 3em } p { margin: 0 }',
+            ),
+          ),
+        ),
+        text('Title'),
+        preferences: preferences,
+      );
+      expect(
+        styleOfText(tester, 'Title').fontSize,
+        moreOrLessEquals(emOf(tester) * 3),
+      );
+      blockList(tester).showItem(30);
+      await tester.pumpAndSettle();
+      final top = blockList(tester).topItem;
+
+      await tester.tap(find.byTooltip(english.text('reader.plain_style')));
+      await tester.pumpAndSettle();
+
+      expect(blockList(tester).topItem, top);
+      expect(store.preferences?.bookStyle, isFalse);
+      expect(find.byTooltip(english.text('reader.book_style')), findsOneWidget);
+
+      blockList(tester).showItem(0);
+      await tester.pumpAndSettle();
+      expect(
+        styleOfText(tester, 'Title').fontSize,
+        isNot(moreOrLessEquals(emOf(tester) * 3)),
+        reason: "the app's own heading size",
+      );
+    });
+
+    testWidgets(
+      "the book's length stays put while scrolling through blocks of its own sizes and gaps",
+      (tester) async {
+        await openReader(
+          tester,
+          fileServer(
+            () async => file(
+              styledBook(
+                [
+                  for (var block = 1; block <= 30; block++)
+                    '<p class="short">Short $block</p>',
+                  for (var block = 1; block <= 30; block++)
+                    '<p class="long">Long $block: ${'words ' * 100}</p>',
+                ].join(),
+                '.short { font-size: 2em; margin: 0.5em 0 } .long { font-size: 0.8em; margin: 0 }',
+              ),
+            ),
+          ),
+          text('Short 1'),
+        );
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).last)
+            .position;
+
+        final lengths = <double>[];
+        for (var step = 0; step < 500; step++) {
+          lengths.add(position.maxScrollExtent);
+          if (position.pixels >= position.maxScrollExtent) {
+            break;
+          }
+          position.jumpTo(
+            math.min(position.pixels + 300, position.maxScrollExtent),
+          );
+          await tester.pump();
+        }
+
+        final length = lengths.last;
+        for (final (step, guess) in lengths.indexed) {
+          expect(
+            guess,
+            moreOrLessEquals(length, epsilon: length * 0.05),
+            reason: 'the length guessed at step $step of ${lengths.length}',
+          );
+        }
+      },
+    );
+  });
+
+  group('printed pages', () {
+    /// A flowing EPUB of one chapter in three printed pages — xii, 1 and 2 — of 20 paragraphs
+    /// each, with contents going to the second.
+    final pagedBook = epubBytes({
+      'META-INF/container.xml': containerXml(),
+      'OEBPS/content.opf': packageXml(
+        {'nav': 'nav.xhtml', 'one': 'one.xhtml'},
+        ['one'],
+        properties: {'nav': 'nav'},
+      ),
+      'OEBPS/nav.xhtml': navXhtml(
+        '<ol><li><a href="one.xhtml#two">Page two</a></li></ol>',
+      ),
+      'OEBPS/one.xhtml': chapterXhtml(
+        '<section xmlns:epub="http://www.idpf.org/2007/ops">'
+        '${[
+          for (final (index, page) in ['xii', '1', '2'].indexed) ...[
+            '<h2 id="${['front', 'one', 'two'][index]}">'
+                '<span epub:type="pagebreak" title="$page"/>Printed page $page</h2>',
+            for (var paragraph = 1; paragraph <= 20; paragraph++) '<p>Page $page, paragraph $paragraph: ${'words ' * 30}</p>',
+          ],
+        ].join()}'
+        '</section>',
+      ),
+    });
+
+    Finder line(String text) => find.descendant(
+      of: find.byType(ReaderFrame),
+      matching: find.text(text),
+    );
+
+    testWidgets("the status line shows the book's own page at the top of the screen, as it scrolls "
+        'and after a jump', (tester) async {
+      await openReader(
+        tester,
+        fileServer(() async => file(pagedBook)),
+        find.text('Printed page xii', findRichText: true),
+      );
+      expect(
+        line(english.text('reader.page_label', {'page': 'xii'})),
+        findsOneWidget,
+        reason: 'a page that is no number shows without a count',
+      );
+
+      await tester.scrollUntilVisible(
+        find.textContaining(
+          'Page 1, paragraph 10:',
+          findRichText: true,
+          skipOffstage: false,
+        ),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        line(english.text('reader.page_of', {'page': '1', 'count': 2})),
+        findsOneWidget,
+      );
+
+      // The scroll hid the bar.
+      tester.state<ReaderFrameState>(find.byType(ReaderFrame)).toggleBar();
+      await tester.pumpAndSettle();
+      await chooseInContents(tester, 'Page two');
+      expect(
+        line(english.text('reader.page_of', {'page': '2', 'count': 2})),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a book without page marks has no status line', (tester) async {
+      await openReader(
+        tester,
+        fileServer(() async => file(gatsby)),
+        firstChapter,
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(ReaderFrame),
+          matching: find.textContaining(RegExp('^Page ')),
+        ),
+        findsNothing,
+      );
+    });
+  });
 }

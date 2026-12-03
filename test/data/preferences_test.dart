@@ -106,6 +106,22 @@ void main() {
       }
     });
 
+    test("show a flowing book in its own style until told otherwise, and read only false as the "
+        'plain one', () {
+      expect(const Preferences().bookStyle, isTrue);
+      for (final on in [true, false]) {
+        final preferences = Preferences(bookStyle: on);
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      }
+      for (final value in <Object?>['false', 0, null]) {
+        expect(
+          Preferences.fromJson({'bookStyle': value}).bookStyle,
+          isTrue,
+          reason: '$value',
+        );
+      }
+    });
+
     test('refuse JSON that is no object', () {
       for (final json in [<Object?>[], 'left', null]) {
         expect(
@@ -245,6 +261,21 @@ void main() {
       final nextLaunch = PreferencesController(store: store);
       await nextLaunch.load();
       expect(nextLaunch.preferences.doublePages, isTrue);
+    });
+
+    test('the plain style shows at once, is kept, and a launch after starts with it', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setBookStyle(false);
+
+      expect(controller.preferences.bookStyle, isFalse);
+      expect(notified, 1);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.bookStyle, isFalse);
     });
 
     test('choosing what is already chosen changes and keeps nothing', () async {
