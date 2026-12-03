@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/home_screen.dart';
+import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_column.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
@@ -16,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_server.dart';
 import '../../support/images.dart';
+import '../../support/memory_preferences_store.dart';
 import '../../support/screens.dart';
 
 void main() {
@@ -99,17 +102,20 @@ void main() {
     return Future.value(notFound());
   });
 
-  /// Starts the app signed in and opens the book the way a tap on its card does.
+  /// Starts the app signed in, on the device's [preferences], and opens the book the way a tap on
+  /// its card does.
   Future<void> openReader(
     WidgetTester tester,
     FakeServer server, {
     Book opened = book,
+    PreferencesController? preferences,
   }) async {
     final session = await pumpApp(
       tester,
       catalog: english,
       store: signedInStore(),
       server: server,
+      preferences: preferences,
     );
     await tester.pumpAndSettle();
     openBook(tester.element(find.byType(HomeScreen)), session, opened);
@@ -853,5 +859,150 @@ void main() {
       lessThan(const Duration(seconds: 2)),
       reason: 'saved by the close, not by the rest',
     );
+  });
+
+  /// The device's preferences, with two pages side by side.
+  Future<PreferencesController> twoPages() async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(doublePages: true),
+    );
+    await preferences.load();
+    return preferences;
+  }
+
+  String pagesOf(int first, int last, int count) => english.text(
+    'reader.pages_of',
+    {'first': first, 'last': last, 'count': count},
+  );
+
+  Future<void> turnRight(WidgetTester tester) async {
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await finishTurn(tester);
+  }
+
+  testWidgets(
+    'with two pages on, the cover shows alone and a turn the next two, loading the pair ahead',
+    (tester) async {
+      final server = readerServer(() async => pageList(5));
+      await openReader(tester, server, preferences: await twoPages());
+      expect(find.text(pageOf(1, 5)), findsOneWidget);
+
+      await turnRight(tester);
+
+      expect(find.text(pagesOf(2, 3, 5)), findsOneWidget);
+      expect(pagesAskedFor(server).toSet(), {
+        for (var number = 1; number <= 5; number++)
+          '/api/v1/books/7/pages/$number',
+      });
+    },
+  );
+
+  testWidgets('a page wider than tall stands alone, and so does the page '
+      'before it', (tester) async {
+    final server = readerServer(
+      () async => jsonAnswer([
+        for (var number = 1; number <= 5; number++)
+          {
+            'number': number,
+            'width': number == 3 ? 2400 : 1200,
+            'height': 1800,
+          },
+      ]),
+    );
+    await openReader(tester, server, preferences: await twoPages());
+
+    await turnRight(tester);
+    expect(find.text(pageOf(2, 5)), findsOneWidget);
+    await turnRight(tester);
+    expect(find.text(pageOf(3, 5)), findsOneWidget);
+    await turnRight(tester);
+    expect(find.text(pagesOf(4, 5, 5)), findsOneWidget);
+  });
+
+  testWidgets(
+    'a turn to the last pair saves the book finished at once, at its last page',
+    (tester) async {
+      final server = readerServer(() async => pageList(5));
+      await openReader(tester, server, preferences: await twoPages());
+
+      await turnRight(tester);
+      await turnRight(tester);
+
+      expect(progressSaves(server), [
+        {'position': 4, 'total': 5, 'finished': true},
+      ]);
+    },
+  );
+
+  testWidgets('a book opened on its last pair is finished at once', (
+    tester,
+  ) async {
+    final server = readerServer(
+      () async => pageList(5),
+      book: () async =>
+          details(progress: {'position': 3, 'total': 5, 'finished': false}),
+    );
+    await openReader(tester, server, preferences: await twoPages());
+    await tester.pump();
+
+    expect(find.text(pagesOf(4, 5, 5)), findsOneWidget);
+    expect(progressSaves(server), [
+      {'position': 4, 'total': 5, 'finished': true},
+    ]);
+  });
+
+  testWidgets("turning the window upright shows the pair's first page alone, decoded at the same width, "
+      'and turning it back pairs them again', (tester) async {
+    addTearDown(tester.view.reset);
+    final server = readerServer(() async => pageList(5));
+    await openReader(tester, server, preferences: await twoPages());
+    await turnRight(tester);
+    Set<int?> decodeWidths() => {
+      for (final image in tester.widgetList<Image>(find.byType(Image)))
+        (image.image as ResizeImage).width,
+    };
+    final widths = decodeWidths();
+
+    tester.view.physicalSize = const Size(1800, 2400);
+    await finishTurn(tester);
+    expect(find.text(pageOf(2, 5)), findsOneWidget);
+    expect(find.byType(DoublePagesButton), findsNothing);
+    expect(decodeWidths(), widths);
+
+    tester.view.physicalSize = const Size(2400, 1800);
+    await finishTurn(tester);
+    expect(find.text(pagesOf(2, 3, 5)), findsOneWidget);
+  });
+
+  testWidgets('the switch shows while pages turn, not in continuous scroll', (
+    tester,
+  ) async {
+    await openReader(tester, readerServer(() async => pageList(3)));
+    expect(find.byType(DoublePagesButton), findsOneWidget);
+
+    await chooseMode(tester, 'reader.mode_continuous');
+
+    expect(find.byType(DoublePagesButton), findsNothing);
+  });
+
+  testWidgets("the switch pairs the pages without losing the page, and a pair that shows the book's end "
+      'finishes it', (tester) async {
+    final server = readerServer(() async => pageList(3));
+    await openReader(tester, server);
+    await turnRight(tester);
+    expect(find.text(pageOf(2, 3)), findsOneWidget);
+    await showBars(tester, find.byType(PageTurner));
+
+    await tester.tap(find.byTooltip(english.text('reader.double_pages')));
+    await finishTurn(tester);
+    expect(find.text(pagesOf(2, 3, 3)), findsOneWidget);
+    expect(progressSaves(server), [
+      {'position': 2, 'total': 3, 'finished': true},
+    ]);
+
+    await tester.tap(find.byTooltip(english.text('reader.single_page')));
+    await finishTurn(tester);
+    expect(find.text(pageOf(2, 3)), findsOneWidget);
   });
 }

@@ -3,17 +3,21 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/page_column.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/reading_mode_button.dart';
+import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:bookserver/ui/server_image.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Reads a CBZ or image-folder book in the user's mode: one page at a time, right to left or left
-/// to right, or top to bottom in one scrolling column.
+/// Reads a CBZ or image-folder book in the user's mode: right to left or left to right, one page
+/// a turn — two side by side where the device's preferences ask for them and the window is wider
+/// than tall — or top to bottom in one scrolling column.
 class PageReader extends StatefulWidget {
   const PageReader({super.key, required this.session, required this.book});
 
@@ -29,10 +33,18 @@ class _PageReaderState extends State<PageReader> {
   final _turner = GlobalKey<PageTurnerState>();
   List<BookPage>? _pages;
   List<double> _shapes = const [];
+
+  /// The pages two by two, as a book lies open, by the sizes the server listed.
+  PageSpreads? _pairs;
   int? _seriesId;
   var _mode = ReadingMode.ltr;
   String? _errorKey;
+
+  /// The page on screen: of two side by side, the one the turner counts as current.
   var _index = 0;
+
+  /// The later page last on screen, to tell when the book's end comes on screen without a turn.
+  int? _lastShown;
   ProgressSaver? _saver;
 
   /// The zoom step the pages show at while the book is open, and whether a pinch has left it.
@@ -75,21 +87,24 @@ class _PageReaderState extends State<PageReader> {
         setState(() {
           _pages = pages;
           _shapes = pageShapes([for (final page in pages) page.size]);
+          // Only the sizes listed: a page without one pairs as a page taller than wide, where
+          // [_shapes] would give it the shape of the page before it.
+          _pairs = PageSpreads.pair(
+            pages.length,
+            shapeOf: (index) => pages[index].size?.aspectRatio,
+          );
           _seriesId = details.seriesId;
           _mode = details.mode ?? ReadingMode.ltr;
           _index = opening;
         });
         if (pages.isNotEmpty) {
-          final saver = _saver = ProgressSaver(
+          // The book's end on screen as it opens is saved once the pages show (_noteShown).
+          _saver = ProgressSaver(
             session: widget.session,
             bookId: widget.book.id,
             opening: (position: opening, total: pages.length),
             restarting: details.progress.finished,
           );
-          // A book whose last page shows as it opens is at its end already.
-          if (opening == pages.length - 1) {
-            saver.ended(opening, pages.length);
-          }
         }
       }
     } on Exception catch (error) {
@@ -112,6 +127,13 @@ class _PageReaderState extends State<PageReader> {
   @override
   Widget build(BuildContext context) {
     final count = _pages?.length ?? 0;
+    final turning = count > 0 && _mode != ReadingMode.continuous;
+    final spreads =
+        turning &&
+            PreferencesScope.of(context).preferences.doublePages &&
+            pairsFit(context)
+        ? _pairs
+        : null;
     return ReaderFrame(
       key: _frame,
       title: widget.book.shownTitle,
@@ -123,19 +145,53 @@ class _PageReaderState extends State<PageReader> {
             mode: _mode,
             onChanged: (mode) => setState(() => _mode = mode),
           ),
-        if (count > 0 && _mode != ReadingMode.continuous)
+        if (turning)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
+        if (turning && pairsFit(context)) const DoublePagesButton(),
       ],
-      status: count > 0
-          ? Text(
-              context.t('reader.page_of', {'page': _index + 1, 'count': count}),
-            )
-          : null,
-      body: _body(context),
+      status: count > 0 ? Text(_status(context, spreads, count)) : null,
+      body: _body(context, spreads),
     );
   }
 
-  Widget _body(BuildContext context) {
+  /// "Page X of Y", or "Pages X–Y of Z" while two are on screen.
+  String _status(BuildContext context, PageSpreads? spreads, int count) =>
+      switch (_spreadShown(spreads)) {
+        Spread(:final first, :final second?) => context.t('reader.pages_of', {
+          'first': first + 1,
+          'last': second + 1,
+          'count': count,
+        }),
+        _ => context.t('reader.page_of', {'page': _index + 1, 'count': count}),
+      };
+
+  /// The pages on screen while [spreads] group them; null without spreads.
+  Spread? _spreadShown(PageSpreads? spreads) {
+    if (spreads == null) {
+      return null;
+    }
+    final turn = spreads.turnOf(_index);
+    return turn == null ? null : spreads.spreads[turn];
+  }
+
+  /// Marks the book finished once its last page is on screen without a turn: as the book opens,
+  /// as two pages pair up, as the window turns.
+  void _noteShown(int last, int count) {
+    if (last == _lastShown) {
+      return;
+    }
+    _lastShown = last;
+    if (last == count - 1) {
+      // After the frame: a save starts a request, which a build must not.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _saver?.ended(last, count);
+        }
+      });
+    }
+  }
+
+  Widget _body(BuildContext context, PageSpreads? spreads) {
     if (_errorKey case final errorKey?) {
       return Notice(
         text: context.t(errorKey),
@@ -165,13 +221,21 @@ class _PageReaderState extends State<PageReader> {
         width: decodeWidth,
       ),
     );
+    // Of two pages on screen, the later one is the place saved.
+    int lastOf(int index) => switch (spreads?.turnOf(index)) {
+      final turn? => spreads!.spreads[turn].last,
+      null => index,
+    };
+    _noteShown(lastOf(_index), pages.length);
     // A turn shows the next page at the zoom step again.
     void pageChanged(int index) {
+      final last = lastOf(index);
+      _lastShown = last;
       setState(() {
         _index = index;
         _pinched = false;
       });
-      _saver?.pageShown(index, pages.length);
+      _saver?.pageShown(last, pages.length);
     }
 
     void toggleBar() => _frame.currentState?.toggleBar();
@@ -189,6 +253,7 @@ class _PageReaderState extends State<PageReader> {
       key: _turner,
       count: pages.length,
       initialIndex: _index,
+      spreads: spreads,
       rightToLeft: _mode == ReadingMode.rtl,
       initialZoom: _zoom,
       pageShape: (index) => _shapes[index],

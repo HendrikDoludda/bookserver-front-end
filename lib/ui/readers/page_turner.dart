@@ -1,3 +1,4 @@
+import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/tap_zones.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:flutter/foundation.dart';
@@ -14,12 +15,16 @@ int pageDecodeWidth(BuildContext context) =>
             2)
         .round();
 
-/// Shows [count] pages one at a time, turned by a swipe, the arrow keys or a tap on either edge.
-/// Right to left with [rightToLeft]: then page 1 is at the right, and a swipe to the right, the
-/// left arrow and the left edge go forward.
+/// A comic page's usual shape, for a page in a pair that neither it nor its partner gives one.
+const _comicPage = 2 / 3;
+
+/// Shows [count] pages, turned by a swipe, the arrow keys or a tap on either edge: one page a
+/// turn, or as [spreads] groups them, two side by side. Right to left with [rightToLeft]: then
+/// page 1 is at the right, a pair's later page on the left, and a swipe to the right, the left
+/// arrow and the left edge go forward.
 ///
-/// Every page shows at one zoom step — [initialZoom] until [PageTurnerState.zoomTo] picks another —
-/// and a pinch zooms freely on top of it until the next turn.
+/// Every turn shows at one zoom step — [initialZoom] until [PageTurnerState.zoomTo] picks another —
+/// and a pinch zooms freely on top of it until the next turn; a pair zooms as one.
 ///
 /// [pageBuilder] builds page `index`; a picture on it is decoded at most `decodeWidth` pixels
 /// wide.
@@ -29,6 +34,7 @@ class PageTurner extends StatefulWidget {
     required this.count,
     required this.pageBuilder,
     this.initialIndex = 0,
+    this.spreads,
     this.rightToLeft = false,
     this.initialZoom = ZoomStep.fitPage,
     this.pageShape,
@@ -44,17 +50,22 @@ class PageTurner extends StatefulWidget {
   /// The page shown first.
   final int initialIndex;
 
+  /// What each turn shows of the [count] pages, one or two side by side; without it, one page a
+  /// turn. Another grouping keeps the page on screen.
+  final PageSpreads? spreads;
+
   /// Whether the pages run right to left, as a manga's do.
   final bool rightToLeft;
 
-  /// The zoom step every page shows at first.
+  /// The zoom step every turn shows at first.
   final ZoomStep initialZoom;
 
   /// Page `index`'s width divided by its height, which fitting its width needs; where it gives
-  /// none, a page is taken to have the window's shape.
+  /// none, a page alone is taken to have the window's shape, and one of a pair its partner's.
   final double? Function(int index)? pageShape;
 
-  /// Called with the index of the page a turn lands on.
+  /// Called with the page the turner now counts as on screen: the one a jump went to, else the
+  /// first of the pair a turn lands on.
   final ValueChanged<int>? onPageChanged;
 
   /// Called for a tap in the middle of a page that nothing on it took, such as a link.
@@ -72,17 +83,33 @@ class PageTurner extends StatefulWidget {
 }
 
 class PageTurnerState extends State<PageTurner> {
-  late final _pages = PageController(initialPage: widget.initialIndex);
+  /// What each turn shows.
+  late var _turns = widget.spreads ?? PageSpreads.single(widget.count);
+
+  /// The page counted as on screen: the one the turner opened on or jumped to, else the first of
+  /// the pair a turn landed on.
+  late var _page = widget.initialIndex;
+
+  /// The turn on screen.
+  late var _turn = _turns.turnOf(_page) ?? 0;
+
+  late var _pages = PageController(initialPage: _turn);
+
+  /// Counts the groupings the pages were shown in: each gets a PageView of its own.
+  var _grouping = 0;
+
+  /// The page a jump goes to, while it goes.
+  int? _jumpingTo;
+
   final _moving = ValueNotifier(false);
 
   /// Whether the pages are moving: a swipe, a turn, a link's jump.
   ValueListenable<bool> get moving => _moving;
 
-  // One zoom for every page: a turn sets it to the step, and while a page is zoomed no swipe
-  // reaches the pages beside it.
+  // One zoom for every turn: a turn sets it to the step, and while a turn is zoomed no swipe
+  // reaches the turns beside it.
   late final _zoom = _PageZoom(_keptOnPage);
 
-  late var _index = widget.initialIndex;
   var _zoomed = false;
   late final int _decodeWidth = pageDecodeWidth(context);
   late var _step = widget.initialZoom;
@@ -102,10 +129,33 @@ class PageTurnerState extends State<PageTurner> {
   @override
   void didUpdateWidget(PageTurner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // A page wider than the window starts on the other side.
-    if (widget.rightToLeft != oldWidget.rightToLeft) {
+    if (widget.spreads != oldWidget.spreads ||
+        widget.count != oldWidget.count) {
+      _regroup();
+    } else if (widget.rightToLeft != oldWidget.rightToLeft) {
+      // A page wider than the window starts on the other side.
       _showStepSoon();
     }
+  }
+
+  /// Shows the page on screen in the new grouping, without reporting it: it is still on screen.
+  void _regroup() {
+    _turns = widget.spreads ?? PageSpreads.single(widget.count);
+    _page = _page.clamp(0, widget.count - 1);
+    _turn = _turns.turnOf(_page) ?? 0;
+    // A new PageView, as the old one would carry its scroll offset over to a new controller rather
+    // than open it at its page.
+    final old = _pages;
+    _pages = PageController(initialPage: _turn);
+    _grouping++;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      old.dispose();
+      if (mounted) {
+        // A swipe the regrouping cut short never ends.
+        _moving.value = false;
+        _showStep(_turn);
+      }
+    });
   }
 
   @override
@@ -123,7 +173,7 @@ class PageTurnerState extends State<PageTurner> {
       } else if (notification is ScrollEndNotification) {
         _moving.value = false;
         // Only once a swipe has settled: a page zoomed past its width would stop it midway.
-        _showStep(_index);
+        _showStep(_turn);
       }
     }
     return false;
@@ -137,13 +187,13 @@ class PageTurnerState extends State<PageTurner> {
     }
   }
 
-  /// Shows every page at [step] from now on, the page on screen at once.
+  /// Shows every turn at [step] from now on, the one on screen at once.
   void zoomTo(ZoomStep step) {
     _step = step;
-    _showStep(_index);
+    _showStep(_turn);
   }
 
-  void _showStep(int index) {
+  void _showStep(int turn) {
     final size = _size;
     if (size == null) {
       return;
@@ -151,45 +201,75 @@ class PageTurnerState extends State<PageTurner> {
     _zoom.show(
       zoomOf(
         _step,
-        widget.pageShape?.call(index) ?? size.aspectRatio,
+        _shapeOf(turn) ?? size.aspectRatio,
         size,
         rightToLeft: widget.rightToLeft,
       ),
     );
   }
 
-  /// [value] kept on the page on screen, as a gesture leaves it.
+  /// [value] kept on the turn on screen, as a gesture leaves it.
   Matrix4 _keptOnPage(Matrix4 value) {
     final size = _size;
     if (size == null) {
       return value;
     }
-    final shape = widget.pageShape?.call(_index) ?? size.aspectRatio;
-    return keepOnPage(value, shape, size);
+    return keepOnPage(value, _shapeOf(_turn) ?? size.aspectRatio, size);
   }
 
   /// [_showStep] after this frame, for a change the framework reports while it builds or lays out.
   void _showStepSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (mounted) {
-      _showStep(_index);
+      _showStep(_turn);
     }
   });
 
-  /// Goes straight to page [index], at the zoom step, as a link does.
-  void turnTo(int index) {
-    if (index < 0 || index >= widget.count) {
-      return;
-    }
-    _showStep(index);
-    _pages.jumpToPage(index);
+  /// The shapes of a pair's pages: one without a shape takes its partner's.
+  (double, double) _pairShapes(int first, int second) {
+    final a = widget.pageShape?.call(first);
+    final b = widget.pageShape?.call(second);
+    return (a ?? b ?? _comicPage, b ?? a ?? _comicPage);
   }
 
-  void _turn(int by) {
-    final target = _index + by;
-    if (target < 0 || target >= widget.count) {
+  /// Turn [turn]'s width divided by its height: a pair's pages side by side at one height, a page
+  /// on its side beside an empty half; for a page alone in the middle, its own shape, if it has
+  /// one.
+  double? _shapeOf(int turn) {
+    final spread = _turns.spreads[turn];
+    if (spread.second case final second?) {
+      final (a, b) = _pairShapes(spread.first, second);
+      return a + b;
+    }
+    if (spread.side case SpreadSide.left || SpreadSide.right) {
+      return 2 * (widget.pageShape?.call(spread.first) ?? _comicPage);
+    }
+    return widget.pageShape?.call(spread.first);
+  }
+
+  /// Goes straight to page [index] — the turn that shows it — at the zoom step, as a link does.
+  void turnTo(int index) {
+    final turn = _turns.turnOf(index);
+    if (turn == null) {
       return;
     }
-    // At once, so the page slides in at its step.
+    _showStep(turn);
+    if (turn != _turn) {
+      _jumpingTo = index;
+      _pages.jumpToPage(turn);
+      _jumpingTo = null;
+    } else if (index != _page) {
+      // On screen already, beside the page counted as current.
+      setState(() => _page = index);
+      widget.onPageChanged?.call(index);
+    }
+  }
+
+  void _turnBy(int by) {
+    final target = _turn + by;
+    if (target < 0 || target >= _turns.length) {
+      return;
+    }
+    // At once, so the turn slides in at its step.
     _showStep(target);
     _pages.animateToPage(
       target,
@@ -198,9 +278,17 @@ class PageTurnerState extends State<PageTurner> {
     );
   }
 
-  void _pageChanged(int index) {
-    setState(() => _index = index);
-    widget.onPageChanged?.call(index);
+  void _turnChanged(int turn) {
+    // A jump lands on the page it went to; a swipe, a key or a tap on the turn's first page.
+    final page = switch (_jumpingTo) {
+      final target? when _turns.turnOf(target) == turn => target,
+      _ => _turns.spreads[turn].first,
+    };
+    setState(() {
+      _turn = turn;
+      _page = page;
+    });
+    widget.onPageChanged?.call(page);
   }
 
   void _tapped(TapUpDetails details) {
@@ -211,9 +299,9 @@ class PageTurnerState extends State<PageTurner> {
     final dx = details.localPosition.dx;
     switch (tapZoneAt(dx, width, rightToLeft: widget.rightToLeft)) {
       case TapZone.previous:
-        _turn(-1);
+        _turnBy(-1);
       case TapZone.next:
-        _turn(1);
+        _turnBy(1);
       case TapZone.middle:
         widget.onTap?.call();
     }
@@ -249,28 +337,29 @@ class PageTurnerState extends State<PageTurner> {
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-              _turn(-rightward),
+              _turnBy(-rightward),
           const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-              _turn(rightward),
+              _turnBy(rightward),
         },
         child: Focus(
           autofocus: true,
           child: NotificationListener<ScrollNotification>(
             onNotification: _scrolled,
             child: PageView.builder(
+              key: ValueKey(_grouping),
               controller: _pages,
               // A PageView also runs right to left in a language written that way; the pages
               // follow the reading mode alone.
               reverse:
                   widget.rightToLeft !=
                   (Directionality.of(context) == TextDirection.rtl),
-              // Builds the page on either side as well, so the next one is loaded before it's
+              // Builds the turn on either side as well, so the next one is loaded before it's
               // turned to.
               allowImplicitScrolling: true,
               physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-              itemCount: widget.count,
-              onPageChanged: _pageChanged,
-              itemBuilder: (context, index) => InteractiveViewer(
+              itemCount: _turns.length,
+              onPageChanged: _turnChanged,
+              itemBuilder: (context, turn) => InteractiveViewer(
                 transformationController: _zoom,
                 minScale: 1,
                 // Room above the largest step, 300 %.
@@ -278,7 +367,7 @@ class PageTurnerState extends State<PageTurner> {
                 onInteractionStart: (_) =>
                     _scaleAtStart = _zoom.value.getMaxScaleOnAxis(),
                 onInteractionEnd: _interactionEnded,
-                child: widget.pageBuilder(context, index, _decodeWidth),
+                child: _shownAt(context, turn),
               ),
             ),
           ),
@@ -286,15 +375,52 @@ class PageTurnerState extends State<PageTurner> {
       ),
     );
   }
+
+  /// What turn [turn] shows: a page alone in the middle as the page builds itself, else pages side
+  /// by side, fitted whole as one — a pair's later page on the left when right to left, a page on
+  /// its declared side beside an empty half.
+  Widget _shownAt(BuildContext context, int turn) {
+    final spread = _turns.spreads[turn];
+    Widget page(int index, double shape) => AspectRatio(
+      aspectRatio: shape,
+      child: widget.pageBuilder(context, index, _decodeWidth),
+    );
+    final List<Widget> halves;
+    switch (spread) {
+      case Spread(:final first, :final second?):
+        final (firstShape, secondShape) = _pairShapes(first, second);
+        final pair = [page(first, firstShape), page(second, secondShape)];
+        halves = widget.rightToLeft ? pair.reversed.toList() : pair;
+      case Spread(:final first, side: final side?)
+          when side != SpreadSide.center:
+        final shape = widget.pageShape?.call(first) ?? _comicPage;
+        final alone = page(first, shape);
+        final empty = AspectRatio(aspectRatio: shape);
+        halves = side == SpreadSide.left ? [alone, empty] : [empty, alone];
+      case Spread(:final first):
+        return widget.pageBuilder(context, first, _decodeWidth);
+    }
+    return Center(
+      child: AspectRatio(
+        aspectRatio: _shapeOf(turn)!,
+        child: Row(
+          // The pages lie by the reading mode alone, as the turns do.
+          textDirection: TextDirection.ltr,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: halves,
+        ),
+      ),
+    );
+  }
 }
 
-/// The zoom the pages share, kept on the page on screen however a gesture moves it.
+/// The zoom the turns share, kept on the turn on screen however a gesture moves it.
 class _PageZoom extends TransformationController {
   _PageZoom(this._keep);
 
   final Matrix4 Function(Matrix4 value) _keep;
 
-  /// Shows [value] as it is: a zoom step, which keeps its page on screen already.
+  /// Shows [value] as it is: a zoom step, which keeps its turn on screen already.
   void show(Matrix4 value) => super.value = value;
 
   // Every pinch, drag and glide after a flick writes through here.

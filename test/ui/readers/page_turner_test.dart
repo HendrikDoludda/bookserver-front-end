@@ -1,5 +1,6 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
+import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,8 @@ void main() {
   Future<List<(int, int)>> showTurner(
     WidgetTester tester, {
     int count = 3,
+    int initialIndex = 0,
+    PageSpreads? spreads,
     bool rightToLeft = false,
     TextDirection textDirection = TextDirection.ltr,
     ZoomStep initialZoom = ZoomStep.fitPage,
@@ -48,6 +51,8 @@ void main() {
         child: Scaffold(
           body: PageTurner(
             count: count,
+            initialIndex: initialIndex,
+            spreads: spreads,
             rightToLeft: rightToLeft,
             initialZoom: initialZoom,
             pageShape: pageShape,
@@ -586,6 +591,179 @@ void main() {
       zoom(tester),
       zoomOf(ZoomStep.x300, 2 / 3, window(tester), rightToLeft: true),
     );
+  });
+
+  // Five pages 1:2: the cover alone, then 1 and 2, 3 and 4 side by side — each pair 1:1, 600 ×
+  // 600 in the test window, 800 × 600, from x 100 on.
+  const narrow = 1 / 2;
+  final pairs = PageSpreads.pair(5, shapeOf: (_) => narrow);
+
+  /// Where the page saying `box index` lies: its own box, as wide as its shape.
+  Rect pageAt(WidgetTester tester, int index) => tester.getRect(
+    find
+        .ancestor(
+          of: find.text('box $index'),
+          matching: find.byType(AspectRatio),
+        )
+        .first,
+  );
+
+  testWidgets(
+    "a pair's pages lie side by side, the later on the right, fitted whole as one",
+    (tester) async {
+      await showTurner(
+        tester,
+        count: 5,
+        initialIndex: 1,
+        spreads: pairs,
+        pageShape: (_) => narrow,
+      );
+
+      expect(pageAt(tester, 1), const Rect.fromLTWH(100, 0, 300, 600));
+      expect(pageAt(tester, 2), const Rect.fromLTWH(400, 0, 300, 600));
+      expect(turns, isEmpty, reason: 'opening is no turn');
+    },
+  );
+
+  testWidgets(
+    "right to left, a pair's later page lies on the left, in a language written either way",
+    (tester) async {
+      for (final textDirection in TextDirection.values) {
+        await showTurner(
+          tester,
+          count: 5,
+          initialIndex: 1,
+          spreads: pairs,
+          rightToLeft: true,
+          textDirection: textDirection,
+          pageShape: (_) => narrow,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          pageAt(tester, 2).left,
+          lessThan(pageAt(tester, 1).left),
+          reason: '$textDirection',
+        );
+      }
+    },
+  );
+
+  testWidgets('a turn moves a whole pair and reports its first page', (
+    tester,
+  ) async {
+    await showTurner(tester, count: 5, spreads: pairs);
+
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(find.text('box 1'), findsOneWidget);
+    expect(find.text('box 2'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+
+    expect(turns, [1, 3, 1], reason: 'nothing past the last pair');
+  });
+
+  testWidgets('a jump shows the pair holding the page and reports that page; to the page beside it, it '
+      'reports that one without moving', (tester) async {
+    await showTurner(tester, count: 5, spreads: pairs);
+
+    turner(tester).turnTo(2);
+    await tester.pumpAndSettle();
+    expect(find.text('box 1'), findsOneWidget);
+    expect(find.text('box 2'), findsOneWidget);
+
+    turner(tester).turnTo(1);
+    await tester.pumpAndSettle();
+    expect(find.text('box 2'), findsOneWidget, reason: 'still on screen');
+
+    turner(tester).turnTo(5);
+    await tester.pumpAndSettle();
+    expect(turns, [2, 1], reason: 'there is no page 5');
+  });
+
+  testWidgets(
+    "a pair zooms as one, its shapes added up; a page without a shape takes its partner's",
+    (tester) async {
+      await showTurner(
+        tester,
+        count: 5,
+        initialIndex: 1,
+        spreads: pairs,
+        pageShape: (index) => index == 2 ? null : narrow,
+      );
+      expect(pageAt(tester, 2).size, pageAt(tester, 1).size);
+
+      turner(tester).zoomTo(ZoomStep.fitWidth);
+      await tester.pump();
+
+      expect(zoom(tester), zoomOf(ZoomStep.fitWidth, 1, window(tester)));
+    },
+  );
+
+  testWidgets(
+    'a page alone on the side its book declares leaves the other half empty',
+    (tester) async {
+      await showTurner(
+        tester,
+        count: 2,
+        spreads: PageSpreads.pair(
+          2,
+          shapeOf: (_) => narrow,
+          sides: {0: SpreadSide.right, 1: SpreadSide.left},
+        ),
+        pageShape: (_) => narrow,
+      );
+      expect(pageAt(tester, 0), const Rect.fromLTWH(400, 0, 300, 600));
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(pageAt(tester, 1), const Rect.fromLTWH(100, 0, 300, 600));
+    },
+  );
+
+  testWidgets(
+    'another grouping keeps the page on screen and its decode width, and reports nothing',
+    (tester) async {
+      final builds = [
+        ...await showTurner(tester, count: 5, initialIndex: 2),
+        ...await showTurner(tester, count: 5, initialIndex: 2, spreads: pairs),
+      ];
+      await tester.pumpAndSettle();
+      expect(find.text('box 1'), findsOneWidget);
+      expect(find.text('box 2'), findsOneWidget);
+
+      builds.addAll(await showTurner(tester, count: 5, initialIndex: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('box 2'), findsOneWidget);
+      expect(find.text('box 1'), findsNothing, reason: 'back on page 2 alone');
+      expect(turns, isEmpty);
+      expect({for (final (_, width) in builds) width}, hasLength(1));
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(current(), 3);
+    },
+  );
+
+  testWidgets('a grouping that comes in the middle of a swipe leaves the pages '
+      'still', (tester) async {
+    await showTurner(tester, count: 5);
+    final moving = turner(tester).moving;
+    final swipe = await tester.startGesture(
+      tester.getCenter(find.byType(PageView)),
+    );
+    // In steps, as a finger moves: one leap reads as a pan of the page, not a swipe.
+    for (var step = 0; step < 10; step++) {
+      await swipe.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(moving.value, isTrue);
+
+    await showTurner(tester, count: 5, spreads: pairs);
+    await tester.pump();
+    await swipe.up();
+    await tester.pumpAndSettle();
+
+    expect(moving.value, isFalse);
   });
 
   test('a turner without pages is a mistake', () {
