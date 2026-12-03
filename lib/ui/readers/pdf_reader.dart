@@ -9,9 +9,11 @@ import 'package:bookserver/data/session_http_client.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
+import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/reading_mode_button.dart';
+import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/tap_zones.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
 import 'package:flutter/services.dart';
@@ -19,8 +21,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 /// Reads a PDF with pdfrx, which fetches only the parts of the file it shows, in byte ranges
-/// through the session: in one column scrolled top to bottom, or one page at a time from left to
-/// right or right to left, as the user's mode says.
+/// through the session: in one column scrolled top to bottom, or one page at a time — two side by
+/// side, where [pairsShown] — from left to right or right to left, as the user's mode says.
 class PdfReader extends StatefulWidget {
   const PdfReader({super.key, required this.session, required this.book});
 
@@ -44,6 +46,12 @@ class _PdfReaderState extends State<PdfReader> {
   String? _errorKey;
   int? _page;
 
+  /// The pages on screen, as the viewer last showed them: one, or two side by side.
+  PdfPageRange? _shown;
+
+  /// Whether two pages would show side by side, were the pages turning: see [pairsShown].
+  var _pairsWanted = false;
+
   /// The page the viewer opens at, counted from 1, as pdfrx counts: the saved one.
   var _openAt = 1;
   ProgressSaver? _saver;
@@ -65,6 +73,23 @@ class _PdfReaderState extends State<PdfReader> {
     super.initState();
     _open();
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The double-page switch and the window turning both arrive here.
+    final wanted = pairsShown(context);
+    if (wanted != _pairsWanted) {
+      final paired = _pairs;
+      _pairsWanted = wanted;
+      if (_pairs != paired) {
+        _newViewer();
+      }
+    }
+  }
+
+  /// Whether pages show two side by side: only while they turn.
+  bool get _pairs => _pairsWanted && _mode != ReadingMode.continuous;
 
   @override
   void dispose() {
@@ -162,16 +187,28 @@ class _PdfReaderState extends State<PdfReader> {
   }
 
   void _pageChanged(int? page) {
+    final range = _viewer.isReady ? _viewer.currentPageRange : null;
+    // The pages on screen with [page]: its pair, else that page alone. A viewer that has closed
+    // may still report a page, which the new one's pages then don't hold.
+    final shown = page == null
+        ? null
+        : range != null && range.contains(page)
+        ? range
+        : PdfPageRange.single(page);
     // The viewer names its first page once it has laid the pages out; only a later change is a
-    // turn.
-    final turned = _page != null && page != _page;
-    setState(() => _page = page);
+    // turn, and not one to the other page of a pair on screen.
+    final turned = _page != null && shown != null && !shown.contains(_page!);
+    setState(() {
+      _page = page;
+      _shown = shown ?? _shown;
+    });
     if (turned) {
       _hideBar();
     }
     final count = _document?.document.pages.length ?? 0;
-    if (page != null && count > 0) {
-      _saver?.pageShown(page - 1, count);
+    if (shown != null && count > 0) {
+      // Of two pages on screen, the later one is the place saved.
+      _saver?.pageShown(shown.lastPageNumber - 1, count);
     }
   }
 
@@ -179,20 +216,34 @@ class _PdfReaderState extends State<PdfReader> {
 
   void _toggleBar() => _frame.currentState?.toggleBar();
 
-  /// Shows [mode] in a new viewer, which opens at the page on screen: at the step chosen, else at
-  /// that mode's own start.
+  /// Shows [mode] in a new viewer.
   void _setMode(ReadingMode mode) {
     if (mode == _mode) {
       return;
     }
     setState(() {
       _mode = mode;
-      _viewer = PdfViewerController();
-      _zoom = _chosenZoom ?? _startZoom(mode);
+      _newViewer();
     });
   }
 
+  /// A new viewer, for another mode or for pages pairing up or parting: it opens at the page on
+  /// screen, at the step chosen, else at its mode's own start.
+  void _newViewer() {
+    _viewer = PdfViewerController();
+    _zoom = _chosenZoom ?? _startZoom(_mode);
+  }
+
   void _viewerReady() {
+    // A viewer reports no page as it opens, so the pages it opens at are read from it: as the book
+    // opens, as pages pair up or part, the book's end can come on screen without a turn.
+    if (_viewer.currentPageRange case final shown?) {
+      setState(() => _shown = shown);
+      final count = _document?.document.pages.length ?? 0;
+      if (shown.lastPageNumber == count) {
+        _saver?.ended(count - 1, count);
+      }
+    }
     if (_chosenZoom case final step?) {
       _setZoom(step);
     }
@@ -217,13 +268,19 @@ class _PdfReaderState extends State<PdfReader> {
     }
   }
 
-  /// Shows the page on screen at [step]: fitted whole or to its width, or a multiple of fitted
-  /// whole around the middle of the view.
+  /// Shows the page on screen at [step] — two side by side as one: fitted whole or to its width, or
+  /// a multiple of fitted whole around the middle of the view.
   void _setZoom(ZoomStep step) {
     final viewer = _viewer;
     final page = viewer.isReady ? viewer.pageNumber : null;
-    final fit = page == null ? null : viewer.calcMatrixForFit(pageNumber: page);
-    if (page == null || fit == null) {
+    if (page == null) {
+      return;
+    }
+    final pair = _pairs ? spreadRectOf(viewer.layout, page) : null;
+    final fit = pair == null
+        ? viewer.calcMatrixForFit(pageNumber: page)
+        : viewer.calcMatrixForRect(pair.inflate(viewer.layout.margin));
+    if (fit == null) {
       return;
     }
     setState(() => _zoom = _chosenZoom = step);
@@ -232,7 +289,11 @@ class _PdfReaderState extends State<PdfReader> {
         unawaited(viewer.goTo(fit));
       case ZoomStep.fitWidth:
         unawaited(
-          viewer.goTo(viewer.calcMatrixFitWidthForPage(pageNumber: page)),
+          viewer.goTo(
+            pair == null
+                ? viewer.calcMatrixFitWidthForPage(pageNumber: page)
+                : _fitWidth(viewer, pair),
+          ),
         );
       case ZoomStep.x150 || ZoomStep.x200 || ZoomStep.x300:
         unawaited(
@@ -241,15 +302,15 @@ class _PdfReaderState extends State<PdfReader> {
     }
   }
 
-  /// Turns [by] pages in reading order, never past either end.
+  /// Turns to the next pages in reading order, or to the ones before for a negative [by]; never
+  /// past either end.
   void _turn(int by) {
     final viewer = _viewer;
     final page = viewer.isReady ? viewer.pageNumber : null;
-    if (page == null) {
-      return;
-    }
-    final target = page + by;
-    if (target >= 1 && target <= viewer.pageCount) {
+    final target = page == null
+        ? null
+        : turnTarget(viewer.layout, page, forward: by > 0);
+    if (target != null) {
       unawaited(viewer.goToPage(pageNumber: target));
     }
   }
@@ -272,16 +333,24 @@ class _PdfReaderState extends State<PdfReader> {
         if (opened && _outline.isNotEmpty)
           ContentsButton(rows: outlineRows(_outline, _goToDest)),
         if (opened) ZoomButton(step: _zoom, onChanged: _setZoom),
+        if (opened && _mode != ReadingMode.continuous && pairsFit(context))
+          const DoublePagesButton(),
       ],
       status: document == null || _errorKey != null
           ? null
-          : Text(
-              context.t('reader.page_of', {
-                'page': _page ?? _openAt,
-                'count': document.document.pages.length,
-              }),
-            ),
+          : Text(_status(context, document.document.pages.length)),
       body: _body(context),
+    );
+  }
+
+  /// "Page X of Y", or "Pages X–Y of Z" for two side by side.
+  String _status(BuildContext context, int count) {
+    final shown = _shown ?? PdfPageRange.single(_openAt);
+    return pagesOf(
+      context,
+      first: shown.firstPageNumber - 1,
+      last: shown.lastPageNumber - 1,
+      count: count,
     );
   }
 
@@ -305,13 +374,14 @@ class _PdfReaderState extends State<PdfReader> {
     }
     return PdfViewer(
       document,
-      // A mode is a new layout: its own viewer, opening at the page on screen, finds that page
-      // whichever way the pages ran before.
-      key: ValueKey(_mode),
+      // A mode, or pages pairing up or parting, is a new layout: its own viewer, opening at the page
+      // on screen, finds that page however the pages lay before.
+      key: ValueKey((_mode, _pairs)),
       controller: _viewer,
       initialPageNumber: _page ?? _openAt,
       params: pdfViewerParams(
         mode: _mode,
+        pairs: _pairs,
         background: Theme.of(context).colorScheme.surfaceContainerHighest,
         onPageChanged: _pageChanged,
         onTap: _toggleBar,
@@ -326,15 +396,17 @@ class _PdfReaderState extends State<PdfReader> {
 }
 
 /// The settings of the viewer a PDF is read in [mode]: one column scrolled top to bottom, or one
-/// page at a time, fitted to the window, from left to right or from right to left.
+/// page at a time — with [pairs], two side by side — fitted to the window, from left to right or
+/// from right to left.
 ///
 /// [onTap] is called for a single tap on the pages — in a paged mode, one in their middle third;
-/// [onTurn] with the pages to turn, forward in reading order, for an arrow key or a tap on an
-/// outer third in a paged mode; [onInteractionStart] and [onInteractionEnd] when a drag or a pinch
-/// starts and ends; [onViewerReady] once the viewer has laid out its first pages; [onLink] with
-/// the place a link to one of the PDF's own pages goes to — a link out of it does nothing.
+/// [onTurn] with 1 to turn forward in reading order or -1 to turn back, for an arrow key or a tap
+/// on an outer third in a paged mode; [onInteractionStart] and [onInteractionEnd] when a drag or a
+/// pinch starts and ends; [onViewerReady] once the viewer has laid out its first pages; [onLink]
+/// with the place a link to one of the PDF's own pages goes to — a link out of it does nothing.
 PdfViewerParams pdfViewerParams({
   required ReadingMode mode,
+  bool pairs = false,
   required Color background,
   required PdfPageChangedCallback onPageChanged,
   required VoidCallback onTap,
@@ -345,6 +417,7 @@ PdfViewerParams pdfViewerParams({
   required ValueChanged<PdfDest> onLink,
 }) {
   final paged = mode != ReadingMode.continuous;
+  final paired = pairs && paged;
   final rightToLeft = mode == ReadingMode.rtl;
   // The turn that goes to the right on screen.
   final rightward = rightToLeft ? -1 : 1;
@@ -352,10 +425,8 @@ PdfViewerParams pdfViewerParams({
     backgroundColor: background,
     layoutStrategy: switch (mode) {
       ReadingMode.continuous => const SequentialPagesLayout(),
-      ReadingMode.ltr => const SequentialPagesLayout(
-        scrollDirection: Axis.horizontal,
-        fitMode: PdfFitMode.fit,
-      ),
+      _ when paired => SpreadsLayout(rightToLeft: rightToLeft),
+      ReadingMode.ltr => _onePageAtATime,
       ReadingMode.rtl => const RightToLeftPagesLayout(),
     },
     pageOverlaysBuilder: (context, pageRectInViewer, page) {
@@ -365,8 +436,12 @@ PdfViewerParams pdfViewerParams({
       return [];
     },
     paging: paged ? const PdfPaging() : null,
-    // pdfrx guesses the page on screen from pages that run left to right.
-    calculateCurrentPageNumber: rightToLeft ? mostVisiblePage : null,
+    // pdfrx guesses the page on screen from single pages that run left to right.
+    calculateCurrentPageNumber: paired
+        ? mostVisibleSpread
+        : rightToLeft
+        ? mostVisiblePage
+        : null,
     // Renders, and so downloads, pages two window heights above and below the screen: three scrolled
     // smoothly on an M2 at full screen, and two pre-renders two window heights less.
     verticalCacheExtent: 2,
@@ -445,30 +520,25 @@ List<ContentsRow> outlineRows(
   },
 );
 
+/// One page at a time from left to right, each fitted to the window.
+const _onePageAtATime = SequentialPagesLayout(
+  scrollDirection: Axis.horizontal,
+  fitMode: PdfFitMode.fit,
+);
+
 /// One page at a time from right to left, each fitted to the window: page 1 at the right end.
 @immutable
 class RightToLeftPagesLayout extends PdfPageLayoutStrategy {
   const RightToLeftPagesLayout();
 
-  static const _leftToRight = SequentialPagesLayout(
-    scrollDirection: Axis.horizontal,
-    fitMode: PdfFitMode.fit,
-  );
-
   @override
   PdfPageLayout resolve(PdfPageLayoutContext context) {
-    final mirrored = _leftToRight.resolve(context);
+    final mirrored = _onePageAtATime.resolve(context);
     final width = mirrored.documentSize.width;
     final count = mirrored.pageLayouts.length;
-    return _RightToLeftPageLayout(
+    return _ListedSpreadsLayout(
       pageLayouts: [
-        for (final page in mirrored.pageLayouts)
-          Rect.fromLTRB(
-            width - page.right,
-            page.top,
-            width - page.left,
-            page.bottom,
-          ),
+        for (final page in mirrored.pageLayouts) _mirror(page, width),
       ],
       documentSize: mirrored.documentSize,
       margin: mirrored.margin,
@@ -489,23 +559,154 @@ class RightToLeftPagesLayout extends PdfPageLayoutStrategy {
   int get hashCode => (RightToLeftPagesLayout).hashCode;
 }
 
-/// Right-to-left geometry: one page per spread, the spreads from the last page to the first.
-class _RightToLeftPageLayout extends PdfPageLayout {
-  _RightToLeftPageLayout({
+/// Two pages at a time side by side, as a book lies open, from left to right or, with
+/// [rightToLeft], from right to left: paired by [PageSpreads.pair] over the sizes pdfrx has
+/// measured, a page not yet measured counting as taller than wide. Each spread is fitted to the
+/// window as one, its pages meeting at the spine, in the middle of a slot one window wide.
+@immutable
+class SpreadsLayout extends PdfPageLayoutStrategy {
+  const SpreadsLayout({this.rightToLeft = false});
+
+  final bool rightToLeft;
+
+  /// The least space around a spread, as pdfrx's own layouts leave around a page.
+  static const margin = 8.0;
+
+  @override
+  PdfPageLayout resolve(PdfPageLayoutContext context) {
+    final view = context.viewport;
+    if (view.isEmpty) {
+      // pdfrx lays the pages out again once the viewer knows its size.
+      return (rightToLeft ? const RightToLeftPagesLayout() : _onePageAtATime)
+          .resolve(context);
+    }
+    final pages = context.pages;
+    double shapeOf(int index) => pages[index].width / pages[index].height;
+    final spreads = PageSpreads.pair(
+      pages.length,
+      shapeOf: (index) => pages[index].isLoaded ? shapeOf(index) : null,
+    ).spreads;
+    final rects = List.filled(pages.length, Rect.zero);
+    for (final (slot, spread) in spreads.indexed) {
+      final shown = [spread.first, ?spread.second];
+      final shape = shown.fold(0.0, (sum, index) => sum + shapeOf(index));
+      final height = math.min(
+        view.height - margin * 2,
+        (view.width - margin * 2) / shape,
+      );
+      final top = (view.height - height) / 2;
+      var left = (slot + 0.5) * view.width - height * shape / 2;
+      for (final index in shown) {
+        final width = height * shapeOf(index);
+        rects[index] = Rect.fromLTWH(left, top, width, height);
+        left += width;
+      }
+    }
+    final size = Size(spreads.length * view.width, view.height);
+    final ranges = [
+      for (final spread in spreads)
+        PdfPageRange(spread.first + 1, spread.last + 1),
+    ];
+    return _ListedSpreadsLayout(
+      pageLayouts: rightToLeft
+          ? [for (final rect in rects) _mirror(rect, size.width)]
+          : rects,
+      documentSize: size,
+      margin: margin,
+      fitMode: PdfFitMode.fit,
+      primaryAxis: Axis.horizontal,
+      // As they lie, left to right, as for RightToLeftPagesLayout.
+      spreads: rightToLeft ? ranges.reversed.toList() : ranges,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpreadsLayout && other.rightToLeft == rightToLeft;
+
+  @override
+  int get hashCode => Object.hash(SpreadsLayout, rightToLeft);
+}
+
+/// [rect] seen in a mirror, in a document [width] wide.
+Rect _mirror(Rect rect, double width) =>
+    Rect.fromLTRB(width - rect.right, rect.top, width - rect.left, rect.bottom);
+
+/// A layout whose [spreads] are listed as they lie on screen, left to right.
+class _ListedSpreadsLayout extends PdfPageLayout {
+  _ListedSpreadsLayout({
     required super.pageLayouts,
     required super.documentSize,
     super.margin,
     super.fitMode,
     super.primaryAxis,
-    super.spreads,
+    required List<PdfPageRange> super.spreads,
   });
+
+  /// The index of each page's spread, by page number.
+  late final _spreadOfPage = {
+    for (final (index, spread) in spreads.indexed)
+      for (final page in spread.pageNumbers) page: index,
+  };
 
   // pdfrx's own lookup is a binary search that expects the first page first.
   @override
-  int spreadIndexOf(int pageNumber) =>
-      pageNumber < 1 || pageNumber > pageLayouts.length
-      ? -1
-      : pageLayouts.length - pageNumber;
+  int spreadIndexOf(int pageNumber) => _spreadOfPage[pageNumber] ?? -1;
+}
+
+/// pdfrx's current page while pages lie in pairs: [spreadOnScreen].
+int? mostVisibleSpread(
+  Rect visibleRect,
+  List<Rect> pageRects,
+  PdfViewerController controller,
+) => spreadOnScreen(visibleRect, controller.layout);
+
+/// The first page, in reading order, of the spread whose slot takes up the most of
+/// [visibleRect]'s width — the spread pdfrx turns from — or null when none shows.
+int? spreadOnScreen(Rect visibleRect, PdfPageLayout layout) {
+  int? first;
+  var widest = 0.0;
+  for (final (index, slot) in layout.spreadSlots.indexed) {
+    final shown =
+        math.min(slot.right, visibleRect.right) -
+        math.max(slot.left, visibleRect.left);
+    if (shown > widest) {
+      first = layout.spreads[index].firstPageNumber;
+      widest = shown;
+    }
+  }
+  return first;
+}
+
+/// The page a turn goes to from the spread that holds [page]: the first page of the next spread in
+/// reading order, or of the one before unless [forward]; null past either end.
+int? turnTarget(PdfPageLayout layout, int page, {required bool forward}) {
+  final index = layout.spreadIndexOf(page);
+  if (index < 0) {
+    return null;
+  }
+  final spread = layout.spreads[index];
+  final next = layout.spreadIndexOf(
+    forward ? spread.lastPageNumber + 1 : spread.firstPageNumber - 1,
+  );
+  return next < 0 ? null : layout.spreads[next].firstPageNumber;
+}
+
+/// The pages of the spread that holds [page], as one rect; null for a page outside [layout].
+Rect? spreadRectOf(PdfPageLayout layout, int page) {
+  final index = layout.spreadIndexOf(page);
+  return index < 0 ? null : layout.spreadBounds[index];
+}
+
+/// pdfrx's fit width for a page, for any [rect] of its layout: as wide as the view less the
+/// layout's margins, its top at the top.
+Matrix4 _fitWidth(PdfViewerController viewer, Rect rect) {
+  final margin = viewer.layout.margin;
+  final zoom = (viewer.viewSize.width - margin * 2) / rect.width;
+  return viewer.calcMatrixFor(
+    rect.topCenter.translate(0, (viewer.viewSize.height / 2 - margin) / zoom),
+    zoom: zoom,
+  );
 }
 
 /// The page that takes up the most of [visibleRect]'s width, or null when none shows.

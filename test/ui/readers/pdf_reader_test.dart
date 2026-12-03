@@ -208,13 +208,16 @@ void main() {
     },
   );
 
-  /// The viewer's settings for [mode]; its turns go to [turns], its taps to [onTap].
+  /// The viewer's settings for [mode], with [pairs] side by side; its turns go to [turns], its taps
+  /// to [onTap].
   PdfViewerParams paramsFor(
     ReadingMode mode, {
+    bool pairs = false,
     List<int>? turns,
     VoidCallback? onTap,
   }) => pdfViewerParams(
     mode: mode,
+    pairs: pairs,
     background: const Color(0xFF808080),
     onPageChanged: (_) {},
     onTap: onTap ?? () {},
@@ -254,6 +257,31 @@ void main() {
         reason: '$mode',
       );
     }
+  });
+
+  test('with two pages side by side the paged modes lay them out in pairs, name the first of the '
+      'pair on screen and still turn by the side a key points to; continuous scroll never pairs', () {
+    final leftToRight = paramsFor(ReadingMode.ltr, pairs: true);
+    expect(leftToRight.layoutStrategy, const SpreadsLayout());
+    expect(leftToRight.paging, const PdfPaging());
+    expect(leftToRight.calculateCurrentPageNumber, mostVisibleSpread);
+
+    final turns = <int>[];
+    final rightToLeft = paramsFor(ReadingMode.rtl, pairs: true, turns: turns);
+    expect(rightToLeft.layoutStrategy, const SpreadsLayout(rightToLeft: true));
+    expect(rightToLeft.paging, const PdfPaging());
+    expect(rightToLeft.calculateCurrentPageNumber, mostVisibleSpread);
+    rightToLeft.onKey!(
+      const PdfViewerKeyHandlerParams(),
+      LogicalKeyboardKey.arrowLeft,
+      true,
+    );
+    expect(turns, [1]);
+
+    final continuous = paramsFor(ReadingMode.continuous, pairs: true);
+    expect(continuous.layoutStrategy, const SequentialPagesLayout());
+    expect(continuous.paging, isNull);
+    expect(continuous.calculateCurrentPageNumber, isNull);
   });
 
   test("in a paged mode the arrow keys turn the pages by the side they lie on; scrolling keeps pdfrx's keys", () {
@@ -380,6 +408,242 @@ void main() {
           reason: '$left',
         );
       }
+    },
+  );
+
+  /// Seven pages in a window that leaves 1000 × 700 inside the margins: the cover, two pages to
+  /// pair, a page wider than tall, a pair of pages of different widths and a last page without a
+  /// partner.
+  PdfPageLayoutContext sevenPages() => PdfPageLayoutContext(
+    pages: [
+      _Page(500, 800),
+      _Page(500, 800),
+      _Page(500, 800),
+      _Page(1000, 500),
+      _Page(400, 800),
+      _Page(600, 800),
+      _Page(500, 800),
+    ],
+    viewport: const Size(1016, 716),
+    paged: true,
+  );
+
+  /// Where [sevenPages] lie left to right: each spread fitted to the window as one, in the middle
+  /// of a slot 1016 wide.
+  const leftToRightRects = [
+    Rect.fromLTWH(289.25, 8, 437.5, 700),
+    Rect.fromLTWH(1086.5, 8, 437.5, 700),
+    Rect.fromLTWH(1524, 8, 437.5, 700),
+    Rect.fromLTWH(2040, 108, 1000, 500),
+    Rect.fromLTWH(3118.5, 8, 350, 700),
+    Rect.fromLTWH(3468.5, 8, 525, 700),
+    Rect.fromLTWH(4353.25, 8, 437.5, 700),
+  ];
+
+  test('two pages side by side, left to right: the cover alone, a wide page alone, the rest in '
+      'pairs meeting at the spine, each spread fitted as one in the middle of a slot one window '
+      'wide', () {
+    final layout = const SpreadsLayout().resolve(sevenPages());
+
+    expect(layout.documentSize, const Size(5 * 1016, 716));
+    expect(layout.effectivePrimaryAxis, Axis.horizontal);
+    expect(layout.fitMode, PdfFitMode.fit);
+    expect(layout.margin, SpreadsLayout.margin);
+    expect(layout.pageLayouts, leftToRightRects);
+    expect(layout.spreads, const [
+      PdfPageRange.single(1),
+      PdfPageRange(2, 3),
+      PdfPageRange.single(4),
+      PdfPageRange(5, 6),
+      PdfPageRange.single(7),
+    ]);
+    for (final (index, bounds) in layout.spreadBounds.indexed) {
+      expect(bounds.center.dx, (index + 0.5) * 1016, reason: 'spread $index');
+    }
+    expect(
+      [for (var page = 0; page <= 8; page++) layout.spreadIndexOf(page)],
+      [-1, 0, 1, 1, 2, 3, 3, 4, -1],
+    );
+  });
+
+  test('right to left, the pages lie as in a mirror: page 1 at the right end, the first of a pair '
+      'on the right, the spreads listed as they lie', () {
+    final layout = const SpreadsLayout(rightToLeft: true).resolve(sevenPages());
+
+    expect(layout.documentSize, const Size(5 * 1016, 716));
+    expect(layout.pageLayouts, [
+      for (final rect in leftToRightRects)
+        Rect.fromLTRB(
+          5080 - rect.right,
+          rect.top,
+          5080 - rect.left,
+          rect.bottom,
+        ),
+    ]);
+    expect(layout.pageLayouts[1].left, layout.pageLayouts[2].right);
+    expect(layout.spreads, const [
+      PdfPageRange.single(7),
+      PdfPageRange(5, 6),
+      PdfPageRange.single(4),
+      PdfPageRange(2, 3),
+      PdfPageRange.single(1),
+    ]);
+    expect(
+      [for (var page = 0; page <= 8; page++) layout.spreadIndexOf(page)],
+      [-1, 4, 3, 3, 2, 1, 1, 0, -1],
+    );
+  });
+
+  test('a page pdfrx has not measured yet pairs as one taller than wide, at the size it guesses', () {
+    PdfPageLayout laidOut({required bool measured}) =>
+        const SpreadsLayout().resolve(
+          PdfPageLayoutContext(
+            pages: [
+              _Page(500, 800),
+              _Page(500, 800),
+              _Page(1000, 500, isLoaded: measured),
+              _Page(500, 800),
+            ],
+            viewport: const Size(1016, 716),
+            paged: true,
+          ),
+        );
+
+    final guessed = laidOut(measured: false);
+    expect(guessed.spreads, const [
+      PdfPageRange.single(1),
+      PdfPageRange(2, 3),
+      PdfPageRange.single(4),
+    ]);
+    expect(guessed.pageLayouts[2].width / guessed.pageLayouts[2].height, 2);
+
+    expect(laidOut(measured: true).spreads, const [
+      PdfPageRange.single(1),
+      PdfPageRange.single(2),
+      PdfPageRange.single(3),
+      PdfPageRange.single(4),
+    ]);
+  });
+
+  test("before the viewer knows its size, the pages lie one at a time, as pdfrx's own layouts lay them", () {
+    final context = PdfPageLayoutContext(
+      pages: [_Page(500, 800), _Page(500, 800), _Page(500, 800)],
+      viewport: Size.zero,
+      paged: true,
+    );
+
+    expect(
+      const SpreadsLayout().resolve(context),
+      const SequentialPagesLayout(
+        scrollDirection: Axis.horizontal,
+        fitMode: PdfFitMode.fit,
+      ).resolve(context),
+    );
+    expect(
+      const SpreadsLayout(rightToLeft: true).resolve(context),
+      const RightToLeftPagesLayout().resolve(context),
+    );
+  });
+
+  test('two layouts in pairs are alike when they run the same way', () {
+    // ignore: prefer_const_constructors
+    final built = SpreadsLayout(rightToLeft: true);
+
+    expect(built, const SpreadsLayout(rightToLeft: true));
+    expect(built.hashCode, const SpreadsLayout(rightToLeft: true).hashCode);
+    expect(built, isNot(const SpreadsLayout()));
+  });
+
+  test('the page on screen is the first, in reading order, of the spread that takes up most of '
+      "the window's width", () {
+    final leftToRight = const SpreadsLayout().resolve(sevenPages());
+    final rightToLeft = const SpreadsLayout(rightToLeft: true)
+        .resolve(sevenPages());
+    Rect viewAt(double left) => Rect.fromLTWH(left, 0, 1016, 716);
+
+    for (final (left, page) in [
+      (1016.0, 2),
+      (2200.0, 4),
+      (2900.0, 5),
+      (6000.0, null),
+    ]) {
+      expect(
+        spreadOnScreen(viewAt(left), leftToRight),
+        page,
+        reason: 'left to right at $left',
+      );
+    }
+    for (final (left, page) in [(0.0, 7), (3048.0, 2), (4064.0, 1)]) {
+      expect(
+        spreadOnScreen(viewAt(left), rightToLeft),
+        page,
+        reason: 'right to left at $left',
+      );
+    }
+  });
+
+  test('a turn goes to the first page of the next spread in reading order, or of the one before, '
+      'never past either end', () {
+    for (final layout in [
+      const SpreadsLayout().resolve(sevenPages()),
+      const SpreadsLayout(rightToLeft: true).resolve(sevenPages()),
+    ]) {
+      expect(
+        [
+          for (var page = 0; page <= 8; page++)
+            turnTarget(layout, page, forward: true),
+        ],
+        [null, 2, 4, 4, 5, 7, 7, null, null],
+      );
+      expect(
+        [
+          for (var page = 0; page <= 8; page++)
+            turnTarget(layout, page, forward: false),
+        ],
+        [null, null, 1, 1, 2, 4, 4, 5, null],
+      );
+    }
+
+    final threePages = PdfPageLayoutContext(
+      pages: [_Page(500, 800), _Page(500, 800), _Page(500, 800)],
+      viewport: const Size(1016, 716),
+      paged: true,
+    );
+    for (final strategy in [
+      const SequentialPagesLayout(
+        scrollDirection: Axis.horizontal,
+        fitMode: PdfFitMode.fit,
+      ),
+      const RightToLeftPagesLayout(),
+    ]) {
+      final layout = strategy.resolve(threePages);
+      expect(
+        [
+          for (var page = 1; page <= 3; page++)
+            (
+              turnTarget(layout, page, forward: false),
+              turnTarget(layout, page, forward: true),
+            ),
+        ],
+        [(null, 2), (1, 3), (2, null)],
+        reason: 'one page at a time: $strategy',
+      );
+    }
+  });
+
+  test(
+    "a spread's rect holds both its pages; a page outside the book has none",
+    () {
+      final layout = const SpreadsLayout().resolve(sevenPages());
+
+      expect(
+        spreadRectOf(layout, 3),
+        const Rect.fromLTRB(1086.5, 8, 1961.5, 708),
+      );
+      expect(spreadRectOf(layout, 2), spreadRectOf(layout, 3));
+      expect(spreadRectOf(layout, 1), leftToRightRects[0]);
+      expect(spreadRectOf(layout, 0), isNull);
+      expect(spreadRectOf(layout, 8), isNull);
     },
   );
 
@@ -531,15 +795,19 @@ class _Document implements PdfDocument {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A page of [width] × [height] points: all a layout reads of one.
+/// A page of [width] × [height] points: all a layout reads of one — measured, unless [isLoaded]
+/// says the size is pdfrx's guess.
 class _Page implements PdfPage {
-  _Page(this.width, this.height);
+  _Page(this.width, this.height, {this.isLoaded = true});
 
   @override
   final double width;
 
   @override
   final double height;
+
+  @override
+  final bool isLoaded;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

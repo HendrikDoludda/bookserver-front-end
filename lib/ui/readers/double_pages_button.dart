@@ -11,12 +11,15 @@ bool pairsFit(BuildContext context) {
   return size.width > size.height;
 }
 
-/// The spreads a reader whose pages turn shows them in: [pairs] while the device's preferences
-/// ask for two side by side and [pairsFit]; none otherwise, for one page a turn.
+/// Whether a reader whose pages turn shows two side by side: while the device's preferences ask
+/// for it and [pairsFit].
+bool pairsShown(BuildContext context) =>
+    PreferencesScope.of(context).preferences.doublePages && pairsFit(context);
+
+/// The spreads a reader whose pages turn shows them in: [pairs] while [pairsShown]; none
+/// otherwise, for one page a turn.
 PageSpreads? spreadsShown(BuildContext context, PageSpreads? pairs) =>
-    PreferencesScope.of(context).preferences.doublePages && pairsFit(context)
-    ? pairs
-    : null;
+    pairsShown(context) ? pairs : null;
 
 /// "Page X of Y" for [page] of [count], or "Pages X–Y of Z" while [spreads] show it beside
 /// another.
@@ -26,18 +29,27 @@ String pagesShown(
   required int page,
   required int count,
 }) {
-  final turn = spreads?.turnOf(page);
-  if (turn != null) {
-    if (spreads!.spreads[turn] case Spread(:final first, :final second?)) {
-      return context.t('reader.pages_of', {
+  final spread = switch (spreads?.turnOf(page)) {
+    final turn? => spreads!.spreads[turn],
+    null => Spread(page),
+  };
+  return pagesOf(context, first: spread.first, last: spread.last, count: count);
+}
+
+/// "Page X of Y" for page [first] of [count], or "Pages X–Y of Z" while the later page [last]
+/// shows beside it; pages counted from 0.
+String pagesOf(
+  BuildContext context, {
+  required int first,
+  required int last,
+  required int count,
+}) => first == last
+    ? context.t('reader.page_of', {'page': first + 1, 'count': count})
+    : context.t('reader.pages_of', {
         'first': first + 1,
-        'last': second + 1,
+        'last': last + 1,
         'count': count,
       });
-    }
-  }
-  return context.t('reader.page_of', {'page': page + 1, 'count': count});
-}
 
 /// The reader bar's switch between one page at a time and two side by side, kept in the device's
 /// preferences. A reader shows it while its pages turn, in a window where [pairsFit].
