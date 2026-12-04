@@ -726,7 +726,7 @@ void main() {
     expect(params.behaviorControlParams.loadPageDimensionsOnDemand, isTrue);
     expect(
       params.behaviorControlParams.partialImageLoadingDelay,
-      const Duration(milliseconds: 300),
+      const Duration(milliseconds: 0),
     );
     expect(params.backgroundColor, background);
   });
