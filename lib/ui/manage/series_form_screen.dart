@@ -16,9 +16,10 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A series' name, description, release years and cover, each set by hand saying so under it.
-/// Saving, merging it into another series, deleting it or using an entry found online for it closes
-/// the form with `true`; a series with books can't be deleted, and the form says so.
+/// A series' name, description, release years and cover, each set by hand saying so under it, and
+/// whether it is sensitive — on and fixed while one of its libraries is. Saving, merging it into
+/// another series, deleting it or using an entry found online for it closes the form with `true`;
+/// a series with books can't be deleted, and the form says so.
 class SeriesFormScreen extends StatefulWidget {
   const SeriesFormScreen({
     super.key,
@@ -54,22 +55,35 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
   /// Its fields set by hand, from the series' own answer; none until that is in.
   var _handEdited = const <HandField>{};
 
+  /// Its own sensitive flag as the server holds it and as the switch has it, from the series' own
+  /// answer: null until that is in, and from a server from before the flag — no switch then.
+  bool? _savedSensitive;
+  bool? _sensitive;
+
+  /// One of its libraries is sensitive, which keeps the switch on and fixed.
+  var _librarySensitive = false;
+
   @override
   void initState() {
     super.initState();
-    unawaited(_loadHandEdited());
+    unawaited(_loadOwnAnswer());
   }
 
-  Future<void> _loadHandEdited() async {
+  Future<void> _loadOwnAnswer() async {
     try {
       final series = await widget.session.authorized(
         (api, token) => BrowseApi(api).series(widget.series.id, token),
       );
       if (mounted) {
-        setState(() => _handEdited = series.handEdited);
+        setState(() {
+          _handEdited = series.handEdited;
+          _savedSensitive = series.sensitive;
+          _sensitive = series.sensitive;
+          _librarySensitive = series.librarySensitive;
+        });
       }
     } on Exception {
-      // The notes only tell; without them the form still edits the series.
+      // The notes and the switch only add to the form; without them it still edits the series.
     }
   }
 
@@ -116,11 +130,13 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
         : _description.text;
     final startYear = int.tryParse(_startYear.text);
     final endYear = int.tryParse(_endYear.text);
+    final sensitive = _sensitive;
     final fieldsUnchanged =
         name == series.name &&
         description == series.description &&
         startYear == series.startYear &&
-        endYear == series.endYear;
+        endYear == series.endYear &&
+        sensitive == _savedSensitive;
     final cover = _cover;
     if (fieldsUnchanged && cover == null) {
       Navigator.of(context).pop(false);
@@ -137,6 +153,7 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
               : null,
           startYear: startYear != series.startYear ? Change(startYear) : null,
           endYear: endYear != series.endYear ? Change(endYear) : null,
+          sensitive: sensitive != _savedSensitive ? sensitive : null,
         ),
       if (cover != null)
         (api, token) => switch (cover) {
@@ -341,6 +358,24 @@ class _SeriesFormScreenState extends State<SeriesFormScreen> {
                         ? context.t('manage.cover_set_by_hand')
                         : null,
                   ),
+                  if (_sensitive case final sensitive?) ...[
+                    const SizedBox(height: Spacing.medium),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: sensitive || _librarySensitive,
+                      title: Text(context.t('manage.sensitive')),
+                      subtitle: Text(
+                        context.t(
+                          _librarySensitive
+                              ? 'manage.sensitive_by_library'
+                              : 'manage.sensitive_help',
+                        ),
+                      ),
+                      onChanged: _busy || _librarySensitive
+                          ? null
+                          : (on) => setState(() => _sensitive = on),
+                    ),
+                  ],
                   const SizedBox(height: Spacing.large),
                   OutlinedButton(
                     onPressed: _busy ? null : _findMetadata,

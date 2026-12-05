@@ -48,6 +48,8 @@ class Series {
     this.authors = const [],
     this.tags = const [],
     this.handEdited = const {},
+    this.sensitive,
+    this.librarySensitive = false,
     this.libraryIds = const [],
     this.planned,
   });
@@ -86,6 +88,12 @@ class Series {
 
   /// Its fields an admin set by hand. Only a series' own answer carries them.
   final Set<HandField> handEdited;
+
+  /// Whether an admin marked it sensitive, so it is never looked up online, and whether one of its
+  /// libraries is, which keeps it offline whatever its own flag says. Only a series' own answer
+  /// carries them; [sensitive] is null without it, and from a server from before the flag.
+  final bool? sensitive;
+  final bool librarySensitive;
 
   /// The libraries it is in, by id. Only a search's series and the planned ones carry them.
   final List<int> libraryIds;
@@ -520,6 +528,14 @@ class BrowseApi {
         _ => const [],
       },
       handEdited: _handEditedIn(entry),
+      sensitive: switch (entry) {
+        {'is_sensitive': bool sensitive} => sensitive,
+        _ => null,
+      },
+      librarySensitive: switch (entry) {
+        {'library_sensitive': bool sensitive} => sensitive,
+        _ => false,
+      },
       libraryIds: switch (entry) {
         {'library_ids': List<Object?> ids} => [
           for (final id in ids)

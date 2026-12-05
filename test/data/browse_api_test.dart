@@ -1037,6 +1037,33 @@ void main() {
     expect(listed.handEdited, isEmpty);
   });
 
+  test("a series' own answer says whether it is sensitive by its own flag or a library's; an "
+      "older server's doesn't", () async {
+    Future<Series> ownAnswer(Map<String, Object?> flags) => apiFor(
+      FakeServer(
+        (_) async =>
+            jsonAnswer({'id': 4, 'name': 'Pluto', 'book_count': 3, ...flags}),
+      ),
+    ).series(4, 'session-1');
+
+    final marked = await ownAnswer({
+      'is_sensitive': true,
+      'library_sensitive': false,
+    });
+    final throughLibrary = await ownAnswer({
+      'is_sensitive': false,
+      'library_sensitive': true,
+    });
+    final older = await ownAnswer({});
+
+    expect((marked.sensitive, marked.librarySensitive), (true, false));
+    expect(
+      (throughLibrary.sensitive, throughLibrary.librarySensitive),
+      (false, true),
+    );
+    expect((older.sensitive, older.librarySensitive), (null, false));
+  });
+
   test("a search sends its words and reads the series it found, with their libraries, and the "
       'books', () async {
     final server = FakeServer(

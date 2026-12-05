@@ -15,8 +15,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// A library's name, type, description, cover and series: for [library], or for a new one when it
 /// is null. A library the server holds also has the online source its series are looked up
-/// through and whether its lookups find adult entries, and starts the pass that fetches its
-/// series' details online. Saving or deleting closes the form with `true`.
+/// through, whether it is sensitive — never looked up — and whether its lookups find adult
+/// entries, and starts the pass that fetches its series' details online. Saving or deleting
+/// closes the form with `true`.
 class LibraryFormScreen extends StatefulWidget {
   const LibraryFormScreen({super.key, required this.session, this.library});
 
@@ -35,6 +36,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     text: widget.library?.description,
   );
   late var _type = widget.library?.type ?? LibraryType.books;
+  late var _sensitive = widget.library?.sensitive ?? false;
   late var _adult = widget.library?.adultMetadata ?? false;
 
   /// The online source picked for the library; null for its type's default, as after a change of
@@ -175,6 +177,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         ? null
         : _description.text;
     final type = _type;
+    final sensitive = _sensitive;
     final adult = _adult;
     final provider = _provider;
     setState(() {
@@ -200,9 +203,12 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         // choice the new type lacks by itself.
         final pickedSource =
             provider != null && provider != saved.metadataProvider;
+        final sensitiveChanged =
+            saved.sensitive != null && sensitive != saved.sensitive;
         if (name != saved.name ||
             type != saved.type ||
             description != saved.description ||
+            sensitiveChanged ||
             adult != saved.adultMetadata ||
             pickedSource) {
           await widget.session.authorized(
@@ -214,6 +220,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               description: description != saved.description
                   ? Change(description)
                   : null,
+              sensitive: sensitiveChanged ? sensitive : null,
               adultMetadata: adult != saved.adultMetadata ? adult : null,
               metadataProvider: pickedSource ? provider : null,
             ),
@@ -224,6 +231,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
             type: type,
             description: description,
             seriesCount: saved.seriesCount,
+            sensitive: sensitiveChanged ? sensitive : saved.sensitive,
             adultMetadata: adult,
             metadataProvider: provider ?? saved.metadataProvider,
           );
@@ -484,6 +492,18 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               ),
             ),
             if (_saved != null) ...[
+              if (_saved?.sensitive != null) ...[
+                const SizedBox(height: Spacing.medium),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _sensitive,
+                  title: Text(context.t('manage.sensitive')),
+                  subtitle: Text(context.t('manage.sensitive_help')),
+                  onChanged: _busy
+                      ? null
+                      : (on) => setState(() => _sensitive = on),
+                ),
+              ],
               const SizedBox(height: Spacing.medium),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

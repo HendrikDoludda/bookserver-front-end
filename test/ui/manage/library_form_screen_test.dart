@@ -459,12 +459,17 @@ void main() {
     expect(isCached(berserk), isTrue);
   });
 
-  ManageServer mangaServer({bool adultMetadata = false}) => ManageServer(
+  ManageServer mangaServer({
+    bool sensitive = false,
+    bool adultMetadata = false,
+    bool knowsSensitive = true,
+  }) => ManageServer(
     libraries: [
       libraryJson(
         1,
         'Manga',
         type: 'manga',
+        sensitive: sensitive,
         adultMetadata: adultMetadata,
         metadataProvider: 'anilist',
       ),
@@ -472,7 +477,11 @@ void main() {
     series: [
       seriesJson(4, 'Berserk', libraryIds: [1]),
     ],
+    knowsSensitive: knowsSensitive,
   );
+
+  Finder sensitiveSwitch() =>
+      find.widgetWithText(SwitchListTile, english.text('manage.sensitive'));
 
   Finder adultSwitch() => find.widgetWithText(
     SwitchListTile,
@@ -490,12 +499,13 @@ void main() {
   );
 
   testWidgets(
-    'a new library has neither the adult switch nor the fetch and re-match buttons',
+    'a new library has neither the sensitive and adult switches nor the fetch and re-match buttons',
     (tester) async {
       await openLibraries(tester, mangaServer());
 
       await newLibrary(tester, 'Comics');
 
+      expect(sensitiveSwitch(), findsNothing);
       expect(adultSwitch(), findsNothing);
       expect(fetchButton(), findsNothing);
       expect(rematchButton(), findsNothing);
@@ -555,6 +565,68 @@ void main() {
         'PATCH /api/v1/libraries/1 {"name":"Manga!"}',
         'PATCH /api/v1/libraries/1 {"adult_metadata":false}',
       ]);
+    },
+  );
+
+  testWidgets(
+    "the Sensitive switch shows the library's flag with its note, and is saved with the form",
+    (tester) async {
+      final server = mangaServer();
+      await openManga(tester, server);
+      expect(tester.widget<SwitchListTile>(sensitiveSwitch()).value, isFalse);
+      expect(
+        find.descendant(
+          of: sensitiveSwitch(),
+          matching: find.text(english.text('manage.sensitive_help')),
+        ),
+        findsOneWidget,
+      );
+
+      await tapInForm(tester, sensitiveSwitch());
+      await tester.pump();
+      expect(server.changes, isEmpty, reason: 'nothing is sent before Save');
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/libraries/1 {"is_sensitive":true}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'a Sensitive switch turned off again is sent as false, and an unchanged one not at all',
+    (tester) async {
+      final server = mangaServer(sensitive: true);
+      await openManga(tester, server);
+      expect(tester.widget<SwitchListTile>(sensitiveSwitch()).value, isTrue);
+
+      await tester.enterText(field('manage.name'), 'Manga!');
+      await save(tester);
+      await tester.tap(find.text('Manga!'));
+      await tester.pumpAndSettle();
+      await tapInForm(tester, sensitiveSwitch());
+      await tester.pump();
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/libraries/1 {"name":"Manga!"}',
+        'PATCH /api/v1/libraries/1 {"is_sensitive":false}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'a server from before the flag shows no Sensitive switch and is sent none',
+    (tester) async {
+      final server = mangaServer(knowsSensitive: false);
+      await openManga(tester, server);
+
+      expect(adultSwitch(), findsOneWidget, reason: 'the form is there');
+      expect(sensitiveSwitch(), findsNothing);
+      await tester.enterText(field('manage.name'), 'Manga!');
+      await save(tester);
+
+      expect(server.changes, ['PATCH /api/v1/libraries/1 {"name":"Manga!"}']);
     },
   );
 

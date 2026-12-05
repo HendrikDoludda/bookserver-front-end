@@ -10,6 +10,7 @@ class ManagedLibrary {
     required this.type,
     required this.description,
     required this.seriesCount,
+    this.sensitive,
     this.adultMetadata = false,
     this.metadataProvider,
   });
@@ -19,6 +20,10 @@ class ManagedLibrary {
   final LibraryType type;
   final String? description;
   final int seriesCount;
+
+  /// None of its series is ever looked up online; null from a server from before the flag, which
+  /// would ignore a change of it, so the form offers none.
+  final bool? sensitive;
 
   /// Online lookups of its series also find entries the source marks as adult.
   final bool adultMetadata;
@@ -218,6 +223,7 @@ class ManageApi {
     String? name,
     LibraryType? type,
     Change<String?>? description,
+    bool? sensitive,
     bool? adultMetadata,
     String? metadataProvider,
   }) async {
@@ -228,6 +234,7 @@ class ManageApi {
         'library_type': ?type?.name,
         // A `Change(null)` sends null, which clears the description.
         if (description != null) 'description': description.value,
+        'is_sensitive': ?sensitive,
         'adult_metadata': ?adultMetadata,
         'metadata_provider': ?metadataProvider,
       },
@@ -303,6 +310,7 @@ class ManageApi {
     Change<String?>? description,
     Change<int?>? startYear,
     Change<int?>? endYear,
+    bool? sensitive,
   }) async {
     await _client.patchJson(
       '/api/v1/series/$seriesId',
@@ -312,6 +320,7 @@ class ManageApi {
         if (description != null) 'description': description.value,
         if (startYear != null) 'start_release_year': startYear.value,
         if (endYear != null) 'end_release_year': endYear.value,
+        'is_sensitive': ?sensitive,
       },
       bearer: sessionToken,
     );
@@ -616,6 +625,10 @@ class ManageApi {
         type: LibraryType.fromServer(type),
         description: description,
         seriesCount: seriesCount,
+        sensitive: switch (json) {
+          {'is_sensitive': final bool on} => on,
+          _ => null,
+        },
         // A server from before online lookups doesn't send it.
         adultMetadata: switch (json) {
           {'adult_metadata': final bool on} => on,

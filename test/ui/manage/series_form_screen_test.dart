@@ -42,6 +42,22 @@ void main() {
   Finder field(String labelKey) =>
       find.widgetWithText(TextField, english.text(labelKey));
 
+  Finder sensitiveSwitch() =>
+      find.widgetWithText(SwitchListTile, english.text('manage.sensitive'));
+
+  Future<void> tapSensitiveSwitch(WidgetTester tester) async {
+    await tester.ensureVisible(sensitiveSwitch());
+    await tester.pumpAndSettle();
+    await tester.tap(sensitiveSwitch());
+    await tester.pump();
+  }
+
+  /// Whether the Sensitive switch shows the note [key] under it.
+  bool noteUnderSwitch(String key) => find
+      .descendant(of: sensitiveSwitch(), matching: find.text(english.text(key)))
+      .evaluate()
+      .isNotEmpty;
+
   Future<void> save(WidgetTester tester) async {
     await tester.tap(
       find.widgetWithText(TextButton, english.text('manage.save')),
@@ -50,9 +66,13 @@ void main() {
   }
 
   Future<void> deleteConfirmed(WidgetTester tester) async {
-    await tester.tap(
-      find.widgetWithText(OutlinedButton, english.text('manage.delete')),
+    final delete = find.widgetWithText(
+      OutlinedButton,
+      english.text('manage.delete'),
     );
+    await tester.ensureVisible(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(delete);
     await tester.pumpAndSettle();
     await tester.tap(
       find.widgetWithText(FilledButton, english.text('manage.delete')),
@@ -158,7 +178,7 @@ void main() {
   });
 
   testWidgets(
-    "a series whose own answer doesn't load is edited without notes",
+    "a series whose own answer doesn't load is edited without notes or the Sensitive switch",
     (tester) async {
       final server =
           ManageServer(
@@ -177,6 +197,7 @@ void main() {
       await openSeries(tester, server, 'Berserk');
 
       expect(find.text(english.text('manage.set_by_hand')), findsNothing);
+      expect(sensitiveSwitch(), findsNothing);
       await tester.enterText(field('manage.description'), 'Dark fantasy');
       await save(tester);
 
@@ -197,6 +218,86 @@ void main() {
     expect(server.changes, isEmpty);
     expect(find.text(english.text('manage.edit_series')), findsNothing);
   });
+
+  testWidgets(
+    "the Sensitive switch shows the series' own flag with its note, and is sent only when changed",
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Manga')],
+        series: [
+          seriesJson(4, 'Berserk', libraryIds: [1]),
+          {
+            ...seriesJson(5, 'Monster', libraryIds: [1]),
+            'is_sensitive': true,
+          },
+        ],
+      );
+      await openSeries(tester, server, 'Berserk');
+      final open = tester.widget<SwitchListTile>(sensitiveSwitch());
+      expect(open.value, isFalse);
+      expect(open.onChanged, isNotNull);
+      expect(noteUnderSwitch('manage.sensitive_help'), isTrue);
+
+      await tapSensitiveSwitch(tester);
+      expect(server.changes, isEmpty, reason: 'nothing is sent before Save');
+      await save(tester);
+      await tester.tap(find.text('Monster'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(sensitiveSwitch()).value, isTrue);
+      await tapSensitiveSwitch(tester);
+      await save(tester);
+
+      expect(server.changes, [
+        'PATCH /api/v1/series/4 {"is_sensitive":true}',
+        'PATCH /api/v1/series/5 {"is_sensitive":false}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'in a sensitive library the switch is on and fixed, says why, and is never sent',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [
+          libraryJson(1, 'Manga'),
+          libraryJson(2, 'Private', sensitive: true),
+        ],
+        series: [
+          seriesJson(4, 'Berserk', libraryIds: [1, 2]),
+        ],
+      );
+      await openSeries(tester, server, 'Berserk');
+
+      final fixed = tester.widget<SwitchListTile>(sensitiveSwitch());
+      expect(fixed.value, isTrue, reason: 'its own flag is off');
+      expect(fixed.onChanged, isNull);
+      expect(noteUnderSwitch('manage.sensitive_by_library'), isTrue);
+      expect(noteUnderSwitch('manage.sensitive_help'), isFalse);
+      await tester.enterText(field('manage.name'), 'Berserk!');
+      await tapSensitiveSwitch(tester);
+      await save(tester);
+
+      expect(server.changes, ['PATCH /api/v1/series/4 {"name":"Berserk!"}']);
+    },
+  );
+
+  testWidgets(
+    'a server from before the flag shows no Sensitive switch and is sent none',
+    (tester) async {
+      final server = ManageServer(
+        series: [seriesJson(4, 'Berserk')],
+        knowsSensitive: false,
+      );
+      await openSeries(tester, server, 'Berserk');
+
+      expect(field('manage.name'), findsOneWidget, reason: 'the form is there');
+      expect(sensitiveSwitch(), findsNothing);
+      await tester.enterText(field('manage.name'), 'Berserk!');
+      await save(tester);
+
+      expect(server.changes, ['PATCH /api/v1/series/4 {"name":"Berserk!"}']);
+    },
+  );
 
   testWidgets('a series with books is not deleted, and the form says why', (
     tester,

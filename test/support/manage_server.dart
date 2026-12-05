@@ -10,13 +10,16 @@ import 'screens.dart';
 /// library, series and folder calls from its own lists, which those calls change as the server
 /// would.
 /// A series' own answer is its row, its fields set by hand under `hand_edited` when a test gives
-/// them. A series' books come from [books], and a book's own answer from its row there; a change
-/// to a book changes its row as the server would. The covers it has are the paths in [covers];
-/// choosing or resetting a cover only answers 204. The online sources are [providers]; a series may be
-/// looked up through [seriesProviders], the first its own. A search finds what [candidates] holds
-/// for `source:query`, else for its query alone, and matching a series to an entry only answers
-/// 204. The contact is [appContact], else [serverContact]; unless [knowsContact] is false, as on
-/// a server from before it, whose contact calls answer 404.
+/// them, with its own `is_sensitive` — false unless the row sets it — and `library_sensitive`, true
+/// when a library holding it is; unless [knowsSensitive] is false, as on a server from before the
+/// flag, which sends neither, nor a library's `is_sensitive`. A series' books come from [books],
+/// and a book's own answer from its row there; a change to a book changes its row as the server
+/// would. The covers it has are the paths in [covers]; choosing or resetting a cover only answers
+/// 204. The online sources are [providers]; a series may be looked up through [seriesProviders],
+/// the first its own. A search finds what [candidates] holds for `source:query`, else for its query
+/// alone, and matching a series to an entry only answers 204. The contact is [appContact], else
+/// [serverContact]; unless [knowsContact] is false, as on a server from before it, whose contact
+/// calls answer 404.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -30,6 +33,7 @@ class ManageServer {
     this.serverContact,
     this.appContact,
     this.knowsContact = true,
+    this.knowsSensitive = true,
   }) : providers = [
          for (final one in providers) {...one},
        ],
@@ -88,6 +92,9 @@ class ManageServer {
 
   /// Whether it knows `/api/v1/metadata/contact`.
   final bool knowsContact;
+
+  /// Whether it knows the sensitive flag of libraries and series.
+  final bool knowsSensitive;
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -150,7 +157,7 @@ class ManageServer {
       ]),
       ('GET', ['series']) => jsonAnswer(series),
       ('GET', ['series', final id]) => switch (_series(id)) {
-        final one? => jsonAnswer(one),
+        final one? => jsonAnswer(_own(one)),
         null => notFound(),
       },
       ('GET', ['books', final id]) => switch (_book(id)) {
@@ -226,7 +233,8 @@ class ManageServer {
   }
 
   Map<String, Object?> _counted(Map<String, Object?> library) => {
-    ...library,
+    for (final MapEntry(:key, :value) in library.entries)
+      if (knowsSensitive || key != 'is_sensitive') key: value,
     'series_count': series
         .where(
           (one) =>
@@ -237,6 +245,19 @@ class ManageServer {
 
   Map<String, Object?>? _library(String id) =>
       libraries.where((one) => '${one['id']}' == id).firstOrNull;
+
+  /// The series [one] as its own answer has it.
+  Map<String, Object?> _own(Map<String, Object?> one) => {
+    ...one,
+    if (knowsSensitive) ...{
+      'is_sensitive': one['is_sensitive'] ?? false,
+      'library_sensitive': libraries.any(
+        (library) =>
+            library['is_sensitive'] == true &&
+            (one['library_ids']! as List<Object?>).contains(library['id']),
+      ),
+    },
+  };
 
   Map<String, Object?>? _series(String id) =>
       series.where((one) => '${one['id']}' == id).firstOrNull;
@@ -371,6 +392,7 @@ class ManageServer {
       'name': body['name'],
       'library_type': body['library_type'],
       'description': body['description'],
+      'is_sensitive': false,
       'adult_metadata': false,
     };
     libraries.add(library);
@@ -429,6 +451,7 @@ class ManageServer {
             path.split('/').lastWhere((part) => part.isNotEmpty),
         'library_type': body['library_type'],
         'description': null,
+        'is_sensitive': false,
         'adult_metadata': false,
       });
     }
@@ -550,6 +573,7 @@ Map<String, Object?> libraryJson(
   String name, {
   String type = 'books',
   String? description,
+  bool sensitive = false,
   bool adultMetadata = false,
   String? metadataProvider,
 }) => {
@@ -557,6 +581,7 @@ Map<String, Object?> libraryJson(
   'name': name,
   'library_type': type,
   'description': description,
+  'is_sensitive': sensitive,
   'adult_metadata': adultMetadata,
   'metadata_provider': metadataProvider,
 };

@@ -95,6 +95,24 @@ void main() {
     );
   });
 
+  test('a library says whether it is sensitive; an older server, or one sending no bool, nothing', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {...library(), 'is_sensitive': true},
+        {...library(id: 4), 'is_sensitive': false},
+        library(id: 5),
+        {...library(id: 6), 'is_sensitive': 1},
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect(
+      [for (final one in libraries) one.sensitive],
+      [true, false, null, null],
+    );
+  });
+
   test('a library names the source its series are looked up through; an older server, none', () async {
     final server = FakeServer(
       (_) async => jsonAnswer([
@@ -222,6 +240,14 @@ void main() {
           description: const Change('Japanese comics'),
         ),
         {'description': 'Japanese comics'},
+      ),
+      (
+        (api) => api.changeLibrary('session-1', 3, sensitive: true),
+        {'is_sensitive': true},
+      ),
+      (
+        (api) => api.changeLibrary('session-1', 3, sensitive: false),
+        {'is_sensitive': false},
       ),
       (
         (api) => api.changeLibrary('session-1', 3, adultMetadata: true),
@@ -376,6 +402,22 @@ void main() {
         'start_release_year': null,
         'end_release_year': 2021,
       });
+    },
+  );
+
+  test(
+    'changeSeries sends the sensitive flag on its own, on and off',
+    () async {
+      for (final on in [true, false]) {
+        final server = FakeServer((_) async => jsonAnswer(series()));
+
+        await apiFor(server).changeSeries('session-1', 4, sensitive: on);
+
+        final request = onlyRequest(server);
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/v1/series/4');
+        expect(jsonDecode(request.body), {'is_sensitive': on});
+      }
     },
   );
 
