@@ -48,6 +48,9 @@ dependencies:
   qr: ^4.0.1
   url_launcher: ^6.3.3
   file_picker: ^13.4.1
+  # 0.9 needs cross_file 0.4, which file_picker 13 doesn't allow; 0.8.4 is the first 0.8 that
+  # builds with android.builtInKotlin=false.
+  desktop_drop: ^0.8.4
 
 dev_dependencies:
   flutter_test:

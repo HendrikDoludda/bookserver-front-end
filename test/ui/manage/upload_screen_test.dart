@@ -6,6 +6,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/file_picking.dart';
 import 'package:bookserver/ui/manage/upload_screen.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -47,6 +48,33 @@ class _FakePicking extends FilePicking {
 
   @override
   Future<void> forget() async => forgotten++;
+
+  /// When set, a drop's files are read once it completes.
+  Completer<void>? reading;
+
+  /// Takes a dropped folder as one only when it comes as [DropItemDirectory], as on macOS: the
+  /// real check asks the disk.
+  @override
+  Future<Dropped> dropped(List<DropItem> items) async {
+    if (reading case final reading?) {
+      await reading.future;
+    }
+    return (
+      files: [
+        for (final item in items)
+          if (item is! DropItemDirectory)
+            PickedFile(
+              name: item.name,
+              size: await item.length(),
+              open: item.openRead,
+            ),
+      ],
+      folders: [
+        for (final item in items)
+          if (item is DropItemDirectory) item.name,
+      ],
+    );
+  }
 }
 
 /// A screen that opens [screen] over itself, as Manage does.
@@ -77,6 +105,20 @@ PickedFile picked(String name, {List<int>? bytes}) {
     open: () => Stream.value(content),
   );
 }
+
+/// A file dropped onto the screen whose bytes are [bytes], else its name's.
+DropItem droppedFile(String name, {List<int>? bytes}) => DropItemFile.fromData(
+  Uint8List.fromList(bytes ?? utf8.encode(name)),
+  path: '/dropped/$name',
+);
+
+DropItem droppedFolder(String name) =>
+    DropItemDirectory('/dropped/$name', const []);
+
+final _nowhere = DropEventDetails(
+  localPosition: Offset.zero,
+  globalPosition: Offset.zero,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1367,12 +1409,12 @@ void main() {
     },
   );
 
-  group('the buttons', () {
-    void onPlatform(TargetPlatform platform) {
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    }
+  void onPlatform(TargetPlatform platform) {
+    debugDefaultTargetPlatformOverride = platform;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  }
 
+  group('the buttons', () {
     Future<bool> uploadOnTheLeft(
       WidgetTester tester, {
       Handedness handedness = Handedness.right,
@@ -1415,6 +1457,306 @@ void main() {
         await uploadOnTheLeft(tester, handedness: Handedness.left),
         isFalse,
       );
+    });
+  });
+
+  group('dropping files', () {
+    DropTarget dropTarget(WidgetTester tester) =>
+        tester.widget<DropTarget>(find.byType(DropTarget));
+
+    Finder hint() => find.text(english.text('manage.drop_files'));
+
+    /// Drags [items] over the screen and drops them, as the system reports it: leaving first.
+    Future<void> drop(WidgetTester tester, List<DropItem> items) async {
+      dropTarget(tester).onDragEntered!(_nowhere);
+      await tester.pump();
+      dropTarget(tester).onDragExited!(_nowhere);
+      dropTarget(tester).onDragDone!(
+        DropDoneDetails(
+          files: items,
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a desktop takes files dropped onto the screen', (
+      tester,
+    ) async {
+      await openUpload(tester, mangaServer());
+
+      expect(find.byType(DropTarget), findsOne);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets(
+      'a phone or tablet takes no dropped files',
+      (tester) async {
+        await openUpload(tester, mangaServer());
+
+        expect(find.byType(DropTarget), findsNothing);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets(
+      'files dragged over the screen are told where to go, until they leave',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        await openUpload(tester, mangaServer());
+        expect(hint(), findsNothing);
+
+        dropTarget(tester).onDragEntered!(_nowhere);
+        await tester.pump();
+        expect(hint(), findsOne);
+
+        dropTarget(tester).onDragExited!(_nowhere);
+        await tester.pump();
+        expect(hint(), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'dropped files join the picked ones, are previewed with them and go up '
+      'with their own bytes',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        final server = mangaServer();
+        await openUpload(
+          tester,
+          server,
+          picks: [
+            [picked('a.cbz')],
+          ],
+        );
+        await addFiles(tester);
+
+        await drop(tester, [
+          droppedFile('b.cbz', bytes: [1, 2, 3]),
+          droppedFile('c.cbz'),
+        ]);
+
+        expect(server.previewed.last.names, ['a.cbz', 'b.cbz', 'c.cbz']);
+        expect(hint(), findsNothing);
+        await upload(tester, 3);
+        expect(server.uploads, ['2:a.cbz', '2:b.cbz', '2:c.cbz']);
+        expect(server.stored['2:b.cbz'], [1, 2, 3]);
+        expect(server.stored['2:c.cbz'], utf8.encode('c.cbz'));
+      },
+    );
+
+    testWidgets(
+      'dropped folders are left out and said so, while the files dropped with '
+      'them join',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        final server = mangaServer();
+        await openUpload(tester, server);
+        final asked = server.previewed.length;
+
+        await drop(tester, [droppedFolder('Extras')]);
+
+        expect(
+          find.text(english.plural('manage.dropped_folders', 1)),
+          findsOne,
+        );
+        expect(server.previewed, hasLength(asked));
+
+        await drop(tester, [
+          droppedFolder('Extras'),
+          droppedFile('a.cbz'),
+          droppedFolder('Pages'),
+        ]);
+
+        expect(
+          find.text(english.plural('manage.dropped_folders', 2)),
+          findsOne,
+        );
+        expect(
+          find.text(english.plural('manage.dropped_folders', 1)),
+          findsNothing,
+        );
+        expect(server.previewed.last.names, ['a.cbz']);
+        expect(line('Extras'), findsNothing);
+        expect(line('Pages'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'twenty books dropped, one of them taken: nineteen go up, the taken one '
+      'says so, and once renamed Upload sends it',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        final server = mangaServer();
+        server.stored['2:Berserk v07.cbz'] = [0];
+        final names = [
+          for (var number = 1; number <= 20; number++)
+            'Berserk v${'$number'.padLeft(2, '0')}.cbz',
+        ];
+        await openUpload(tester, server);
+
+        await drop(tester, [for (final name in names) droppedFile(name)]);
+
+        expect(
+          lineSays('Berserk v07.cbz', english.text('errors.file_taken')),
+          findsOne,
+        );
+        await upload(tester, 19);
+        expect(server.uploads, [
+          for (final name in names)
+            if (name != 'Berserk v07.cbz') '2:$name',
+        ]);
+        expect(server.stored['2:Berserk v07.cbz'], [0]);
+        expect(
+          lineSays('Berserk v07.cbz', english.text('errors.file_taken')),
+          findsOne,
+        );
+
+        await tester.tap(
+          find.descendant(
+            of: line('Berserk v07.cbz'),
+            matching: find.byTooltip(english.text('manage.rename')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Berserk v07 (2).cbz',
+        );
+        await tester.tap(
+          find.widgetWithText(FilledButton, english.text('manage.rename')),
+        );
+        await tester.pumpAndSettle();
+        await upload(tester, 1);
+
+        expect(server.uploads.last, '2:Berserk v07 (2).cbz');
+        expect(
+          server.stored['2:Berserk v07 (2).cbz'],
+          utf8.encode('Berserk v07.cbz'),
+        );
+        expect(
+          lineSays('Berserk v07 (2).cbz', arrived('Berserk v07 (2).cbz')),
+          findsOne,
+        );
+      },
+    );
+
+    testWidgets(
+      'files whose drop ends after Upload was pressed join, and are previewed '
+      'once the upload ends',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        final server = mangaServer();
+        final held = Completer<void>();
+        server.hold = held;
+        final picking = await openUpload(
+          tester,
+          server,
+          picks: [
+            [picked('a.cbz')],
+          ],
+        );
+        await addFiles(tester);
+        final reading = Completer<void>();
+        picking.reading = reading;
+
+        dropTarget(tester).onDragDone!(
+          DropDoneDetails(
+            files: [droppedFile('b.cbz')],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
+        await tester.pump();
+        await tester.tap(uploadButton(1));
+        await tester.pump();
+        final asked = server.previewed.length;
+        reading.complete();
+        await tester.pump();
+
+        expect(line('b.cbz'), findsOne);
+        expect(server.previewed, hasLength(asked));
+
+        held.complete();
+        await tester.pumpAndSettle();
+
+        expect(server.uploads, ['2:a.cbz']);
+        expect(server.previewed.last.names, ['b.cbz']);
+        expect(enabled(tester, uploadButton(1)), isTrue);
+      },
+    );
+
+    testWidgets('while files go up, nothing dropped joins', (tester) async {
+      onPlatform(TargetPlatform.macOS);
+      final server = mangaServer();
+      final held = Completer<void>();
+      server.hold = held;
+      await openUpload(
+        tester,
+        server,
+        picks: [
+          [picked('a.cbz')],
+        ],
+      );
+      await addFiles(tester);
+      await tester.tap(uploadButton(1));
+      await tester.pump();
+
+      dropTarget(tester).onDragEntered!(_nowhere);
+      await tester.pump();
+      expect(hint(), findsNothing);
+      dropTarget(tester).onDragExited!(_nowhere);
+      dropTarget(tester).onDragDone!(
+        DropDoneDetails(
+          files: [droppedFile('b.cbz')],
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump();
+      held.complete();
+      await tester.pumpAndSettle();
+
+      expect(line('b.cbz'), findsNothing);
+      expect(server.uploads, ['2:a.cbz']);
+    });
+
+    testWidgets(
+      'closing after a drop deletes the copies made for it, even of a folder '
+      'left out',
+      (tester) async {
+        onPlatform(TargetPlatform.macOS);
+        final picking = await openUpload(tester, mangaServer());
+
+        await drop(tester, [droppedFolder('Extras')]);
+        expect(picking.forgotten, 0);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        expect(picking.forgotten, 1);
+      },
+    );
+
+    testWidgets('without an added folder, nothing dropped joins', (
+      tester,
+    ) async {
+      onPlatform(TargetPlatform.macOS);
+      final server = UploadServer();
+      await openUpload(tester, server);
+
+      dropTarget(tester).onDragEntered!(_nowhere);
+      await tester.pump();
+      expect(hint(), findsNothing);
+      await drop(tester, [droppedFile('a.cbz')]);
+
+      expect(line('a.cbz'), findsNothing);
+      expect(server.previewed, isEmpty);
     });
   });
 

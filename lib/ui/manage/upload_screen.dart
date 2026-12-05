@@ -18,25 +18,25 @@ import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/size_text.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 
 // Long enough that a folder name typed in one go is previewed once, short enough to feel immediate.
 const _pause = Duration(milliseconds: 300);
 
 /// Puts files into one of the folders the server scans: the added folder, a folder inside it —
-/// typed, or chosen level by level — and the files, each previewed as the scan will read its name,
-/// which a rename changes before anything is sent. Upload sends them one after another, each line
-/// ending uploaded or with why not; a failure leaves the rest going, and Upload sends again what
-/// hasn't arrived. Leaving while a file is sent asks first, and stops the upload.
+/// typed, or chosen level by level — and the files, picked or, on a desktop, dropped onto the
+/// screen, each previewed as the scan will read its name, which a rename changes before anything is
+/// sent. Upload sends them one after another, each line ending uploaded or with why not; a failure
+/// leaves the rest going, and Upload sends again what hasn't arrived. Leaving while a file is sent
+/// asks first, and stops the upload.
 class UploadScreen extends StatefulWidget {
-  const UploadScreen({
-    super.key,
-    required this.session,
-    this.picking = const FilePicking(),
-  });
+  const UploadScreen({super.key, required this.session, this.picking});
 
   final SessionController session;
-  final FilePicking picking;
+
+  /// The picker the screen uses; one of its own when null.
+  final FilePicking? picking;
 
   @override
   State<UploadScreen> createState() => _UploadScreenState();
@@ -70,6 +70,7 @@ class _UploadScreenState extends State<UploadScreen> {
   final _folder = TextEditingController();
   final _progress = ValueNotifier<double?>(0);
   final _lines = <_Line>[];
+  late final _picker = widget.picking ?? FilePicking();
 
   /// The added folders; null until they loaded.
   List<ManagedDirectory>? _directories;
@@ -89,13 +90,21 @@ class _UploadScreenState extends State<UploadScreen> {
 
   var _picking = false;
   var _preparing = false;
-  var _picked = false;
+
+  /// Files were picked or dropped: the system may have copied some for the app.
+  var _added = false;
+
+  /// Files are dragged over the screen.
+  var _dragging = false;
 
   /// The file on its way while an upload runs, and what stops the run.
   _Line? _sending;
   Completer<void>? _cancel;
 
   bool get _uploading => _cancel != null;
+
+  /// Files may be added: there is an added folder to put them into, and no upload runs.
+  bool get _adding => (_directories?.isNotEmpty ?? false) && !_uploading;
 
   ManagedDirectory? get _directory => _directories
       ?.where((directory) => directory.id == _directoryId)
@@ -113,8 +122,8 @@ class _UploadScreenState extends State<UploadScreen> {
     _waiting?.cancel();
     _folder.dispose();
     _progress.dispose();
-    if (_picked) {
-      unawaited(widget.picking.forget());
+    if (_added) {
+      unawaited(_picker.forget());
     }
     super.dispose();
   }
@@ -286,14 +295,14 @@ class _UploadScreenState extends State<UploadScreen> {
     final catalog = CatalogScope.of(context);
     setState(() => _picking = true);
     try {
-      final files = await widget.picking.pick(
+      final files = await _picker.pick(
         preparing: () {
           if (mounted) {
             setState(() => _preparing = true);
           }
         },
       );
-      _picked = true;
+      _added = true;
       if (mounted && files.isNotEmpty) {
         setState(() => _lines.addAll([for (final file in files) _Line(file)]));
         await _refresh();
@@ -311,6 +320,41 @@ class _UploadScreenState extends State<UploadScreen> {
           _preparing = false;
         });
       }
+    }
+  }
+
+  /// Adds the files dropped onto the screen; the folders among them are left out, and said so.
+  Future<void> _drop(List<DropItem> items) async {
+    if (!_adding) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    final dropped = await _picker.dropped(items);
+    _added = true;
+    if (!mounted) {
+      return;
+    }
+    if (dropped.folders.isNotEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              catalog.plural('manage.dropped_folders', dropped.folders.length),
+            ),
+          ),
+        );
+    }
+    if (dropped.files.isEmpty) {
+      return;
+    }
+    setState(
+      () => _lines.addAll([for (final file in dropped.files) _Line(file)]),
+    );
+    // An upload started meanwhile previews them once it ends.
+    if (!_uploading) {
+      await _refresh();
     }
   }
 
@@ -449,6 +493,46 @@ class _UploadScreenState extends State<UploadScreen> {
   Widget build(BuildContext context) {
     final directories = _directories;
     final loading = directories == null && _loadErrorKey == null;
+    final screen = Scaffold(
+      appBar: AppBar(
+        title: Text(context.t('manage.upload')),
+        actions: [
+          if (directories != null && directories.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: context.t('manage.reload'),
+              onPressed: _uploading ? null : _refresh,
+            ),
+        ],
+      ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          switch ((directories, _loadErrorKey)) {
+            (_, final errorKey?) => Notice(
+              text: context.t(errorKey),
+              color: Theme.of(context).colorScheme.error,
+              action: FilledButton.tonal(
+                onPressed: _reload,
+                child: Text(context.t('manage.reload')),
+              ),
+            ),
+            (null, null) => const SizedBox.shrink(),
+            ([], null) => Notice(text: context.t('manage.upload_no_folders')),
+            (final listed?, null) => _form(context, listed),
+          },
+          if (loading || _previewing)
+            const Align(
+              alignment: Alignment.topCenter,
+              child: LinearProgressIndicator(),
+            ),
+          if (_dragging && _adding) const _DropHint(),
+        ],
+      ),
+      bottomNavigationBar: directories != null && directories.isNotEmpty
+          ? _buttons(context)
+          : null,
+    );
     return PopScope(
       canPop: !_uploading,
       onPopInvokedWithResult: (didPop, _) {
@@ -456,45 +540,14 @@ class _UploadScreenState extends State<UploadScreen> {
           unawaited(_leave());
         }
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(context.t('manage.upload')),
-          actions: [
-            if (directories != null && directories.isNotEmpty)
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                tooltip: context.t('manage.reload'),
-                onPressed: _uploading ? null : _refresh,
-              ),
-          ],
-        ),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            switch ((directories, _loadErrorKey)) {
-              (_, final errorKey?) => Notice(
-                text: context.t(errorKey),
-                color: Theme.of(context).colorScheme.error,
-                action: FilledButton.tonal(
-                  onPressed: _reload,
-                  child: Text(context.t('manage.reload')),
-                ),
-              ),
-              (null, null) => const SizedBox.shrink(),
-              ([], null) => Notice(text: context.t('manage.upload_no_folders')),
-              (final listed?, null) => _form(context, listed),
-            },
-            if (loading || _previewing)
-              const Align(
-                alignment: Alignment.topCenter,
-                child: LinearProgressIndicator(),
-              ),
-          ],
-        ),
-        bottomNavigationBar: directories != null && directories.isNotEmpty
-            ? _buttons(context)
-            : null,
-      ),
+      child: isPhoneOrTablet()
+          ? screen
+          : DropTarget(
+              onDragEntered: (_) => setState(() => _dragging = true),
+              onDragExited: (_) => setState(() => _dragging = false),
+              onDragDone: (details) => unawaited(_drop(details.files)),
+              child: screen,
+            ),
     );
   }
 
@@ -726,6 +779,36 @@ class _UploadScreenState extends State<UploadScreen> {
           children: onLeft
               ? [send, const Spacer(), add]
               : [add, const Spacer(), send],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the screen shows over its form while files are dragged over it.
+class _DropHint extends StatelessWidget {
+  const _DropHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onPrimaryContainer;
+    return IgnorePointer(
+      child: ColoredBox(
+        color: theme.colorScheme.primaryContainer,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: Spacing.small,
+            children: [
+              Icon(Icons.file_download_outlined, color: color),
+              Text(
+                context.t('manage.drop_files'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge?.copyWith(color: color),
+              ),
+            ],
+          ),
         ),
       ),
     );
