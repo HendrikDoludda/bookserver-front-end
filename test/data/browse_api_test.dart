@@ -171,6 +171,48 @@ void main() {
     expect([for (final book in books) book.chapter], [1.5, 12]);
   });
 
+  test(
+    "asks for a book's next one, read as the series' list reads it",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({
+          ...bookJson(id: 8, volume: null, chapter: 1.5),
+          'progress': {'position': 3, 'total': 10, 'finished': false},
+        }),
+      );
+
+      final next = await apiFor(server).nextBook(7, 'session-1');
+
+      expect(
+        (next?.id, next?.chapter, next?.format, next?.progress.place?.position),
+        (8, 1.5, BookFormat.cbz, 3),
+      );
+      expectGet(server, '/api/v1/books/7/next');
+    },
+  );
+
+  test('none after the last book, or for a book in no series', () async {
+    final server = FakeServer((_) async => jsonAnswer(null));
+
+    expect(await apiFor(server).nextBook(9, 'session-1'), isNull);
+    expectGet(server, '/api/v1/books/9/next');
+  });
+
+  test('refuses a next book of another shape', () async {
+    for (final answer in <Object?>[
+      [bookJson()],
+      {...bookJson(), 'volume_number': '1'},
+      'Volume 2',
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).nextBook(7, 'session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
   test('reads every format the server names, any other as unsupported', () {
     for (final (value, format) in [
       ('pdf', BookFormat.pdf),

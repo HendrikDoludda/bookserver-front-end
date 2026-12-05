@@ -5,7 +5,8 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The frame a reader shows a book in: Back, the [title] and the reader's [controls] in bars that
-/// lie over the pages and hide while reading, and [status] in a strip under the pages.
+/// lie over the pages and hide while reading, [next] over the pages' bottom corner, and [status] in
+/// a strip under the pages.
 ///
 /// On a desktop one bar at the top holds all of it. On a phone or tablet the [controls] have a bar
 /// at the bottom, gathered at the end on the side of the hand that holds the device.
@@ -15,6 +16,7 @@ class ReaderFrame extends StatefulWidget {
     required this.title,
     required this.body,
     this.controls = const [],
+    this.next,
     this.status,
   });
 
@@ -24,6 +26,11 @@ class ReaderFrame extends StatefulWidget {
   final Widget body;
 
   final List<Widget> controls;
+
+  /// The way on to the next book (`NextBookButton`), which shows itself when it should: over
+  /// the pages whether or not the bars are, at the bottom on the side of the hand that holds a
+  /// phone or tablet — on a desktop at the right — and above the bottom bar while that shows.
+  final Widget? next;
 
   /// Shown under the pages whether or not the bars are, such as "Page 3 of 20".
   final Widget? status;
@@ -56,9 +63,11 @@ class ReaderFrameState extends State<ReaderFrame> {
 
   @override
   Widget build(BuildContext context) {
-    final controlsBelow = isPhoneOrTablet() && widget.controls.isNotEmpty;
+    final handHeld = isPhoneOrTablet();
+    final controlsBelow = handHeld && widget.controls.isNotEmpty;
     final leftHanded =
         PreferencesScope.of(context).preferences.handedness == Handedness.left;
+    final nextOnLeft = handHeld && leftHanded;
     final barHeight = AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
     return Scaffold(
       body: SafeArea(
@@ -119,6 +128,18 @@ class ReaderFrameState extends State<ReaderFrame> {
                           ),
                         ),
                       ),
+                    ),
+                  if (widget.next case final next?)
+                    AnimatedPositioned(
+                      // In step with the bottom bar as it slides.
+                      duration: Durations.medium2,
+                      curve: Easing.standard,
+                      bottom:
+                          Spacing.medium +
+                          (controlsBelow && _barShown ? barHeight : 0),
+                      left: nextOnLeft ? Spacing.medium : null,
+                      right: nextOnLeft ? null : Spacing.medium,
+                      child: next,
                     ),
                 ],
               ),

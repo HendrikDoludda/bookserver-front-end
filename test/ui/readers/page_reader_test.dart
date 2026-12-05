@@ -72,18 +72,23 @@ void main() {
   /// A server without libraries, whose book 7 lists its pages with [pages], answers for itself
   /// with [book] and answers page n with [page]; without [page], no page exists. A mode saved for
   /// series 3 goes to [save], which takes it by default. The book's chapters come from [chapters] —
-  /// without it, 404, as from a server older than chapters — and the account is an [admin]'s.
+  /// without it, 404, as from a server older than chapters — book 7's next book from [next], else
+  /// 404, and the account is an [admin]'s.
   FakeServer readerServer(
     Future<http.Response> Function() pages, {
     Future<http.Response> Function(int number)? page,
     Future<http.Response> Function()? book,
     Future<http.Response> Function(http.Request request)? save,
     Future<http.Response> Function()? chapters,
+    Future<http.Response> Function()? next,
     bool admin = false,
   }) => bookServer((request) {
     final path = request.url.path;
     if (path == '/api/v1/libraries') {
       return Future.value(jsonAnswer([]));
+    }
+    if (path == '/api/v1/books/7/next') {
+      return next?.call() ?? Future.value(notFound());
     }
     if (path == '/api/v1/books/7/chapters') {
       if (request.method == 'POST') {
@@ -897,6 +902,107 @@ void main() {
       reason: 'saved by the close, not by the rest',
     );
   });
+
+  /// Book 7's next as `GET /api/v1/books/7/next` answers it: book 8, volume 2.
+  Future<http.Response> volumeTwo() async => jsonAnswer({
+    'id': 8,
+    'title': 'Demo Comic',
+    'format': 'cbz',
+    'volume_number': 2,
+    'chapter_number': null,
+  });
+
+  Finder nextVolume() =>
+      find.text(english.text('reader.next_book', {'name': 'Volume 2'}));
+
+  List<String> nextAskedFor(FakeServer server) => [
+    for (final path in requestedPaths(server))
+      if (path.endsWith('/next')) path,
+  ];
+
+  testWidgets('the last page offers the next book, asked for once as the book opens; a turn back takes it '
+      'away', (tester) async {
+    final server = readerServer(() async => pageList(3), next: volumeTwo);
+    await openReader(tester, server);
+    expect(nextAskedFor(server), ['/api/v1/books/7/next']);
+    expect(nextVolume(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await finishTurn(tester);
+    expect(nextVolume(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await finishTurn(tester);
+    expect(nextVolume(), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await finishTurn(tester);
+    expect(nextVolume(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await finishTurn(tester);
+    expect(nextVolume(), findsOneWidget);
+    expect(nextAskedFor(server), ['/api/v1/books/7/next']);
+  });
+
+  testWidgets('a book opened on its last page offers the next one at once', (
+    tester,
+  ) async {
+    await openReader(
+      tester,
+      readerServer(
+        () async => pageList(3),
+        book: () async =>
+            details(progress: {'position': 2, 'total': 3, 'finished': false}),
+        next: volumeTwo,
+      ),
+    );
+    await tester.pump();
+
+    expect(nextVolume(), findsOneWidget);
+  });
+
+  testWidgets(
+    'in continuous scroll the next book shows once the last page is in the middle of the screen',
+    (tester) async {
+      await openReader(
+        tester,
+        readerServer(
+          () async => pageList(3),
+          book: () async => details(mode: 'continuous'),
+          next: volumeTwo,
+        ),
+      );
+      expect(nextVolume(), findsNothing);
+
+      columnScroll(tester).jumpTo(columnScroll(tester).maxScrollExtent);
+      await finishTurn(tester);
+      expect(nextVolume(), findsOneWidget);
+
+      columnScroll(tester).jumpTo(0);
+      await finishTurn(tester);
+      expect(nextVolume(), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a book with nothing after it, such as one in no series, shows none at its end',
+    (tester) async {
+      final server = readerServer(
+        () async => pageList(2),
+        book: () async => details(series: null),
+        next: () async => jsonAnswer(null),
+      );
+      await openReader(tester, server);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await finishTurn(tester);
+
+      expect(find.text(pageOf(2, 2)), findsOneWidget);
+      expect(nextAskedFor(server), ['/api/v1/books/7/next']);
+      expect(find.byType(FloatingActionButton), findsNothing);
+    },
+  );
 
   /// The device's preferences, with two pages side by side.
   Future<PreferencesController> twoPages() async {

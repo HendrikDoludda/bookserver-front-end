@@ -576,6 +576,16 @@ class BrowseApi {
     _book,
   );
 
+  /// The book after book [bookId] in its series' reading order, as [booksOf] lists it; null for a
+  /// series' last book and for a book in no series.
+  Future<Book?> nextBook(int bookId, String sessionToken) async {
+    final json = await _client.getJson(
+      '/api/v1/books/$bookId/next',
+      bearer: sessionToken,
+    );
+    return json == null ? null : _book(json);
+  }
+
   /// The tags of library [libraryId]'s books, each once, to filter its series by.
   Future<List<String>> libraryTags(int libraryId, String sessionToken) =>
       _list('/api/v1/libraries/$libraryId/tags', sessionToken, _text);

@@ -7,31 +7,90 @@ import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens [book] in the reader for its format, or says the app can't show it yet; done once the
-/// reader closes. [account] tells the reader whether the user is an admin; without it they count
-/// as none.
+/// Opens [book] in the reader for its format, or says the app can't show it yet. The next book a
+/// reader offers at the end opens in the same screen, in place of the one before, so this is done
+/// once the last book read closes. [account] tells the readers whether the user is an admin;
+/// without it they count as none.
 Future<void> openBook(
   BuildContext context,
   SessionController session,
   Book book, {
   AccountController? account,
 }) async {
-  final Widget reader;
-  switch (book.format) {
-    case BookFormat.cbz || BookFormat.imageComic:
-      reader = PageReader(session: session, book: book, account: account);
-    case BookFormat.pdf:
-      reader = PdfReader(session: session, book: book, account: account);
-    case BookFormat.epub:
-      reader = EpubReader(session: session, book: book, account: account);
-    case BookFormat.unsupported:
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(context.t('reader.unsupported'))),
-        );
-      return;
+  if (book.format == BookFormat.unsupported) {
+    _sayUnsupported(context);
+    return;
   }
-  await Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => reader));
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          _ReadingScreen(session: session, book: book, account: account),
+    ),
+  );
+}
+
+void _sayUnsupported(BuildContext context) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(context.t('reader.unsupported'))));
+}
+
+/// The one screen books are read in: the first book, then each next one its reader opens.
+class _ReadingScreen extends StatefulWidget {
+  const _ReadingScreen({
+    required this.session,
+    required this.book,
+    this.account,
+  });
+
+  final SessionController session;
+  final Book book;
+  final AccountController? account;
+
+  @override
+  State<_ReadingScreen> createState() => _ReadingScreenState();
+}
+
+class _ReadingScreenState extends State<_ReadingScreen> {
+  late var _book = widget.book;
+
+  void _openNext(Book next) {
+    if (next.format == BookFormat.unsupported) {
+      _sayUnsupported(context);
+      return;
+    }
+    setState(() => _book = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A key of its own for each book: the reader before closes, saving its place, and a fresh one
+    // opens.
+    final key = ValueKey(_book.id);
+    return switch (_book.format) {
+      BookFormat.cbz || BookFormat.imageComic => PageReader(
+        key: key,
+        session: widget.session,
+        book: _book,
+        account: widget.account,
+        onNext: _openNext,
+      ),
+      BookFormat.pdf => PdfReader(
+        key: key,
+        session: widget.session,
+        book: _book,
+        account: widget.account,
+        onNext: _openNext,
+      ),
+      BookFormat.epub => EpubReader(
+        key: key,
+        session: widget.session,
+        book: _book,
+        account: widget.account,
+        onNext: _openNext,
+      ),
+      // Never shown: neither openBook nor a Next lets such a book in.
+      BookFormat.unsupported => const SizedBox.shrink(),
+    };
+  }
 }

@@ -164,6 +164,39 @@ void main() {
     },
   );
 
+  testWidgets('a reader that closes after another PDF reader opened leaves the downloaded blocks to that one, '
+      'which deletes them as it closes', (tester) async {
+    await openReader(tester);
+    // The next reader opens before this one has closed, as a Next swaps them.
+    final first = find.byType(PdfReader);
+    unawaited(
+      openBook(
+        tester.element(first),
+        tester.widget<PdfReader>(first).session,
+        book,
+      ),
+    );
+    await finishTransition(tester);
+    leaveBlocks();
+
+    final firstRoute = ModalRoute.of(
+      tester.element(find.byType(PdfReader, skipOffstage: false).first),
+    )!;
+    Navigator.of(tester.element(first)).removeRoute(firstRoute);
+    await tester.pump();
+    expect(find.byType(PdfReader, skipOffstage: false), findsOneWidget);
+    expect(
+      blockCache().existsSync(),
+      isTrue,
+      reason: 'the reader still open is filling them',
+    );
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(PdfReader, skipOffstage: false), findsNothing);
+    expect(blockCache().existsSync(), isFalse);
+  });
+
   testWidgets('asks for the mode while the document opens, with the session', (
     tester,
   ) async {

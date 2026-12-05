@@ -12,6 +12,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
+import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/reading_mode_button.dart';
@@ -33,17 +34,28 @@ class PdfReader extends StatefulWidget {
     required this.session,
     required this.book,
     this.account,
+    this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
 
+  /// Opens the next book of the series, offered at the book's end; without it, none is offered.
+  final ValueChanged<Book>? onNext;
+
   @override
   State<PdfReader> createState() => _PdfReaderState();
 }
 
 class _PdfReaderState extends State<PdfReader> {
+  /// Counts the PDF readers opened. A Next swaps one PDF's reader for the next one's in a single
+  /// frame, and the closing one must not delete the block cache the next one is filling.
+  static var _readersOpened = 0;
+
+  /// This reader's place in that count.
+  final _number = ++_readersOpened;
+
   final _frame = GlobalKey<ReaderFrameState>();
   late final ChapterList _chapters;
   PdfDocumentRefDirect? _document;
@@ -65,6 +77,9 @@ class _PdfReaderState extends State<PdfReader> {
 
   /// The page the viewer opens at, counted from 1, as pdfrx counts: the saved one.
   var _openAt = 1;
+
+  /// Whether the book's last page is on screen.
+  final _atEnd = ValueNotifier(false);
   ProgressSaver? _saver;
 
   /// The PDF's own contents, once read; none while it hasn't any.
@@ -108,6 +123,7 @@ class _PdfReaderState extends State<PdfReader> {
   void dispose() {
     _saver?.close();
     _chapters.dispose();
+    _atEnd.dispose();
     unawaited(_close(_document?.document));
     super.dispose();
   }
@@ -171,6 +187,7 @@ class _PdfReaderState extends State<PdfReader> {
         // A book whose last page shows as it opens is at its end already.
         if (startAt == count - 1) {
           saver.ended(startAt, count);
+          _atEnd.value = true;
         }
       }
       unawaited(_loadOutline(document));
@@ -179,6 +196,14 @@ class _PdfReaderState extends State<PdfReader> {
       if (mounted) {
         setState(() => _errorKey = 'reader.open_failed');
       }
+    }
+  }
+
+  /// Closes [document], and with it the block cache, unless another PDF reader has opened since.
+  Future<void> _close(PdfDocument? document) async {
+    await document?.dispose();
+    if (_number == _readersOpened) {
+      _deleteBlockCache();
     }
   }
 
@@ -233,6 +258,7 @@ class _PdfReaderState extends State<PdfReader> {
     if (shown != null && count > 0) {
       // Of two pages on screen, the later one is the place saved.
       _saver?.pageShown(shown.lastPageNumber - 1, count);
+      _atEnd.value = shown.lastPageNumber == count;
     }
   }
 
@@ -264,9 +290,11 @@ class _PdfReaderState extends State<PdfReader> {
     if (_viewer.currentPageRange case final shown?) {
       setState(() => _shown = shown);
       final count = _document?.document.pages.length ?? 0;
-      if (shown.lastPageNumber == count) {
+      final atEnd = shown.lastPageNumber == count;
+      if (atEnd) {
         _saver?.ended(count - 1, count);
       }
+      _atEnd.value = atEnd;
     }
     if (_chosenZoom case final step?) {
       _setZoom(step);
@@ -371,6 +399,15 @@ class _PdfReaderState extends State<PdfReader> {
         if (opened && _mode != ReadingMode.continuous && pairsFit(context))
           const DoublePagesButton(),
       ],
+      next: switch (widget.onNext) {
+        final onNext? when opened => NextBookButton(
+          session: widget.session,
+          bookId: widget.book.id,
+          atEnd: _atEnd,
+          onOpen: onNext,
+        ),
+        _ => null,
+      },
       status: document == null || _errorKey != null
           ? null
           : Text(_status(context, document.document.pages.length)),
@@ -767,11 +804,6 @@ int? mostVisiblePage(
     }
   }
   return best;
-}
-
-Future<void> _close(PdfDocument? document) async {
-  await document?.dispose();
-  _deleteBlockCache();
 }
 
 /// Deletes the blocks pdfrx has downloaded; nothing else uses its `pdfrx.cache` folder.

@@ -9,6 +9,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
+import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/readers/page_column.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
@@ -29,11 +30,15 @@ class PageReader extends StatefulWidget {
     required this.session,
     required this.book,
     this.account,
+    this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+
+  /// Opens the next book of the series, offered at the book's end; without it, none is offered.
+  final ValueChanged<Book>? onNext;
 
   @override
   State<PageReader> createState() => _PageReaderState();
@@ -58,6 +63,9 @@ class _PageReaderState extends State<PageReader> {
 
   /// The later page last on screen, to tell when the book's end comes on screen without a turn.
   int? _lastShown;
+
+  /// Whether the book's last page is on screen.
+  final _atEnd = ValueNotifier(false);
   ProgressSaver? _saver;
 
   /// The zoom step the pages show at while the book is open, and whether a pinch has left it.
@@ -76,6 +84,7 @@ class _PageReaderState extends State<PageReader> {
   void dispose() {
     _saver?.close();
     _chapters.dispose();
+    _atEnd.dispose();
     super.dispose();
   }
 
@@ -185,6 +194,15 @@ class _PageReaderState extends State<PageReader> {
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),
         if (turning && pairsFit(context)) const DoublePagesButton(),
       ],
+      next: switch (widget.onNext) {
+        final onNext? when count > 0 => NextBookButton(
+          session: widget.session,
+          bookId: widget.book.id,
+          atEnd: _atEnd,
+          onOpen: onNext,
+        ),
+        _ => null,
+      },
       status: count > 0
           ? Text(
               pagesShown(context, spreads: spreads, page: _index, count: count),
@@ -194,21 +212,25 @@ class _PageReaderState extends State<PageReader> {
     );
   }
 
-  /// Marks the book finished once its last page is on screen without a turn: as the book opens,
-  /// as two pages pair up, as the window turns.
+  /// Notes whether the book's end is on screen when the later page there changes without a turn —
+  /// as the book opens, as two pages pair up, as the window turns — and marks the book finished at
+  /// its end.
   void _noteShown(int last, int count) {
     if (last == _lastShown) {
       return;
     }
     _lastShown = last;
-    if (last == count - 1) {
-      // After the frame: a save starts a request, which a build must not.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _saver?.ended(last, count);
-        }
-      });
-    }
+    // After the frame: a build must not start a save's request, nor rebuild the end's button.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final atEnd = last == count - 1;
+      if (atEnd) {
+        _saver?.ended(last, count);
+      }
+      _atEnd.value = atEnd;
+    });
   }
 
   Widget _body(BuildContext context, PageSpreads? spreads) {
@@ -253,6 +275,7 @@ class _PageReaderState extends State<PageReader> {
         _pinched = false;
       });
       _saver?.pageShown(last, pages.length);
+      _atEnd.value = last == pages.length - 1;
     }
 
     void toggleBar() => _frame.currentState?.toggleBar();

@@ -20,6 +20,7 @@ import 'package:bookserver/ui/readers/book_fonts.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/fixed_layout_page.dart';
+import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
@@ -41,11 +42,15 @@ class EpubReader extends StatefulWidget {
     required this.session,
     required this.book,
     this.account,
+    this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+
+  /// Opens the next book of the series, offered at the book's end; without it, none is offered.
+  final ValueChanged<Book>? onNext;
 
   /// Loads a flowing book's fonts in place of Flutter's `FontLoader`.
   @visibleForTesting
@@ -101,6 +106,10 @@ class _EpubReaderState extends State<EpubReader> {
 
   /// The block a flowing book opens at.
   var _openingBlock = 0;
+
+  /// Whether the book's end is on screen: a fixed-layout book's last page, the bottom of a flowing
+  /// one.
+  final _atEnd = ValueNotifier(false);
   ProgressSaver? _saver;
 
   /// The zoom step fixed-layout pages show at while the book is open, and whether a pinch has
@@ -120,6 +129,7 @@ class _EpubReaderState extends State<EpubReader> {
     _saver?.close();
     _chapters.dispose();
     _printedPage.dispose();
+    _atEnd.dispose();
     _epub?.close();
     if (_file case final file?) {
       unawaited(_delete(file));
@@ -266,9 +276,9 @@ class _EpubReaderState extends State<EpubReader> {
   void _scrolled(ScrollMetrics metrics) =>
       _saveTop(atEnd: metrics.extentAfter < 1);
 
-  /// Saves the block at the top, [atEnd] as the book's end, and shows its printed page, once the
-  /// coming frame is laid out: a scroll ends, and a jump is asked for, before the blocks have
-  /// moved.
+  /// Saves the block at the top, [atEnd] as the book's end — the end's button following it — and
+  /// shows its printed page, once the coming frame is laid out: a scroll ends, and a jump is asked
+  /// for, before the blocks have moved.
   void _saveTop({bool atEnd = false}) {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
@@ -284,6 +294,7 @@ class _EpubReaderState extends State<EpubReader> {
         } else {
           _saver?.moved(top, _blocks.length);
         }
+        _atEnd.value = atEnd;
       })
       ..scheduleFrame();
   }
@@ -446,6 +457,15 @@ class _EpubReaderState extends State<EpubReader> {
                 : null,
           ),
       ],
+      next: switch (widget.onNext) {
+        final onNext? when flowing || fixed => NextBookButton(
+          session: widget.session,
+          bookId: widget.book.id,
+          atEnd: _atEnd,
+          onOpen: onNext,
+        ),
+        _ => null,
+      },
       status: fixed
           ? Text(
               pagesShown(context, spreads: spreads, page: _page, count: count),
@@ -455,21 +475,25 @@ class _EpubReaderState extends State<EpubReader> {
     );
   }
 
-  /// Marks the book finished once its last fixed-layout page is on screen without a turn: as the
-  /// book opens, as two pages pair up, as the window turns.
+  /// Notes whether the book's end is on screen when the later fixed-layout page there changes
+  /// without a turn — as the book opens, as two pages pair up, as the window turns — and marks the
+  /// book finished at its end.
   void _noteShown(int last, int count) {
     if (last == _lastShown) {
       return;
     }
     _lastShown = last;
-    if (last == count - 1) {
-      // After the frame: a save starts a request, which a build must not.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _saver?.ended(last, count);
-        }
-      });
-    }
+    // After the frame: a build must not start a save's request, nor rebuild the end's button.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final atEnd = last == count - 1;
+      if (atEnd) {
+        _saver?.ended(last, count);
+      }
+      _atEnd.value = atEnd;
+    });
   }
 
   Widget _body(BuildContext context, PageSpreads? spreads) {
@@ -519,6 +543,7 @@ class _EpubReaderState extends State<EpubReader> {
             _pinched = false;
           });
           _saver?.pageShown(last, count);
+          _atEnd.value = last == count - 1;
         },
         onPinch: () => setState(() => _pinched = true),
         onTap: _toggleBar,

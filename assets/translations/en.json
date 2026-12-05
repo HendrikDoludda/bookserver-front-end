@@ -314,6 +314,7 @@
     "mode_ltr": "Left to right",
     "mode_not_saved": "The reading mode couldn't be saved.",
     "mode_rtl": "Right to left",
+    "next_book": "Next: {name}",
     "open_failed": "This book can't be opened.",
     "opening": "Opening the book…",
     "page_failed": "This page couldn't be loaded.",

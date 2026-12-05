@@ -2,6 +2,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,7 @@ void main() {
     WidgetTester tester, {
     required Widget body,
     List<Widget> controls = const [],
+    Widget? next,
     Widget? status,
     PreferencesController? preferences,
     TextDirection? textDirection,
@@ -55,6 +57,7 @@ void main() {
                     final frame = ReaderFrame(
                       title: 'A Book',
                       controls: controls,
+                      next: next,
                       status: status,
                       body: body,
                     );
@@ -300,6 +303,89 @@ void main() {
     frame(tester).hideBar();
     await tester.pumpAndSettle();
     expect(status, findsOneWidget);
+  });
+
+  var nextTaps = 0;
+  setUp(() => nextTaps = 0);
+  final next = FilledButton(
+    onPressed: () => nextTaps++,
+    child: const Text('Next'),
+  );
+  final nextButton = find.byType(FilledButton);
+
+  /// Where the pages end, at the bottom right.
+  Offset pagesEnd(WidgetTester tester) =>
+      tester.getBottomRight(find.byType(PageView));
+
+  testWidgets('on a desktop the way on to the next book sits at the bottom right, whatever the hand or the '
+      'language, and takes taps with the bars hidden', (tester) async {
+    onPlatform(TargetPlatform.macOS);
+    await openFrame(
+      tester,
+      body: pages,
+      controls: [control],
+      next: next,
+      preferences: await leftHanded(),
+      textDirection: TextDirection.rtl,
+    );
+    const margin = Offset(Spacing.medium, Spacing.medium);
+
+    expect(tester.getBottomRight(nextButton), pagesEnd(tester) - margin);
+
+    frame(tester).hideBar();
+    await tester.pumpAndSettle();
+    expect(tester.getBottomRight(nextButton), pagesEnd(tester) - margin);
+    await tester.tap(nextButton);
+    expect(nextTaps, 1);
+  });
+
+  testWidgets(
+    "on a phone it sits on the thumb's side above the bottom bar, and goes down with it",
+    (tester) async {
+      onPlatform(TargetPlatform.iOS);
+      await openFrame(tester, body: pages, controls: [control], next: next);
+
+      expect(
+        tester.getBottomRight(nextButton),
+        pagesEnd(tester) -
+            const Offset(Spacing.medium, kToolbarHeight + Spacing.medium),
+      );
+
+      frame(tester).hideBar();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomRight(nextButton),
+        pagesEnd(tester) - const Offset(Spacing.medium, Spacing.medium),
+      );
+    },
+  );
+
+  testWidgets('left-handed, it sits at the left', (tester) async {
+    onPlatform(TargetPlatform.android);
+    await openFrame(
+      tester,
+      body: pages,
+      controls: [control],
+      next: next,
+      preferences: await leftHanded(),
+    );
+
+    expect(
+      tester.getBottomLeft(nextButton).dx,
+      tester.getBottomLeft(find.byType(PageView)).dx + Spacing.medium,
+    );
+  });
+
+  testWidgets('a phone without controls has no bottom bar to sit above', (
+    tester,
+  ) async {
+    onPlatform(TargetPlatform.iOS);
+    await openFrame(tester, body: pages, next: next);
+
+    expect(
+      tester.getBottomRight(nextButton),
+      pagesEnd(tester) - const Offset(Spacing.medium, Spacing.medium),
+    );
   });
 
   testWidgets('Back closes the book', (tester) async {

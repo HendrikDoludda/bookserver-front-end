@@ -918,7 +918,8 @@ void main() {
   });
 
   /// A server whose book 7 is [bytes], with the user's [progress] in it, and that takes every
-  /// progress save.
+  /// progress save. With [inSeries], book 7 is volume 1 of series 3, and book 8, volume 2, comes
+  /// after it; without, nothing does.
   FakeServer progressServer(
     List<int> bytes, {
     Map<String, Object?> progress = const {
@@ -926,6 +927,7 @@ void main() {
       'total': null,
       'finished': false,
     },
+    bool inSeries = false,
   }) => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([]),
@@ -934,14 +936,28 @@ void main() {
         'id': 7,
         'title': 'The Great Gatsby',
         'format': 'epub',
-        'series': null,
+        'series': inSeries ? 3 : null,
         'reading_mode': 'ltr',
         'progress': progress,
       }),
       '/api/v1/books/7/progress' => jsonAnswer(jsonDecode(request.body)),
+      '/api/v1/books/7/next' => jsonAnswer(
+        inSeries
+            ? {
+                'id': 8,
+                'title': 'The Great Gatsby',
+                'format': 'epub',
+                'volume_number': 2,
+                'chapter_number': null,
+              }
+            : null,
+      ),
       _ => notFound(),
     },
   );
+
+  Finder nextVolume() =>
+      find.text(english.text('reader.next_book', {'name': 'Volume 2'}));
 
   /// The bodies of the progress saves [server] got, in order.
   List<Object?> progressSaves(FakeServer server) => [
@@ -1018,6 +1034,61 @@ void main() {
           containsPair('position', greaterThan(longBookBlocks - 10)),
         ),
       );
+    },
+  );
+
+  testWidgets("a flowing book offers its series' next book once a scroll ends at its bottom, and takes it "
+      'away when a scroll leaves it', (tester) async {
+    final server = progressServer(longBook, inSeries: true);
+    await openReader(
+      tester,
+      server,
+      find.textContaining('Chapter 1, paragraph 1:', findRichText: true),
+    );
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).last)
+        .position;
+    expect(nextVolume(), findsNothing);
+
+    // The guessed length firms up as the last blocks are built.
+    for (var step = 0; step < 50; step++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      if (position.extentAfter < 1) {
+        break;
+      }
+    }
+    await tester.pump();
+    await tester.pump();
+    expect(nextVolume(), findsOneWidget);
+
+    position.jumpTo(position.pixels - 2000);
+    await tester.pump();
+    await tester.pump();
+    expect(nextVolume(), findsNothing);
+  });
+
+  testWidgets(
+    "a fixed-layout book opened on its last page offers its series' next book",
+    (tester) async {
+      await openReader(
+        tester,
+        progressServer(
+          fixedBook,
+          progress: {'position': 1, 'total': 2, 'finished': false},
+          inSeries: true,
+        ),
+        find.text('The second page', findRichText: true),
+      );
+      await tester.pump();
+
+      expect(nextVolume(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('The first page', findRichText: true), findsOneWidget);
+      expect(nextVolume(), findsNothing);
     },
   );
 
