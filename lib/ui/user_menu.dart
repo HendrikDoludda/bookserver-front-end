@@ -37,7 +37,8 @@ class UserMenu extends StatelessWidget {
           case _Entry.manage:
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ManageScreen(session: session),
+                builder: (_) =>
+                    ManageScreen(session: session, catalogs: catalogs),
               ),
             );
           case _Entry.signOut:

@@ -59,19 +59,7 @@ class Catalog {
     int count, [
     Map<String, Object> values = const {},
   ]) {
-    final form = Intl.pluralLogic(
-      count,
-      locale: language,
-      zero: 'zero',
-      one: 'one',
-      two: 'two',
-      few: 'few',
-      many: 'many',
-      other: 'other',
-      // intl's explicit cases would pick `zero` for 0 in every language; French, for one, uses
-      // its `one` form for 0.
-      useExplicitNumberCases: false,
-    );
+    final form = pluralForm(count, language);
     final text = _find('$key.$form') ?? _find('$key.other');
     if (text == null) {
       return _fallback?.plural(key, count, values) ?? key;
@@ -124,6 +112,37 @@ class Catalog {
     }
     return result;
   }
+}
+
+/// Every plural form, in the order the plural rules name them.
+const pluralForms = ['zero', 'one', 'two', 'few', 'many', 'other'];
+
+/// The plural form [count] takes in [language] by its plural rules (`intl`), one of
+/// [pluralForms]: `other` throughout for a language intl has no rules for.
+String pluralForm(int count, String language) => Intl.pluralLogic(
+  count,
+  locale: language,
+  zero: 'zero',
+  one: 'one',
+  two: 'two',
+  few: 'few',
+  many: 'many',
+  other: 'other',
+  // intl's explicit cases would pick `zero` for 0 in every language; French, for one, uses
+  // its `one` form for 0.
+  useExplicitNumberCases: false,
+);
+
+/// The plural forms [language] uses for the counts 0 to 200, in the order of [pluralForms], each
+/// with the counts that take it.
+// Below a million the rules read a count's last two digits, or its value under 20, so these counts
+// take every form; a `many` for whole millions, as French has, falls back to `other`.
+Map<String, List<int>> countForms(String language) {
+  final counts = <String, List<int>>{};
+  for (var count = 0; count <= 200; count++) {
+    (counts[pluralForm(count, language)] ??= []).add(count);
+  }
+  return {for (final form in pluralForms) form: ?counts[form]};
 }
 
 /// Hands a [Catalog] to every widget below it.

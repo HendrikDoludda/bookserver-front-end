@@ -7,6 +7,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/language_icon.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -207,7 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: language.code,
                       enabled: !_saving,
                       controlAffinity: ListTileControlAffinity.trailing,
-                      secondary: _LanguageIcon(language.icon),
+                      secondary: LanguageIcon(language.icon),
                       title: Text(language.displayName),
                     ),
                 ],
@@ -334,26 +335,6 @@ class _HandednessSection extends StatelessWidget {
                 preferences.setHandedness(choice.single),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A language's emoji in the space of an icon, so the names line up with or without one.
-class _LanguageIcon extends StatelessWidget {
-  const _LanguageIcon(this.icon);
-
-  final String? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = IconTheme.of(context).size;
-    return SizedBox(
-      width: size,
-      child: Text(
-        icon ?? '',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: size),
       ),
     );
   }

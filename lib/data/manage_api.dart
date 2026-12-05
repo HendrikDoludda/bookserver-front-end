@@ -175,6 +175,76 @@ class MetadataCandidate {
   final bool exactMatch;
 }
 
+/// The language every other one translates: its texts come with the server, which refuses to
+/// change them.
+// The server's `SOURCE_LOCALE`, in its `translation_seed.rs`.
+const sourceLanguage = 'en';
+
+/// A language as an admin manages it: offered or not, and how many of the English texts it has a
+/// text of its own for.
+class ManagedLanguage {
+  const ManagedLanguage({
+    required this.code,
+    required this.displayName,
+    required this.icon,
+    required this.isDefault,
+    required this.enabled,
+    required this.sortOrder,
+    required this.translated,
+    required this.total,
+  });
+
+  /// Such as `de` or `pt-BR`.
+  final String code;
+
+  /// The language's name in itself: `Deutsch`, not `German`.
+  final String displayName;
+
+  /// An emoji the admin chose for it, if any.
+  final String? icon;
+
+  /// Shown when nothing else picks a language; the default is always offered.
+  final bool isDefault;
+
+  /// Offered: people can choose it in their settings, and devices set to it show it.
+  final bool enabled;
+
+  /// Where it stands in the lists of languages, smallest first.
+  final int sortOrder;
+
+  /// The English texts it has a text of its own for, of [total].
+  final int translated;
+  final int total;
+
+  /// Whether it is [sourceLanguage], whose texts can't be changed here.
+  bool get isSource => code == sourceLanguage;
+}
+
+/// A key as the translation editor shows it for one language.
+class LanguageText {
+  const LanguageText({
+    required this.namespace,
+    required this.name,
+    required this.english,
+    required this.hint,
+    required this.text,
+  });
+
+  final String namespace;
+
+  /// As the catalog names it: `author`, or a count text's form, such as `book_count.few`.
+  final String name;
+
+  /// Null for a count form English doesn't use, such as `few`: English's `other` stands in for it.
+  final String? english;
+
+  /// What the key is for, where the English text alone doesn't say.
+  final String? hint;
+
+  /// The language's own text; null while it has none, and the app shows the English one.
+  final String? text;
+}
+
 /// A new value for a field that can be empty: `Change(null)` clears it, and no `Change` at all
 /// leaves it as it is.
 final class Change<T> {
@@ -184,8 +254,8 @@ final class Change<T> {
 }
 
 /// What an admin changes on the server: libraries, which series they hold, series, books' details,
-/// the covers both show, the folders the server scans, and a series' details from its online
-/// source.
+/// the covers both show, the folders the server scans, a series' details from its online source,
+/// and the languages with their texts.
 class ManageApi {
   ManageApi(this._client);
 
@@ -600,6 +670,139 @@ class ManageApi {
       bearer: sessionToken,
     );
   }
+
+  /// Every language, offered or not, in the server's order.
+  Future<List<ManagedLanguage>> languages(String sessionToken) =>
+      _list('/api/v1/locales/managed', sessionToken, _language);
+
+  /// Adds the language [code], not offered yet and last in the order, and answers it. Refused with
+  /// `invalid_language_code` for a code not shaped like `de` or `pt-BR`, `language_taken` for one
+  /// the server has, `invalid_name` for a name not 1 to 200 characters, and `invalid_icon` for an
+  /// icon not 1 to 32.
+  Future<ManagedLanguage> addLanguage(
+    String sessionToken, {
+    required String code,
+    required String displayName,
+    String? icon,
+  }) async => _language(
+    await _client.postJson(
+      '/api/v1/locales',
+      body: {'code': code, 'display_name': displayName, 'icon': ?icon},
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Changes the fields given and answers the language; [makeDefault] moves the default to it.
+  /// Refused as [addLanguage] is, and with `default_language_disabled` for a default not offered.
+  Future<ManagedLanguage> changeLanguage(
+    String sessionToken,
+    String code, {
+    String? displayName,
+    Change<String?>? icon,
+    bool? enabled,
+    bool makeDefault = false,
+    int? sortOrder,
+  }) async => _language(
+    await _client.patchJson(
+      '/api/v1/locales/${Uri.encodeComponent(code)}',
+      body: {
+        'display_name': ?displayName,
+        // A `Change(null)` sends null, which clears the icon.
+        if (icon != null) 'icon': icon.value,
+        'enabled': ?enabled,
+        // The server takes only true: the default moves by naming its new language.
+        if (makeDefault) 'is_default': true,
+        'sort_order': ?sortOrder,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Every key of the language [code], by namespace and name: frontend and email texts alike.
+  Future<List<LanguageText>> languageTexts(String sessionToken, String code) =>
+      _list(
+        '/api/v1/locales/${Uri.encodeComponent(code)}/texts',
+        sessionToken,
+        _languageText,
+      );
+
+  /// Saves [text] as the language's text of [name] in [namespace], and answers the key; a count
+  /// form English doesn't use gets its key. Refused with `placeholder_mismatch` for a text without
+  /// its English text's placeholders, `source_language_read_only` for English, and `not_found` for
+  /// a key the server doesn't have.
+  Future<LanguageText> saveText(
+    String sessionToken,
+    String code,
+    String namespace,
+    String name,
+    String text,
+  ) async => _languageText(
+    await _client.putJson(
+      _textPath(code, namespace, name),
+      body: {'text': text},
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Removes the language's text of [name] in [namespace], and answers the key as it is now: a
+  /// language that comes with the server has its own text back.
+  Future<LanguageText> removeText(
+    String sessionToken,
+    String code,
+    String namespace,
+    String name,
+  ) async => _languageText(
+    await _client.deleteJson(
+      _textPath(code, namespace, name),
+      bearer: sessionToken,
+    ),
+  );
+
+  static String _textPath(String code, String namespace, String name) =>
+      '/api/v1/locales/${Uri.encodeComponent(code)}/texts/'
+      '${Uri.encodeComponent(namespace)}/${Uri.encodeComponent(name)}';
+
+  static ManagedLanguage _language(Object? json) => switch (json) {
+    {
+      'code': final String code,
+      'display_name': final String displayName,
+      'icon': final String? icon,
+      'is_default': final bool isDefault,
+      'enabled': final bool enabled,
+      'sort_order': final int sortOrder,
+      'translated': final int translated,
+      'total': final int total,
+    } =>
+      ManagedLanguage(
+        code: code,
+        displayName: displayName,
+        icon: icon,
+        isDefault: isDefault,
+        enabled: enabled,
+        sortOrder: sortOrder,
+        translated: translated,
+        total: total,
+      ),
+    _ => throw const FormatException('Not a language.'),
+  };
+
+  static LanguageText _languageText(Object? json) => switch (json) {
+    {
+      'namespace': final String namespace,
+      'name': final String name,
+      'english': final String? english,
+      'hint': final String? hint,
+      'text': final String? text,
+    } =>
+      LanguageText(
+        namespace: namespace,
+        name: name,
+        english: english,
+        hint: hint,
+        text: text,
+      ),
+    _ => throw const FormatException('Not a text.'),
+  };
 
   static ManagedDirectory _directory(Object? json) => switch (json) {
     {

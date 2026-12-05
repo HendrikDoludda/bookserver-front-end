@@ -185,6 +185,70 @@ void main() {
     });
   });
 
+  group('countForms', () {
+    test("names the forms a language uses, in the rules' order", () {
+      expect(countForms('en').keys, ['one', 'other']);
+      expect(countForms('de').keys, ['one', 'other']);
+      expect(countForms('pl').keys, ['one', 'few', 'many']);
+      expect(countForms('cs').keys, ['one', 'few', 'other']);
+      expect(countForms('ar').keys, [
+        'zero',
+        'one',
+        'two',
+        'few',
+        'many',
+        'other',
+      ]);
+      expect(countForms('ja').keys, ['other']);
+    });
+
+    test('gives each form the counts from 0 to 200 that take it', () {
+      final polish = countForms('pl');
+      expect(polish['one'], [1]);
+      expect(polish['few']!.take(7), [2, 3, 4, 22, 23, 24, 32]);
+      expect(polish['few'], contains(194));
+      expect(polish['many']!.take(4), [0, 5, 6, 7]);
+      expect(polish['many'], contains(200));
+      expect([...polish.values.expand((counts) => counts)]..sort(), [
+        for (var count = 0; count <= 200; count++) count,
+      ], reason: 'every count takes one form');
+      expect(countForms('ar')['other'], [100, 101, 102, 200]);
+      expect(countForms('fr')['one'], [
+        0,
+        1,
+      ], reason: 'as the catalog picks: no explicit zero');
+    });
+
+    test(
+      "a region uses its language's rules, and an unknown language only other",
+      () {
+        expect(countForms('pt-BR').keys, ['one', 'other']);
+        expect(countForms('de-AT'), countForms('de'));
+        expect(countForms('xx').keys, ['other']);
+        expect(countForms('xx')['other'], hasLength(201));
+      },
+    );
+
+    test('names the form the catalog picks for each count', () {
+      final polish = Catalog.fromJson({
+        'browse': {
+          'book_count.one': 'one',
+          'book_count.few': 'few',
+          'book_count.many': 'many',
+          'book_count.other': 'other',
+        },
+      }, language: 'pl');
+      for (final MapEntry(key: form, value: counts) in countForms(
+        'pl',
+      ).entries) {
+        for (final count in counts) {
+          expect(polish.plural('browse.book_count', count), form);
+          expect(pluralForm(count, 'pl'), form);
+        }
+      }
+    });
+  });
+
   group('number', () {
     Catalog inLanguage(String language) =>
         Catalog.fromJson(<String, Object?>{}, language: language);

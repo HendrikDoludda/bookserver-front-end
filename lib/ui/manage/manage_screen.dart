@@ -1,6 +1,8 @@
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/manage/manage_directories_screen.dart';
+import 'package:bookserver/ui/manage/manage_languages_screen.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/manage/manage_series_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
@@ -8,11 +10,19 @@ import 'package:bookserver/ui/manage/upload_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What an admin manages, one entry each: the folders the server scans, uploading files into them,
-/// the libraries, the series and the online sources their details are looked up through.
+/// the libraries, the series, the online sources their details are looked up through, and the
+/// languages the app is shown in.
 class ManageScreen extends StatelessWidget {
-  const ManageScreen({super.key, required this.session});
+  const ManageScreen({
+    super.key,
+    required this.session,
+    required this.catalogs,
+  });
 
   final SessionController session;
+
+  /// The catalog on screen, which the languages' changes reach.
+  final CatalogController catalogs;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +61,15 @@ class ManageScreen extends StatelessWidget {
             title: Text(context.t('manage.online_sources')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _open(context, OnlineSourcesScreen(session: session)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.translate),
+            title: Text(context.t('manage.languages')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(
+              context,
+              ManageLanguagesScreen(session: session, catalogs: catalogs),
+            ),
           ),
         ],
       ),

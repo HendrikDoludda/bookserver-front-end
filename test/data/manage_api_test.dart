@@ -1092,4 +1092,302 @@ void main() {
       );
     }
   });
+
+  /// A language exactly as the server sends one.
+  Map<String, Object?> language({
+    String code = 'pl',
+    String? icon = '🇵🇱',
+    bool isDefault = false,
+    bool enabled = false,
+  }) => {
+    'code': code,
+    'display_name': 'Polski',
+    'icon': icon,
+    'is_default': isDefault,
+    'enabled': enabled,
+    'sort_order': 3,
+    'translated': 12,
+    'total': 448,
+  };
+
+  /// A key exactly as the translation editor's calls send one.
+  Map<String, Object?> languageText({
+    String name = 'book_count.few',
+    String? english,
+    String? hint,
+    String? text = '{count} książki',
+  }) => {
+    'namespace': 'browse',
+    'name': name,
+    'english': english,
+    'hint': hint,
+    'text': text,
+  };
+
+  test(
+    'languages reads every field of every language, with the session',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          language(code: 'en', icon: null, isDefault: true, enabled: true),
+          language(),
+        ]),
+      );
+
+      final languages = await apiFor(server).languages('session-1');
+
+      expect(onlyRequest(server).url.path, '/api/v1/locales/managed');
+      expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+      final [english, polish] = languages;
+      expect(english.code, 'en');
+      expect(english.icon, isNull);
+      expect(english.isDefault, isTrue);
+      expect(english.enabled, isTrue);
+      expect(english.isSource, isTrue);
+      expect(polish.code, 'pl');
+      expect(polish.displayName, 'Polski');
+      expect(polish.icon, '🇵🇱');
+      expect(polish.isDefault, isFalse);
+      expect(polish.enabled, isFalse);
+      expect(polish.sortOrder, 3);
+      expect(polish.translated, 12);
+      expect(polish.total, 448);
+      expect(polish.isSource, isFalse);
+    },
+  );
+
+  test(
+    'addLanguage posts the code, the name and an icon only when given',
+    () async {
+      for (final (icon, body) in <(String?, Object)>[
+        ('🇵🇱', {'code': 'pl', 'display_name': 'Polski', 'icon': '🇵🇱'}),
+        (null, {'code': 'pl', 'display_name': 'Polski'}),
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(language(), 201));
+
+        final added = await apiFor(server).addLanguage(
+          'session-1',
+          code: 'pl',
+          displayName: 'Polski',
+          icon: icon,
+        );
+
+        final request = onlyRequest(server);
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/locales');
+        expect(request.headers['authorization'], 'Bearer session-1');
+        expect(jsonDecode(request.body), body);
+        expect(added.code, 'pl');
+      }
+    },
+  );
+
+  test('changeLanguage sends only the fields given, null to clear the icon, and only true for '
+      'the default', () async {
+    for (final (changes, body)
+        in <(Future<ManagedLanguage> Function(ManageApi), Object)>[
+          (
+            (api) => api.changeLanguage(
+              'session-1',
+              'pl',
+              displayName: 'Polszczyzna',
+            ),
+            {'display_name': 'Polszczyzna'},
+          ),
+          (
+            (api) =>
+                api.changeLanguage('session-1', 'pl', icon: const Change(null)),
+            {'icon': null},
+          ),
+          (
+            (api) =>
+                api.changeLanguage('session-1', 'pl', icon: const Change('🦬')),
+            {'icon': '🦬'},
+          ),
+          (
+            (api) => api.changeLanguage('session-1', 'pl', enabled: true),
+            {'enabled': true},
+          ),
+          (
+            (api) => api.changeLanguage('session-1', 'pl', enabled: false),
+            {'enabled': false},
+          ),
+          (
+            (api) => api.changeLanguage('session-1', 'pl', makeDefault: true),
+            {'is_default': true},
+          ),
+          (
+            (api) => api.changeLanguage('session-1', 'pl', sortOrder: 0),
+            {'sort_order': 0},
+          ),
+          (
+            (api) => api.changeLanguage(
+              'session-1',
+              'pl',
+              enabled: true,
+              makeDefault: true,
+              sortOrder: 7,
+            ),
+            {'enabled': true, 'is_default': true, 'sort_order': 7},
+          ),
+        ]) {
+      final server = FakeServer((_) async => jsonAnswer(language()));
+
+      final changed = await changes(apiFor(server));
+
+      final request = onlyRequest(server);
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/locales/pl');
+      expect(request.headers['authorization'], 'Bearer session-1');
+      expect(jsonDecode(request.body), body);
+      expect(changed.code, 'pl');
+    }
+  });
+
+  test(
+    'languageTexts reads every key, an English text and a hint or none',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          languageText(
+            name: 'author',
+            english: 'Author',
+            hint: 'On a book card.',
+            text: null,
+          ),
+          languageText(),
+        ]),
+      );
+
+      final texts = await apiFor(server).languageTexts('session-1', 'pt-BR');
+
+      expect(onlyRequest(server).url.path, '/api/v1/locales/pt-BR/texts');
+      expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+      final [author, few] = texts;
+      expect(author.namespace, 'browse');
+      expect(author.name, 'author');
+      expect(author.english, 'Author');
+      expect(author.hint, 'On a book card.');
+      expect(author.text, isNull);
+      expect(few.name, 'book_count.few');
+      expect(few.english, isNull);
+      expect(few.hint, isNull);
+      expect(few.text, '{count} książki');
+    },
+  );
+
+  test('saveText puts the text for the key named as the catalog names it, and reads the answer', () async {
+    final server = FakeServer((_) async => jsonAnswer(languageText()));
+
+    final saved = await apiFor(server).saveText(
+      'session-1',
+      'pl',
+      'browse',
+      'book_count.few',
+      '{count} książki',
+    );
+
+    final request = onlyRequest(server);
+    expect(request.method, 'PUT');
+    expect(request.url.path, '/api/v1/locales/pl/texts/browse/book_count.few');
+    expect(request.headers['authorization'], 'Bearer session-1');
+    expect(jsonDecode(request.body), {'text': '{count} książki'});
+    expect(saved.text, '{count} książki');
+  });
+
+  test('removeText deletes the text and reads the key as it is now', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer(
+        languageText(name: 'author', english: 'Author', text: 'Autor'),
+      ),
+    );
+
+    final now = await apiFor(server)
+        .removeText('session-1', 'de', 'browse', 'author');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'DELETE');
+    expect(request.url.path, '/api/v1/locales/de/texts/browse/author');
+    expect(request.headers['authorization'], 'Bearer session-1');
+    expect(now.text, 'Autor', reason: "a shipped language's own text is back");
+  });
+
+  test('a code, a namespace and a name each stay one path segment', () async {
+    final server = FakeServer((_) async => jsonAnswer(languageText()));
+
+    await apiFor(server).saveText('session-1', 'p/l', 'a/b', 'c?d', 'x');
+
+    expect(
+      onlyRequest(server).url.path,
+      '/api/v1/locales/p%2Fl/texts/a%2Fb/c%3Fd',
+    );
+    expect(onlyRequest(server).url.query, isEmpty);
+  });
+
+  test("a language's or a text's refusal passes the server's key on", () async {
+    for (final (call, key) in <(Future<Object> Function(ManageApi), String)>[
+      (
+        (api) =>
+            api.addLanguage('session-1', code: 'pl', displayName: 'Polski'),
+        'language_taken',
+      ),
+      (
+        (api) => api.changeLanguage('session-1', 'en', enabled: false),
+        'default_language_disabled',
+      ),
+      (
+        (api) =>
+            api.saveText('session-1', 'pl', 'browse', 'book_count.one', 'x'),
+        'placeholder_mismatch',
+      ),
+      (
+        (api) => api.removeText('session-1', 'en', 'browse', 'author'),
+        'source_language_read_only',
+      ),
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer({'error': key}, 409));
+      await expectLater(
+        call(apiFor(server)),
+        throwsA(isA<ApiException>().having((error) => error.key, 'key', key)),
+      );
+    }
+  });
+
+  test(
+    'a language or a text in the wrong shape is a FormatException',
+    () async {
+      for (final answer in <Object?>[
+        {...language()}..remove('total'),
+        {...language(), 'icon': 7},
+        {...language(), 'enabled': 'yes'},
+        {...language(), 'sort_order': 1.5},
+        'pl',
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer([answer]));
+        await expectLater(
+          apiFor(server).languages('session-1'),
+          throwsFormatException,
+          reason: '$answer',
+        );
+      }
+      for (final answer in <Object?>[
+        {...languageText()}..remove('english'),
+        {...languageText(), 'text': 3},
+        {...languageText(), 'namespace': null},
+        <Object?>[],
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(answer));
+        await expectLater(
+          apiFor(server).saveText('session-1', 'pl', 'browse', 'x', 'y'),
+          throwsFormatException,
+          reason: '$answer',
+        );
+      }
+      final notAList = FakeServer((_) async => jsonAnswer(languageText()));
+      await expectLater(
+        apiFor(notAList).languageTexts('session-1', 'pl'),
+        throwsFormatException,
+      );
+    },
+  );
 }
