@@ -4,10 +4,11 @@ import 'package:bookserver/ui/manage/manage_directories_screen.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/manage/manage_series_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
+import 'package:bookserver/ui/manage/upload_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What an admin manages, one entry per list: the folders the server scans, the libraries, the
-/// series and the online sources their details are looked up through.
+/// What an admin manages, one entry each: the folders the server scans, uploading files into them,
+/// the libraries, the series and the online sources their details are looked up through.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({super.key, required this.session});
 
@@ -25,6 +26,12 @@ class ManageScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () =>
                 _open(context, ManageDirectoriesScreen(session: session)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.upload_file),
+            title: Text(context.t('manage.upload')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, UploadScreen(session: session)),
           ),
           ListTile(
             leading: const Icon(Icons.collections_bookmark),

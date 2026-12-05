@@ -47,6 +47,7 @@ dependencies:
   intl: ^0.20.3
   qr: ^4.0.1
   url_launcher: ^6.3.3
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:

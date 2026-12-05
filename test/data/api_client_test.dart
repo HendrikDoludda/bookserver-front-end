@@ -422,6 +422,292 @@ void main() {
     });
   });
 
+  group('an upload', () {
+    ApiClient uploaderFor(
+      ReceivingFakeServer server, {
+      Duration timeout = const Duration(seconds: 15),
+    }) => ApiClient(server.client, origin, timeout: timeout);
+
+    /// [parts] as the chunks of a file, each [gap] after the one before.
+    Stream<List<int>> file(
+      List<String> parts, {
+      Duration gap = Duration.zero,
+    }) async* {
+      for (final part in parts) {
+        await Future<void>.delayed(gap);
+        yield utf8.encode(part);
+      }
+    }
+
+    /// A file whose first 4 bytes come at once and the rest only as [rest] sends them.
+    Stream<List<int>> halfThen(StreamController<List<int>> rest) async* {
+      yield utf8.encode('half');
+      yield* rest.stream;
+    }
+
+    /// The server's answer to a stored file.
+    Future<http.StreamedResponse> stored(String path) async =>
+        http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode({'path': path}))),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+
+    /// Whether the client was told to abort [request].
+    Future<bool> aborted(http.BaseRequest request) async {
+      final trigger = (request as http.Abortable).abortTrigger!;
+      return trigger
+          .then((_) => true)
+          .timeout(const Duration(seconds: 1), onTimeout: () => false);
+    }
+
+    test('sends the file as it is, with its length, its type and the token, and answers the JSON', () async {
+      late List<int> received;
+      final server = ReceivingFakeServer((_, body) async {
+        received = await body.toBytes();
+        return stored('Berserk/Berserk v01.pdf');
+      });
+
+      final answer = await uploaderFor(server).upload(
+        '/api/v1/directories/3/files/Berserk/Berserk%20v01.pdf',
+        file(['%PDF', '-1.7']),
+        8,
+        bearer: 'token-1',
+      );
+
+      expect(answer, {'path': 'Berserk/Berserk v01.pdf'});
+      expect(utf8.decode(received), '%PDF-1.7');
+      final request = server.requests.single;
+      expect(request.method, 'PUT');
+      expect(
+        request.url.toString(),
+        'https://books.example.ts.net/api/v1/directories/3/files/Berserk/Berserk%20v01.pdf',
+      );
+      expect(request.contentLength, 8);
+      expect(request.headers['content-type'], 'application/octet-stream');
+      expect(request.headers['accept'], 'application/json');
+      expect(request.headers['authorization'], 'Bearer token-1');
+      expect(request.followRedirects, isFalse);
+    });
+
+    test(
+      'reports the bytes the connection has taken after each chunk',
+      () async {
+        final server = ReceivingFakeServer((_, body) async {
+          await body.drain<void>();
+          return stored('a.pdf');
+        });
+        final progress = <int>[];
+
+        await uploaderFor(server).upload(
+          '/x',
+          file(['%PDF', '-1.7', ' tiny']),
+          13,
+          onProgress: progress.add,
+        );
+
+        expect(progress, [4, 8, 13]);
+      },
+    );
+
+    test(
+      'times out on a gap between chunks taken, never on the whole upload',
+      () async {
+        // Each gap is far below the timeout, all of them together far above it.
+        final steady = ReceivingFakeServer((_, body) async {
+          await body.drain<void>();
+          return stored('a.pdf');
+        });
+        await uploaderFor(
+          steady,
+          timeout: const Duration(milliseconds: 150),
+        ).upload(
+          '/x',
+          file([
+            'a',
+            'b',
+            'c',
+            'd',
+            'e',
+            'f',
+          ], gap: const Duration(milliseconds: 40)),
+          6,
+        );
+
+        final rest = StreamController<List<int>>();
+        addTearDown(rest.close);
+        final stalling = ReceivingFakeServer((_, body) async {
+          await body.drain<void>();
+          return stored('a.pdf');
+        });
+        await expectLater(
+          uploaderFor(
+            stalling,
+            timeout: const Duration(milliseconds: 50),
+          ).upload('/x', halfThen(rest), 8),
+          throwsA(
+            isA<ConnectionException>().having(
+              (e) => e.cause,
+              'cause',
+              isA<TimeoutException>(),
+            ),
+          ),
+        );
+        expect(await aborted(stalling.requests.single), isTrue);
+      },
+    );
+
+    test('a server that takes no bytes is a ConnectionException', () async {
+      final server = ReceivingFakeServer(
+        (_, _) => Completer<http.StreamedResponse>().future,
+      );
+      await expectLater(
+        uploaderFor(
+          server,
+          timeout: const Duration(milliseconds: 50),
+        ).upload('/x', file(['%PDF']), 4),
+        throwsA(isA<ConnectionException>()),
+      );
+      expect(await aborted(server.requests.single), isTrue);
+    });
+
+    test(
+      'the wait for the answer after the last chunk has the timeout too',
+      () async {
+        final server = ReceivingFakeServer((_, body) async {
+          await body.drain<void>();
+          return Completer<http.StreamedResponse>().future;
+        });
+        await expectLater(
+          uploaderFor(
+            server,
+            timeout: const Duration(milliseconds: 50),
+          ).upload('/x', file(['%PDF']), 4),
+          throwsA(isA<ConnectionException>()),
+        );
+      },
+    );
+
+    test("the answer's head starts the wait for its body afresh", () async {
+      // The head and the body each come within the timeout, both together after it.
+      Stream<List<int>> slowBody() async* {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        yield utf8.encode(jsonEncode({'path': 'a.pdf'}));
+      }
+
+      final server = ReceivingFakeServer((_, body) async {
+        await body.drain<void>();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        return http.StreamedResponse(slowBody(), 201);
+      });
+
+      final answer = await uploaderFor(
+        server,
+        timeout: const Duration(milliseconds: 150),
+      ).upload('/x', file(['%PDF']), 4);
+
+      expect(answer, {'path': 'a.pdf'});
+    });
+
+    test('a refusal is an ApiException, a proxy without a key a ConnectionException', () async {
+      final taken = ReceivingFakeServer((_, body) async {
+        await body.drain<void>();
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('{"error":"file_taken"}')),
+          409,
+        );
+      });
+      await expectLater(
+        uploaderFor(taken).upload('/x', file(['%PDF']), 4),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.status, 'status', 409)
+              .having((e) => e.key, 'key', 'file_taken'),
+        ),
+      );
+
+      final proxy = ReceivingFakeServer(
+        (_, _) async => http.StreamedResponse(const Stream.empty(), 502),
+      );
+      await expectLater(
+        uploaderFor(proxy).upload('/x', file(['%PDF']), 4),
+        throwsA(isA<ConnectionException>()),
+      );
+    });
+
+    test('a connection lost midway is a ConnectionException', () async {
+      final server = ReceivingFakeServer((_, body) async {
+        await body.first;
+        throw http.ClientException('Connection reset by peer');
+      });
+      await expectLater(
+        uploaderFor(server).upload('/x', file(['%PDF', '-1.7']), 8),
+        throwsA(
+          isA<ConnectionException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<http.ClientException>(),
+          ),
+        ),
+      );
+    });
+
+    test('a file that cannot be read is a FileSystemException, not a lost connection', () async {
+      final server = ReceivingFakeServer((_, body) async {
+        await body.drain<void>();
+        return stored('a.pdf');
+      });
+      await expectLater(
+        uploaderFor(server).upload(
+          '/x',
+          Stream.error(const FileSystemException('Gone', '/cache/a.pdf')),
+          4,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await aborted(server.requests.single), isTrue);
+    });
+
+    test('cancelling stops it and aborts the request', () async {
+      final rest = StreamController<List<int>>();
+      addTearDown(rest.close);
+      final server = ReceivingFakeServer((_, body) async {
+        await body.drain<void>();
+        return stored('a.pdf');
+      });
+      final cancel = Completer<void>();
+      final progress = <int>[];
+
+      final upload = uploaderFor(server).upload(
+        '/x',
+        halfThen(rest),
+        8,
+        onProgress: progress.add,
+        cancel: cancel.future,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(progress, [4]);
+      cancel.complete();
+
+      await expectLater(upload, throwsA(isA<UploadCancelled>()));
+      expect(await aborted(server.requests.single), isTrue);
+    });
+
+    test('an upload that ended is not aborted after it', () async {
+      final server = ReceivingFakeServer((_, body) async {
+        await body.drain<void>();
+        return stored('a.pdf');
+      });
+      final cancel = Completer<void>();
+
+      await uploaderFor(server)
+          .upload('/x', file(['%PDF']), 4, cancel: cancel.future);
+      cancel.complete();
+
+      expect(await aborted(server.requests.single), isFalse);
+    });
+  });
+
   group('a stream', () {
     ApiClient streamerFor(
       StreamingFakeServer server, {

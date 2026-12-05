@@ -2,13 +2,14 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Asks before deleting: the question [titleKey], what follows from it [explanationKey], and
-/// [confirmKey] — Delete unless given — or Cancel. Answers true only for [confirmKey]. [values]
-/// fill the placeholders of the question and the explanation.
+/// [confirmKey] — Delete unless given — or [cancelKey] — Cancel unless given. Answers true only
+/// for [confirmKey]. [values] fill the placeholders of the question and the explanation.
 Future<bool> confirmDelete(
   BuildContext context, {
   required String titleKey,
   required String explanationKey,
   String confirmKey = 'manage.delete',
+  String cancelKey = 'manage.cancel',
   Map<String, Object> values = const {},
 }) async {
   final confirmed = await showDialog<bool>(
@@ -19,7 +20,7 @@ Future<bool> confirmDelete(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.t('manage.cancel')),
+          child: Text(context.t(cancelKey)),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),

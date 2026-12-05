@@ -5,6 +5,7 @@ import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/card_menu.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/book_form_screen.dart';
+import 'package:bookserver/ui/size_text.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -157,7 +158,7 @@ class _FileInfo extends StatelessWidget {
       if (_formatName(context, details.format) case final format?)
         ('browse.info_format', format),
       if (details.fileSize case final size?)
-        ('browse.info_size', _fileSize(context, size)),
+        ('browse.info_size', sizeText(context, size)),
       if (_length(context, details) case final length?)
         ('browse.info_length', length),
     ];
@@ -212,19 +213,6 @@ String? _formatName(BuildContext context, BookFormat format) =>
       BookFormat.imageComic => context.t('browse.format_image_comic'),
       BookFormat.unsupported => null,
     };
-
-/// [bytes] as a file's size: in kilo-, mega- or gigabytes, with one decimal below 10.
-String _fileSize(BuildContext context, int bytes) {
-  // Units of 1000, as macOS, iOS and Android write a file's size.
-  final (key, unit) = switch (bytes) {
-    >= 1000000000 => ('browse.size_gb', 1e9),
-    >= 1000000 => ('browse.size_mb', 1e6),
-    _ => ('browse.size_kb', 1e3),
-  };
-  final value = bytes / unit;
-  final shown = value < 10 ? (value * 10).round() / 10 : value.round();
-  return context.t(key, {'size': context.number(shown)});
-}
 
 /// A book's length: its pages, else a flowing EPUB's words; null while the server counted neither.
 String? _length(BuildContext context, BookDetails details) => switch (details) {

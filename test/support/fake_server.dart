@@ -29,6 +29,24 @@ class StreamingFakeServer {
   });
 }
 
+/// Stands in for the server reading a request's body as it streams in, as an upload's: [answer]
+/// reads the body as it likes — at its own pace, or not at all.
+class ReceivingFakeServer {
+  ReceivingFakeServer(this.answer);
+
+  final Future<http.StreamedResponse> Function(
+    http.BaseRequest request,
+    http.ByteStream body,
+  )
+  answer;
+  final requests = <http.BaseRequest>[];
+
+  late final http.Client client = MockClient.streaming((request, body) {
+    requests.add(request);
+    return answer(request, body);
+  });
+}
+
 /// A JSON answer as the server sends one: `application/json` without a charset.
 http.Response jsonAnswer(Object? body, [int status = 200]) => http.Response(
   jsonEncode(body),

@@ -496,7 +496,12 @@ double? readShare(Progress progress) => switch (progress) {
 /// A book's name within its series: its volume and chapter, or its title when it has neither —
 /// its display title, else the one its file name gives.
 String bookName(BuildContext context, Book book) =>
-    switch ((book.volume, book.chapter)) {
+    numbersName(context, book.volume, book.chapter) ?? book.shownTitle;
+
+/// A book's [volume] and [chapter] as its name in its series says them, such as "Volume 3"; null
+/// when it has neither.
+String? numbersName(BuildContext context, int? volume, num? chapter) =>
+    switch ((volume, chapter)) {
       (final volume?, final chapter?) => context.t('browse.volume_chapter', {
         'volume': context.number(volume),
         'chapter': context.number(chapter),
@@ -507,7 +512,7 @@ String bookName(BuildContext context, Book book) =>
       (null, final chapter?) => context.t('browse.chapter', {
         'number': context.number(chapter),
       }),
-      (null, null) => book.shownTitle,
+      (null, null) => null,
     };
 
 /// The line under a book's name in its series: its display title, when its name is its number;

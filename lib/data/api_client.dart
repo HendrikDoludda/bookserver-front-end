@@ -26,6 +26,14 @@ class ConnectionException implements Exception {
   String toString() => 'ConnectionException($cause)';
 }
 
+/// An upload was stopped by its caller before it ended.
+class UploadCancelled implements Exception {
+  const UploadCancelled();
+
+  @override
+  String toString() => 'UploadCancelled()';
+}
+
 /// Sends requests to the server at [origin].
 class ApiClient {
   ApiClient(this._http, this.origin, {this.timeout = defaultTimeout});
@@ -165,6 +173,98 @@ class ApiClient {
     }
   }
 
+  /// Sends [length] bytes read from [body] — a file, never JSON — as a PUT to [path], telling
+  /// [onProgress] the bytes the connection has taken so far, and answers the JSON answer. [timeout]
+  /// covers each gap between two chunks taken and the wait for the answer after the last, never the
+  /// whole upload: a stall is a [ConnectionException]. [cancel] completing while the upload runs
+  /// stops it with [UploadCancelled]; a body that can't be read throws its [FileSystemException].
+  /// A stopped upload's request is aborted, so the server drops what arrived of it.
+  Future<Object?> upload(
+    String path,
+    Stream<List<int>> body,
+    int length, {
+    String? bearer,
+    void Function(int sent)? onProgress,
+    Future<void>? cancel,
+  }) async {
+    final abort = Completer<void>();
+    final stopped = Completer<Never>();
+    Timer? watch;
+    var ended = false;
+    void stop(Exception reason) {
+      if (ended) {
+        return;
+      }
+      watch?.cancel();
+      if (!stopped.isCompleted) {
+        stopped.completeError(reason);
+      }
+      if (!abort.isCompleted) {
+        abort.complete();
+      }
+    }
+
+    void rewatch() {
+      watch?.cancel();
+      watch = Timer(
+        timeout,
+        () =>
+            stop(ConnectionException(TimeoutException('No progress', timeout))),
+      );
+    }
+
+    var sent = 0;
+    final request =
+        _Upload(
+            origin.resolve(path),
+            body.map((chunk) {
+              sent += chunk.length;
+              rewatch();
+              onProgress?.call(sent);
+              return chunk;
+            }),
+            abortTrigger: abort.future,
+          )
+          ..followRedirects = false
+          ..contentLength = length
+          ..headers['accept'] = 'application/json'
+          ..headers['content-type'] = 'application/octet-stream';
+    if (bearer != null) {
+      request.headers['authorization'] = 'Bearer $bearer';
+    }
+    unawaited(cancel?.then((_) => stop(const UploadCancelled())));
+    rewatch();
+    try {
+      // Aborting stops a real connection; racing [stopped] also ends a client that ignores it.
+      final response = await Future.any([_http.send(request), stopped.future]);
+      rewatch();
+      final answer = await Future.any([
+        http.Response.fromStream(response),
+        stopped.future,
+      ]);
+      if (!_succeeded(answer.statusCode)) {
+        throw _refusal(answer);
+      }
+      if (answer.bodyBytes.isEmpty) {
+        return null;
+      }
+      return jsonDecode(utf8.decode(answer.bodyBytes));
+    } on FileSystemException {
+      if (!abort.isCompleted) {
+        abort.complete();
+      }
+      rethrow;
+    } on Object catch (error) {
+      if (_isConnectionFailure(error)) {
+        throw ConnectionException(error);
+      }
+      rethrow;
+    } finally {
+      ended = true;
+      watch?.cancel();
+    }
+  }
+
   Future<Object?> _json(
     String method,
     String path, {
@@ -233,6 +333,24 @@ class ApiClient {
 
   Future<http.Response> _exchange(http.Request request) async =>
       http.Response.fromStream(await _http.send(request));
+}
+
+/// An upload's PUT, whose body is the file's own stream, read as the connection takes it.
+// Unlike `AbortableStreamedRequest`, nothing has to be piped into a sink and closed beside the send.
+class _Upload extends http.BaseRequest with http.Abortable {
+  _Upload(Uri url, this._body, {required this.abortTrigger})
+    : super('PUT', url);
+
+  final Stream<List<int>> _body;
+
+  @override
+  final Future<void> abortTrigger;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_body);
+  }
 }
 
 /// Runs [exchange], turning a failed connection or a timeout into a [ConnectionException].
