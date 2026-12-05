@@ -669,6 +669,27 @@ void main() {
     expect(find.text(english.text('manage.edit_library')), findsOneWidget);
   });
 
+  testWidgets(
+    'a fetch refused for a sensitive library says the library is, not a series',
+    (tester) async {
+      final server = mangaServer()
+        ..refuse = (request) => request.url.path.endsWith('/metadata/scan')
+            ? jsonAnswer({'error': 'sensitive_item'}, 409)
+            : null;
+      await openManga(tester, server);
+
+      await tapInForm(tester, fetchButton());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('manage.library_sensitive_refused')),
+        findsOneWidget,
+      );
+      expect(find.text(english.text('errors.sensitive_item')), findsNothing);
+      expect(find.text(english.text('manage.edit_library')), findsOneWidget);
+    },
+  );
+
   /// The dialog that confirms a re-match, found by its explanation.
   Finder rematchDialog() => find.widgetWithText(
     AlertDialog,
@@ -741,7 +762,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(english.text('errors.sensitive_item')), findsOneWidget);
+    expect(
+      find.text(english.text('manage.library_sensitive_refused')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(english.text('errors.sensitive_item')),
+      findsNothing,
+      reason: 'its text speaks of a series',
+    );
     expect(
       find.text(english.text('manage.rematch_metadata_started')),
       findsNothing,

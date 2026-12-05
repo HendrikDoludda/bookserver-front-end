@@ -330,7 +330,12 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
       );
       said = catalog.text(startedKey);
     } on Exception catch (error) {
-      said = catalog.text(errorTextKey(error, catalog));
+      said = catalog.text(switch (error) {
+        // The server's key is shared with a series' lookups, and its text speaks of a series.
+        ApiException(key: 'sensitive_item') =>
+          'manage.library_sensitive_refused',
+        _ => errorTextKey(error, catalog),
+      });
     } finally {
       if (mounted) {
         setState(() => _busy = false);
