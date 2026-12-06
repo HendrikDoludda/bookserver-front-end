@@ -116,4 +116,13 @@ void main() {
 
     expect(await keeper.read(), isNotNull);
   });
+
+  test('NoCatalogStore keeps nothing, writing no file', () async {
+    const keeper = NoCatalogStore();
+
+    await keeper.write(german());
+
+    expect(await keeper.read(), isNull);
+    expect(folder.listSync(), isEmpty);
+  });
 }

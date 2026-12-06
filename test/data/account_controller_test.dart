@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -69,9 +70,13 @@ void main() {
 
       final controller = following(session);
       expect(controller.isAdmin, isFalse, reason: 'no admin before the answer');
+      expect(controller.status, AccountStatus.asking);
       await pumpEventQueue();
 
       expect(controller.isAdmin, isTrue);
+      expect(controller.status, AccountStatus.admin);
+      expect(controller.account?.id, 1);
+      expect(controller.account?.username, 'alice');
       final request = server.requests.single;
       expect(request.url.path, '/api/v1/account');
       expect(request.headers['authorization'], 'Bearer session-1');
@@ -86,6 +91,8 @@ void main() {
     await pumpEventQueue();
 
     expect(controller.isAdmin, isFalse);
+    expect(controller.status, AccountStatus.member);
+    expect(controller.account?.username, 'alice');
     expect(accountRequests(server), 1);
   });
 
@@ -121,6 +128,8 @@ void main() {
 
       await session.logOut();
       expect(controller.isAdmin, isFalse);
+      expect(controller.status, AccountStatus.asking);
+      expect(controller.account, isNull);
 
       role = 'member';
       await session.logIn('bob', 'correct horse battery');
@@ -143,7 +152,118 @@ void main() {
       await pumpEventQueue();
 
       expect(controller.isAdmin, isFalse);
+      expect(controller.status, AccountStatus.failed);
+      expect(controller.account, isNull);
+      expect(controller.failure, isNotNull);
     }
+  });
+
+  test('reload asks again, and its answer counts', () async {
+    var fail = true;
+    final server = accountServer(
+      () async => fail
+          ? jsonAnswer({'error': 'internal_error'}, 500)
+          : account('admin'),
+    );
+    final session = await sessionOn(server, signedInStore());
+    final controller = following(session);
+    await pumpEventQueue();
+    expect(controller.status, AccountStatus.failed);
+
+    expect(
+      controller.failure,
+      isA<ApiException>().having((e) => e.status, 'status', 500),
+    );
+
+    fail = false;
+    controller.reload();
+    await pumpEventQueue();
+
+    expect(controller.status, AccountStatus.admin);
+    expect(controller.failure, isNull);
+    expect(accountRequests(server), 2);
+  });
+
+  test('reload asks nothing while no one is signed in', () async {
+    final server = accountServer(() async => account('admin'));
+    final session = await sessionOn(server, signedOutStore());
+    final controller = following(session);
+
+    controller.reload();
+    await pumpEventQueue();
+
+    expect(server.requests, isEmpty);
+    expect(controller.status, AccountStatus.asking);
+  });
+
+  test(
+    'a refusal because of the role asks again, the last answer kept meanwhile',
+    () async {
+      Future<http.Response> Function() answer = () async => account('admin');
+      final server = accountServer(() => answer());
+      final session = await sessionOn(server, signedInStore());
+      final controller = following(session);
+      await pumpEventQueue();
+      expect(controller.status, AccountStatus.admin);
+      final held = Completer<http.Response>();
+      answer = () => held.future;
+
+      await expectLater(
+        session.authorized<void>(
+          (api, token) async => throw const ApiException(403, 'forbidden'),
+        ),
+        throwsA(isA<ApiException>()),
+      );
+      await pumpEventQueue();
+      expect(controller.status, AccountStatus.admin);
+      expect(accountRequests(server), 2);
+
+      held.complete(account('member'));
+      await pumpEventQueue();
+
+      expect(controller.status, AccountStatus.member);
+      expect(controller.isAdmin, isFalse);
+    },
+  );
+
+  test('no other refusal asks again', () async {
+    final server = accountServer(() async => account('admin'));
+    final session = await sessionOn(server, signedInStore());
+    final controller = following(session);
+    await pumpEventQueue();
+
+    for (final refusal in const [
+      ApiException(403, 'email_not_verified'),
+      ApiException(409, 'last_admin'),
+      ApiException(404, 'not_found'),
+    ]) {
+      await expectLater(
+        session.authorized<void>((api, token) async => throw refusal),
+        throwsA(refusal),
+      );
+    }
+    await pumpEventQueue();
+
+    expect(accountRequests(server), 1);
+    expect(controller.status, AccountStatus.admin);
+  });
+
+  test('once disposed, a refusal asks nothing', () async {
+    final server = accountServer(() async => account('admin'));
+    final session = await sessionOn(server, signedInStore());
+    final controller = AccountController(session: session)..load();
+    await pumpEventQueue();
+
+    controller.dispose();
+    await expectLater(
+      session.authorized<void>(
+        (api, token) async => throw const ApiException(403, 'forbidden'),
+      ),
+      throwsA(isA<ApiException>()),
+    );
+    await pumpEventQueue();
+
+    expect(accountRequests(server), 1);
   });
 
   test('an answer that a sign-out overtook is dropped', () async {

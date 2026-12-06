@@ -24,6 +24,7 @@ void main() {
 
     final answer = await apiFor(server).account('session-1');
 
+    expect(answer.id, 1);
     expect(answer.username, 'alice');
     expect(answer.isAdmin, isTrue);
     final request = server.requests.single;
@@ -40,11 +41,13 @@ void main() {
     }
   });
 
-  test('refuses an answer without a username or a role', () async {
+  test('refuses an answer without an id, a username or a role', () async {
     for (final answer in <Object?>[
       <String, Object?>{'username': 'alice'},
       <String, Object?>{'role': 'admin'},
       {'username': 'alice', 'role': 1},
+      {'username': 'alice', 'role': 'admin'},
+      {'id': '1', 'username': 'alice', 'role': 'admin'},
       ['admin'],
     ]) {
       final server = FakeServer((_) async => jsonAnswer(answer));

@@ -169,6 +169,20 @@ void main() {
     });
   });
 
+  test(
+    'NoPreferencesStore keeps nothing: each start has the defaults',
+    () async {
+      const keeper = NoPreferencesStore();
+      final controller = PreferencesController(store: keeper);
+      await controller.setHandedness(Handedness.left);
+
+      expect(await keeper.read(), isNull);
+      final next = PreferencesController(store: keeper);
+      await next.load();
+      expect(next.preferences, const Preferences());
+    },
+  );
+
   group('PreferencesController', () {
     test('starts right-handed when nothing is kept', () async {
       final controller = PreferencesController(store: MemoryPreferencesStore());

@@ -71,3 +71,15 @@ class FileCatalogStore implements CatalogStore {
   @override
   Future<void> write(StoredCatalog catalog) => _file.write(catalog.toJson());
 }
+
+/// Keeps no catalog, so each start shows the built-in English until the server's catalog arrives:
+/// a browser page has no support folder.
+class NoCatalogStore implements CatalogStore {
+  const NoCatalogStore();
+
+  @override
+  Future<StoredCatalog?> read() async => null;
+
+  @override
+  Future<void> write(StoredCatalog catalog) async {}
+}

@@ -23,11 +23,15 @@ class LoginScreen extends StatefulWidget {
     required this.server,
     this.endedKey,
     this.noticeKey,
+    this.canChangeServer = true,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final Uri server;
+
+  /// Whether it offers another server, and a new account on this one.
+  final bool canChangeServer;
 
   /// Why the last session ended, when the server ended it.
   final String? endedKey;
@@ -193,21 +197,23 @@ class _LoginScreenState extends State<LoginScreen> {
           onPressed: _busy ? null : _resetPassword,
           child: Text(context.t('login.forgot_password')),
         ),
-        TextButton(
-          onPressed: _busy
-              ? null
-              : () => _open(
-                  SignUpScreen(
-                    session: widget.session,
-                    catalogs: widget.catalogs,
+        if (widget.canChangeServer) ...[
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _open(
+                    SignUpScreen(
+                      session: widget.session,
+                      catalogs: widget.catalogs,
+                    ),
                   ),
-                ),
-          child: Text(context.t('login.create_account')),
-        ),
-        TextButton(
-          onPressed: _busy ? null : widget.session.forgetServer,
-          child: Text(context.t('login.change_server')),
-        ),
+            child: Text(context.t('login.create_account')),
+          ),
+          TextButton(
+            onPressed: _busy ? null : widget.session.forgetServer,
+            child: Text(context.t('login.change_server')),
+          ),
+        ],
       ],
     );
   }

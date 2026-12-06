@@ -314,6 +314,22 @@ void main() {
       });
     });
 
+    test('a browser is the platform web, its device named Web', () async {
+      final session = SessionController(
+        store: store,
+        client: server.client,
+        clock: () => now,
+        platform: 'web',
+      );
+      await session.useServer(_address);
+
+      await session.logIn('alice', 'correct horse battery');
+
+      final body = jsonDecode(server.requests.last.body);
+      expect(body['device_name'], 'Web');
+      expect(body['platform'], 'web');
+    });
+
     test('sends back the device id at the next login', () async {
       final session = await signedIn();
       await session.logOut();
@@ -513,6 +529,60 @@ void main() {
 
       expect(server.countOf('/api/v1/auth/refresh'), 0);
       expect(session.stage, isA<LoggedIn>());
+    });
+
+    test('a refusal because of the role tells refusals, and still reaches the caller', () async {
+      final session = await signedIn();
+      var told = 0;
+      session.refusals.addListener(() => told++);
+
+      await expectLater(
+        session.authorized<void>(
+          (api, token) async => throw const ApiException(403, 'forbidden'),
+        ),
+        throwsA(isA<ApiException>().having((e) => e.key, 'key', 'forbidden')),
+      );
+
+      expect(told, 1);
+    });
+
+    test('a refusal of the call repeated after a 401 tells refusals', () async {
+      final session = await signedIn();
+      var told = 0;
+      session.refusals.addListener(() => told++);
+      var calls = 0;
+
+      await expectLater(
+        session.authorized<void>(
+          (api, token) async => throw ++calls == 1
+              ? const ApiException(401, 'unauthorized')
+              : const ApiException(403, 'forbidden'),
+        ),
+        throwsA(isA<ApiException>().having((e) => e.status, 'status', 403)),
+      );
+
+      expect(server.countOf('/api/v1/auth/refresh'), 1);
+      expect(told, 1);
+    });
+
+    test('no other answer tells refusals', () async {
+      final session = await signedIn();
+      var told = 0;
+      session.refusals.addListener(() => told++);
+
+      for (final refusal in const [
+        ApiException(403, 'email_not_verified'),
+        ApiException(404, 'forbidden'),
+        ApiException(409, 'last_admin'),
+      ]) {
+        await expectLater(
+          session.authorized<void>((api, token) async => throw refusal),
+          throwsA(refusal),
+        );
+      }
+      await libraries(session);
+
+      expect(told, 0);
     });
 
     test('a second 401 ends the session', () async {

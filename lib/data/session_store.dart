@@ -15,15 +15,19 @@ abstract interface class SessionStore {
 }
 
 /// Keeps the connection in the platform's secure storage: the Keychain on iOS and macOS, a store
-/// encrypted with a key from the Android Keystore on Android.
+/// encrypted with a key from the Android Keystore on Android, the tab's session storage in a
+/// browser.
 class SecureSessionStore implements SessionStore {
   SecureSessionStore([FlutterSecureStorage? storage])
     : _storage = storage ?? _platformStorage;
 
   // macOS's default data-protection keychain needs a provisioning profile, and a free Apple
   // account's profile ties the app to the Mac that built it.
+  // In a browser, each tab keeps its own session: the server lets a refresh token through only
+  // once, so tabs sharing one would sign each other out.
   static const _platformStorage = FlutterSecureStorage(
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+    webOptions: WebOptions(useSessionStorage: true),
   );
   static const _key = 'connection';
 

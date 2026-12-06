@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bookserver/data/account_api.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/chapter_list.dart';
@@ -567,5 +568,18 @@ class _Account extends ChangeNotifier implements AccountController {
   bool get isAdmin => _admin;
 
   @override
+  AccountStatus get status =>
+      _admin ? AccountStatus.admin : AccountStatus.member;
+
+  @override
+  Account? get account => null;
+
+  @override
+  Exception? get failure => null;
+
+  @override
   void load() {}
+
+  @override
+  void reload() {}
 }

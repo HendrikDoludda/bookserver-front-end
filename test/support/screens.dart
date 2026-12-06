@@ -1,6 +1,8 @@
+import 'package:bookserver/admin_app.dart';
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/auth_api.dart';
+import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -155,6 +157,41 @@ Future<SessionController> pumpApp(
       account: account,
       preferences:
           preferences ?? PreferencesController(store: MemoryPreferencesStore()),
+    ),
+  );
+  return session;
+}
+
+/// Starts the web page as `admin_main.dart` does, at [origin], on [store]'s record — the tab's —
+/// and [server], which it asks for the account. A release build: http:// only to this device.
+/// The page shows [catalog] throughout.
+Future<SessionController> pumpAdminApp(
+  WidgetTester tester, {
+  required Catalog catalog,
+  required MemorySessionStore store,
+  required FakeServer server,
+  String origin = testAddress,
+}) async {
+  final session = SessionController(
+    store: store,
+    client: server.client,
+    allowHttp: false,
+    platform: 'web',
+  );
+  await session.load();
+  final account = AccountController(session: session)..load();
+  await tester.pumpWidget(
+    AdminApp(
+      origin: origin,
+      catalogs: CatalogController(
+        builtIn: catalog,
+        store: const NoCatalogStore(),
+        client: server.client,
+        session: session,
+      ),
+      session: session,
+      account: account,
+      preferences: PreferencesController(store: const NoPreferencesStore()),
     ),
   );
   return session;

@@ -1,0 +1,7 @@
+# `flutter run -d chrome` serves the page itself; the API it calls is the page's own address.
+server:
+  proxy:
+    - prefix: "/api/"
+      target: "http://localhost:8080/"
+    - prefix: "/health"
+      target: "http://localhost:8080/"

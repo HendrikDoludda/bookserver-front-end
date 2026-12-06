@@ -1,12 +1,13 @@
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What an online source finds for [series]: its own source at first, then the one the admin picks
@@ -291,7 +292,7 @@ class _CandidateCard extends StatelessWidget {
 }
 
 /// A found entry's cover, loaded from its source's image host — not from the server, so without
-/// the session — and only over https; a placeholder for none.
+/// the session — and only over https; a placeholder for none, and in a browser.
 class _ProviderCover extends StatelessWidget {
   const _ProviderCover({required this.address});
 
@@ -300,7 +301,10 @@ class _ProviderCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final address = this.address;
-    if (address == null || Uri.tryParse(address)?.isScheme('https') != true) {
+    // The web page's Content-Security-Policy lets it load nothing but its own server's files.
+    if (kIsWeb ||
+        address == null ||
+        Uri.tryParse(address)?.isScheme('https') != true) {
       return const CoverPlaceholder();
     }
     return Image.network(

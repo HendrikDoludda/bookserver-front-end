@@ -6,19 +6,21 @@ import 'package:bookserver/ui/manage/manage_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The signed-in user's menu, at the top right of the browse screens: Settings, Manage for an
-/// admin, and Sign out.
+/// The signed-in user's menu, at the top right of the browse screens and the web page's Manage:
+/// Settings, Manage for an admin where it [offersManage], and Sign out.
 class UserMenu extends StatelessWidget {
   const UserMenu({
     super.key,
     required this.session,
     required this.catalogs,
     required this.account,
+    this.offersManage = true,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final bool offersManage;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +52,7 @@ class UserMenu extends StatelessWidget {
           value: _Entry.settings,
           child: Text(context.t('menu.settings')),
         ),
-        if (account.isAdmin)
+        if (offersManage && account.isAdmin)
           PopupMenuItem(
             value: _Entry.manage,
             child: Text(context.t('menu.manage')),

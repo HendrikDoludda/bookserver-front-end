@@ -1,7 +1,7 @@
-import 'package:bookserver/app.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/app_frame.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -18,6 +18,21 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
-      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: dart format --output=none --set-exit-if-changed lib test tool
       - run: flutter analyze
       - run: flutter test
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web -t lib/admin_main.dart --csp --no-web-resources-cdn --base-href /admin/ --no-wasm-dry-run
+      # The page loads nothing from elsewhere, so CanvasKit and Roboto have to come with it.
+      - run: test -f build/web/canvaskit/canvaskit.wasm
+      - run: jq -e 'any(.[]; .family == "Roboto")' build/web/assets/FontManifest.json
+      # Its test reads the SDK's font list, which the SDK only has once it has built for the web.
+      - run: flutter test test/tool/mirror_noto_fonts_test.dart

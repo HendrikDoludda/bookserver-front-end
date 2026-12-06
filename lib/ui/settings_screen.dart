@@ -13,6 +13,7 @@ import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/two_factor_setup_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 // The device-language entry's value in the list: no language code is empty.
@@ -218,7 +219,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: Spacing.large),
               _TwoFactorSection(status: twoFactor, open: _openTwoFactor),
             ],
-            if (isPhoneOrTablet()) ...[
+            // Only the readers use it, and the web page has none.
+            if (!kIsWeb && isPhoneOrTablet()) ...[
               const SizedBox(height: Spacing.large),
               const _HandednessSection(),
             ],

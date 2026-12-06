@@ -7,16 +7,18 @@ import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/manage/manage_series_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
 import 'package:bookserver/ui/manage/upload_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What an admin manages, one entry each: the folders the server scans, uploading files into them,
-/// the libraries, the series, the online sources their details are looked up through, and the
-/// languages the app is shown in.
+/// What an admin manages, one entry each: the folders the server scans, uploading files into them
+/// (not in a browser), the libraries, the series, the online sources their details are looked up
+/// through, and the languages the app is shown in.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
     super.key,
     required this.session,
     required this.catalogs,
+    this.actions = const [],
   });
 
   final SessionController session;
@@ -24,10 +26,13 @@ class ManageScreen extends StatelessWidget {
   /// The catalog on screen, which the languages' changes reach.
   final CatalogController catalogs;
 
+  /// The buttons at the end of its top bar.
+  final List<Widget> actions;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('manage.title'))),
+      appBar: AppBar(title: Text(context.t('manage.title')), actions: actions),
       body: ListView(
         children: [
           ListTile(
@@ -37,12 +42,15 @@ class ManageScreen extends StatelessWidget {
             onTap: () =>
                 _open(context, ManageDirectoriesScreen(session: session)),
           ),
-          ListTile(
-            leading: const Icon(Icons.upload_file),
-            title: Text(context.t('manage.upload')),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(context, UploadScreen(session: session)),
-          ),
+          // In a browser, package:http gathers a request's whole body in memory before sending
+          // it, so a large book would fill the tab's memory.
+          if (!kIsWeb)
+            ListTile(
+              leading: const Icon(Icons.upload_file),
+              title: Text(context.t('manage.upload')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(context, UploadScreen(session: session)),
+            ),
           ListTile(
             leading: const Icon(Icons.collections_bookmark),
             title: Text(context.t('manage.libraries')),

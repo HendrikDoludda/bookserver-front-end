@@ -149,6 +149,17 @@ class FilePreferencesStore implements PreferencesStore {
       _file.write(preferences.toJson());
 }
 
+/// Keeps no preferences, so each start has the defaults: a browser page has no support folder.
+class NoPreferencesStore implements PreferencesStore {
+  const NoPreferencesStore();
+
+  @override
+  Future<Preferences?> read() async => null;
+
+  @override
+  Future<void> write(Preferences preferences) async {}
+}
+
 /// The device's [Preferences], changed at once and kept by its [PreferencesStore].
 class PreferencesController extends ChangeNotifier {
   PreferencesController({required this._store});

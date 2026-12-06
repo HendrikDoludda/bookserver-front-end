@@ -52,11 +52,12 @@ class SessionController extends ChangeNotifier {
     this._clock = DateTime.now,
     this._allowHttp = kDebugMode,
     String? platform,
-  }) : _platform = platform ?? Platform.operatingSystem;
+  }) : _platform = platform ?? (kIsWeb ? 'web' : Platform.operatingSystem);
 
   // A minute's margin, so a token doesn't run out on its way to the server.
   static const _refreshMargin = Duration(minutes: 1);
   static const _sessionEndedKey = 'errors.unauthorized';
+  static const _forbiddenKey = 'forbidden';
 
   final SessionStore _store;
   final http.Client _client;
@@ -67,8 +68,13 @@ class SessionController extends ChangeNotifier {
   StoredConnection? _connection;
   SessionStage _stage = const NeedsServer();
   Future<SessionTokens>? _refreshing;
+  final _refusals = _Signal();
 
   SessionStage get stage => _stage;
+
+  /// Tells its listeners whenever the server refuses a call because of the user's role
+  /// (403 `forbidden`): an admin may have been made a member since signing in.
+  Listenable get refusals => _refusals;
 
   /// Takes up what the app kept from its last run, unless this build may not use its server.
   Future<void> load() async {
@@ -237,8 +243,21 @@ class SessionController extends ChangeNotifier {
 
   /// Runs [call] with a live session token: refreshed first when it's about to run out, and
   /// once more when the server answers 401. Throws [SessionEndedException] once the session
-  /// is over.
+  /// is over; a refusal because of the user's role also tells [refusals].
   Future<T> authorized<T>(
+    Future<T> Function(ApiClient api, String sessionToken) call,
+  ) async {
+    try {
+      return await _withSession(call);
+    } on ApiException catch (error) {
+      if (error.status == 403 && error.key == _forbiddenKey) {
+        _refusals.tell();
+      }
+      rethrow;
+    }
+  }
+
+  Future<T> _withSession<T>(
     Future<T> Function(ApiClient api, String sessionToken) call,
   ) async {
     var (server, tokens) = _session();
@@ -353,6 +372,11 @@ class SessionController extends ChangeNotifier {
     'macos' => 'macOS',
     'windows' => 'Windows',
     'linux' => 'Linux',
+    'web' => 'Web',
     _ => _platform,
   };
+}
+
+class _Signal extends ChangeNotifier {
+  void tell() => notifyListeners();
 }

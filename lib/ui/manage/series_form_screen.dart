@@ -5,7 +5,7 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';

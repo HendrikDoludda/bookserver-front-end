@@ -8,7 +8,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/upload_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/ui/books_screen.dart' show numbersName;
+import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/file_picking.dart';
