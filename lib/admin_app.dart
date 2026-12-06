@@ -108,6 +108,7 @@ class _AdminAppState extends State<AdminApp> {
     AccountStatus.admin => ManageScreen(
       session: widget.session,
       catalogs: widget.catalogs,
+      account: widget.account,
       actions: [
         UserMenu(
           session: widget.session,

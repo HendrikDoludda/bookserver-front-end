@@ -20,6 +20,10 @@ import 'screens.dart';
 /// alone, and matching a series to an entry only answers 204. The contact is [appContact], else
 /// [serverContact]; unless [knowsContact] is false, as on a server from before it, whose contact
 /// calls answer 404.
+/// The accounts are [users], the signed-in one being id 1 — alice, an admin, unless [users] says
+/// otherwise; a change to an account changes its row as the server would, refusing to make the
+/// last admin a member. The scan status is [scanStatus]; asking for a scan while one runs or waits
+/// is refused, else it waits, as the server's would.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -34,7 +38,13 @@ class ManageServer {
     this.appContact,
     this.knowsContact = true,
     this.knowsSensitive = true,
-  }) : providers = [
+    List<Map<String, Object?>> users = const [yourAccount],
+    Map<String, Object?>? scanStatus,
+  }) : scanStatus = scanStatus ?? scanStatusJson(),
+       users = [
+         for (final one in users) {...one},
+       ],
+       providers = [
          for (final one in providers) {...one},
        ],
        libraries = [
@@ -96,8 +106,17 @@ class ManageServer {
   /// Whether it knows the sensitive flag of libraries and series.
   final bool knowsSensitive;
 
+  /// The accounts as `GET /api/v1/users` sends them.
+  final List<Map<String, Object?>> users;
+
+  /// What `GET /api/v1/scan/status` answers; a test changes it as a scan moves on.
+  Map<String, Object?> scanStatus;
+
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
+
+  /// Holds a request until the future it gives completes, before anything answers it.
+  Future<void>? Function(http.Request request)? hold;
 
   var _nextLibraryId = 100;
   var _nextDirectoryId = 200;
@@ -113,6 +132,9 @@ class ManageServer {
   ];
 
   Future<http.Response> _answer(http.Request request) async {
+    if (hold?.call(request) case final held?) {
+      await held;
+    }
     if (refuse?.call(request) case final refusal?) {
       return refusal;
     }
@@ -121,15 +143,19 @@ class ManageServer {
         ? const <String, Object?>{}
         : jsonDecode(request.body) as Map<String, Object?>;
     return switch ((request.method, segments)) {
-      ('GET', ['account']) => jsonAnswer({
-        'id': 1,
-        'username': 'alice',
-        'email': 'alice@example.com',
-        'email_verified': true,
-        'role': 'admin',
-        'created_at': 1700000000,
-        'last_login': null,
-      }),
+      ('GET', ['account']) => jsonAnswer(_user('1') ?? yourAccount),
+      ('GET', ['users']) => jsonAnswer(users),
+      ('PATCH', ['users', final id]) => _changeUser(id, body),
+      ('GET', ['scan', 'status']) => jsonAnswer(scanStatus),
+      ('POST', ['scan']) => _requestScan('all'),
+      ('POST', ['directories', final id, 'scan']) => switch (directories
+          .where((one) => '${one['id']}' == id)
+          .firstOrNull) {
+        final folder? => _requestScan({
+          'folders': [folder['path']],
+        }),
+        null => notFound(),
+      },
       ('GET', ['libraries']) => jsonAnswer([
         for (final library in libraries) _counted(library),
       ]),
@@ -242,6 +268,37 @@ class ManageServer {
         )
         .length,
   };
+
+  Map<String, Object?>? _user(String id) =>
+      users.where((one) => '${one['id']}' == id).firstOrNull;
+
+  http.Response _changeUser(String id, Map<String, Object?> body) {
+    final user = _user(id);
+    if (user == null) {
+      return notFound();
+    }
+    switch (body) {
+      case {'role': final String role} when body.length == 1:
+        final admins = users.where((one) => one['role'] == 'admin').length;
+        if (user['role'] == 'admin' && role != 'admin' && admins == 1) {
+          return jsonAnswer({'error': 'last_admin'}, 409);
+        }
+        user['role'] = role;
+      case {'email_verified': true} when body.length == 1:
+        user['email_verified'] = true;
+      default:
+        return jsonAnswer({'error': 'invalid_request'}, 400);
+    }
+    return jsonAnswer(user);
+  }
+
+  http.Response _requestScan(Object scope) {
+    if (scanStatus['current'] != null || scanStatus['pending'] != null) {
+      return jsonAnswer({'error': 'scan_in_progress'}, 409);
+    }
+    scanStatus = {...scanStatus, 'pending': pendingScanJson(scope: scope)};
+    return jsonAnswer(scanStatus, 202);
+  }
 
   Map<String, Object?>? _library(String id) =>
       libraries.where((one) => '${one['id']}' == id).firstOrNull;
@@ -650,4 +707,123 @@ Map<String, Object?> directoryJson(int id, String path, {int? libraryId}) => {
   'id': id,
   'path': path,
   'library_id': libraryId,
+};
+
+/// The signed-in account of a [ManageServer], unless a test gives it others.
+const yourAccount = <String, Object?>{
+  'id': 1,
+  'username': 'alice',
+  'email': 'alice@example.com',
+  'email_verified': true,
+  'role': 'admin',
+  'created_at': 1700000000,
+  'last_login': null,
+};
+
+/// [time] as the server sends one: whole seconds since 1970.
+int unixSeconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
+/// An account as `GET /api/v1/users` sends it.
+Map<String, Object?> userJson(
+  int id,
+  String username, {
+  bool admin = false,
+  bool emailVerified = true,
+  DateTime? created,
+  DateTime? lastSignIn,
+}) => {
+  'id': id,
+  'username': username,
+  'email': '$username@example.com',
+  'email_verified': emailVerified,
+  'role': admin ? 'admin' : 'member',
+  'created_at': unixSeconds(created ?? DateTime(2026, 1, 2)),
+  'last_login': lastSignIn == null ? null : unixSeconds(lastSignIn),
+};
+
+/// The status as `GET /api/v1/scan/status` sends it.
+Map<String, Object?> scanStatusJson({
+  Map<String, Object?>? current,
+  Map<String, Object?>? pending,
+  Map<String, Object?>? last,
+}) => {
+  'state': current == null ? 'idle' : 'running',
+  'current': current,
+  'pending': pending,
+  'last': last,
+};
+
+/// A scan's scope of [folders] alone, as the status sends it; `'all'` is every folder.
+Map<String, Object?> foldersScope(List<String> folders) => {'folders': folders};
+
+/// The scan that runs, as the status sends it.
+Map<String, Object?> runningScanJson({
+  Object scope = 'all',
+  List<String> triggers = const ['request'],
+  DateTime? started,
+  String phase = 'walking',
+  int found = 0,
+  int added = 0,
+  int updated = 0,
+  int unchanged = 0,
+  int moved = 0,
+  int failed = 0,
+}) => {
+  'scope': scope,
+  'triggers': triggers,
+  'started_at': unixSeconds(started ?? DateTime(2026, 12, 6, 14)),
+  'phase': phase,
+  'found': found,
+  'added': added,
+  'updated': updated,
+  'unchanged': unchanged,
+  'moved': moved,
+  'failed': failed,
+};
+
+/// The scan that waits, as the status sends it.
+Map<String, Object?> pendingScanJson({
+  Object scope = 'all',
+  List<String> triggers = const ['request'],
+}) => {'scope': scope, 'triggers': triggers};
+
+/// The last scan that ended, as the status sends it: its [failures] all of them unless
+/// [failureCount] counts more.
+Map<String, Object?> finishedScanJson({
+  Object scope = 'all',
+  List<String> triggers = const ['request'],
+  DateTime? started,
+  DateTime? finished,
+  String outcome = 'completed',
+  int added = 0,
+  int updated = 0,
+  int unchanged = 0,
+  int moved = 0,
+  int removed = 0,
+  int? failureCount,
+  List<Map<String, Object?>> failures = const [],
+}) => {
+  'scope': scope,
+  'triggers': triggers,
+  'started_at': unixSeconds(started ?? DateTime(2026, 12, 6, 14)),
+  'finished_at': unixSeconds(finished ?? DateTime(2026, 12, 6, 14, 5)),
+  'outcome': outcome,
+  'added': added,
+  'updated': updated,
+  'unchanged': unchanged,
+  'moved': moved,
+  'removed': removed,
+  'failure_count': failureCount ?? failures.length,
+  'failures': failures,
+};
+
+/// A problem of the last scan, as the status sends it.
+Map<String, Object?> scanFailureJson(
+  int directoryId,
+  String relativePath,
+  String errorKey,
+) => {
+  'directory_id': directoryId,
+  'relative_path': relativePath,
+  'error_key': errorKey,
 };

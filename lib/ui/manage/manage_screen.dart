@@ -1,3 +1,4 @@
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -5,23 +6,29 @@ import 'package:bookserver/ui/manage/manage_directories_screen.dart';
 import 'package:bookserver/ui/manage/manage_languages_screen.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/manage/manage_series_screen.dart';
+import 'package:bookserver/ui/manage/manage_users_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
+import 'package:bookserver/ui/manage/scan_screen.dart';
 import 'package:bookserver/ui/manage/upload_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What an admin manages, one entry each: the folders the server scans, uploading files into them
-/// (not in a browser), the libraries, the series, the online sources their details are looked up
-/// through, and the languages the app is shown in.
+/// What an admin manages, one entry each: the folders the server scans, its scans of them,
+/// uploading files into them (not in a browser), the libraries, the series, the online sources
+/// their details are looked up through, the languages the app is shown in, and the users.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
     super.key,
     required this.session,
     required this.catalogs,
+    required this.account,
     this.actions = const [],
   });
 
   final SessionController session;
+
+  /// The signed-in user's own account, which Users marks.
+  final AccountController account;
 
   /// The catalog on screen, which the languages' changes reach.
   final CatalogController catalogs;
@@ -41,6 +48,12 @@ class ManageScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () =>
                 _open(context, ManageDirectoriesScreen(session: session)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync),
+            title: Text(context.t('manage.scans')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, ScanScreen(session: session)),
           ),
           // In a browser, package:http gathers a request's whole body in memory before sending
           // it, so a large book would fill the tab's memory.
@@ -77,6 +90,15 @@ class ManageScreen extends StatelessWidget {
             onTap: () => _open(
               context,
               ManageLanguagesScreen(session: session, catalogs: catalogs),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.people),
+            title: Text(context.t('manage.users')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(
+              context,
+              ManageUsersScreen(session: session, account: account),
             ),
           ),
         ],

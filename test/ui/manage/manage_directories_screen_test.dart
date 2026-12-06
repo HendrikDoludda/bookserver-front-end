@@ -116,4 +116,71 @@ void main() {
     expect(find.text(english.text('errors.not_found')), findsOneWidget);
     expect(find.text('/books/manga'), findsOneWidget);
   });
+
+  Finder scanButton(String path) => find.descendant(
+    of: find.widgetWithText(ListTile, path),
+    matching: find.byTooltip(english.text('manage.scan_now')),
+  );
+
+  int listAsks(ManageServer server) => server.fake.requests
+      .where((request) => request.url.path == '/api/v1/directories')
+      .length;
+
+  testWidgets('Scan now asks for a scan of that folder, and says it started', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      directories: [
+        directoryJson(2, '/books/manga'),
+        directoryJson(3, '/books/inbox'),
+      ],
+    );
+    await openFolders(tester, server);
+
+    await tester.tap(scanButton('/books/inbox'));
+    await tester.pumpAndSettle();
+
+    expect(server.changes, ['POST /api/v1/directories/3/scan']);
+    expect(find.text(english.text('manage.scan_started')), findsOneWidget);
+  });
+
+  testWidgets(
+    'Scan now of a folder removed meanwhile says so, and the list loads again',
+    (tester) async {
+      final server = ManageServer(
+        directories: [
+          directoryJson(2, '/books/manga'),
+          directoryJson(3, '/books/inbox'),
+        ],
+      );
+      await openFolders(tester, server);
+      // Removed from another device since the list loaded.
+      server.directories.removeAt(0);
+
+      await tester.tap(scanButton('/books/manga'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(english.text('errors.not_found')), findsOneWidget);
+      expect(find.text('/books/manga'), findsNothing);
+      expect(find.text('/books/inbox'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Scan now while a scan runs says so, and the list stays', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      directories: [directoryJson(2, '/books/manga')],
+      scanStatus: scanStatusJson(current: runningScanJson()),
+    );
+    await openFolders(tester, server);
+    final asked = listAsks(server);
+
+    await tester.tap(scanButton('/books/manga'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('errors.scan_in_progress')), findsOneWidget);
+    expect(listAsks(server), asked);
+    expect(find.text('/books/manga'), findsOneWidget);
+  });
 }
