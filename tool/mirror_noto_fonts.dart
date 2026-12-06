@@ -94,6 +94,49 @@ bool _isWoff2(List<int> bytes) =>
     bytes[2] == 0x46 &&
     bytes[3] == 0x32;
 
+/// Where the Flutter SDK keeps the fonts its builds bundle, each beside its licence.
+const materialFontsInSdk = 'bin/cache/artifacts/material_fonts';
+
+/// The fonts Flutter's web build bundles itself, as paths inside a built page, each with the name
+/// of its licence in [materialFontsInSdk].
+const bundledFontLicences = {
+  'assets/fonts/fallback/Roboto-Regular.ttf': 'Roboto_LICENSE.txt',
+  'assets/fonts/MaterialIcons-Regular.otf': 'MaterialIcons_LICENSE.txt',
+};
+
+/// Puts the fonts' licences beside them in [page]: [notoLicence] as `OFL.txt` beside the Noto
+/// fonts, and the SDK's own beside each font the web build bundles. Writes none unless every font
+/// and every licence is there.
+void writeFontLicences(Directory page, String flutterRoot, File notoLicence) {
+  final notoFonts = Directory('${page.path}/assets/fonts/noto');
+  if (!notoFonts.existsSync()) {
+    throw FileSystemException('The page holds no Noto fonts', notoFonts.path);
+  }
+  final copies = [(from: notoLicence, to: File('${notoFonts.path}/OFL.txt'))];
+  for (final MapEntry(key: path, value: licence)
+      in bundledFontLicences.entries) {
+    final font = File('${page.path}/$path');
+    if (!font.existsSync()) {
+      throw FileSystemException(
+        'The built page lacks a font Flutter bundles',
+        font.path,
+      );
+    }
+    copies.add((
+      from: File('$flutterRoot/$materialFontsInSdk/$licence'),
+      to: File('${font.parent.path}/$licence'),
+    ));
+  }
+  for (final (:from, to: _) in copies) {
+    if (!from.existsSync()) {
+      throw FileSystemException('No such licence', from.path);
+    }
+  }
+  for (final (:from, :to) in copies) {
+    from.copySync(to.path);
+  }
+}
+
 Future<void> main(List<String> args) async {
   if (args.length > 1) {
     stderr.writeln('Usage: dart run tool/mirror_noto_fonts.dart [build/web]');
@@ -123,9 +166,16 @@ Future<void> main(List<String> args) async {
       Directory('$page/assets/fonts/noto'),
       client,
     );
+    // Last, once every font is there: the server's package script takes the Noto fonts' licence as
+    // the mark of a whole mirror.
+    writeFontLicences(
+      Directory(page),
+      flutterRoot,
+      File.fromUri(Platform.script.resolve('noto_fonts_OFL.txt')),
+    );
     final megabytes = (mirrored.bytes / 1000000).toStringAsFixed(1);
     stdout.writeln(
-      '${paths.length} fonts, ${mirrored.fetched} fetched now: $megabytes MB in $page/assets/fonts/noto',
+      '${paths.length} fonts, ${mirrored.fetched} fetched now: $megabytes MB in $page/assets/fonts/noto, with their licences',
     );
   } finally {
     client.close();

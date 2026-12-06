@@ -20,6 +20,15 @@ final _sdkFontList = File(
   '${Platform.environment['FLUTTER_ROOT']}/$fontListInSdk',
 );
 
+final _sdkMaterialFonts = Directory(
+  '${Platform.environment['FLUTTER_ROOT']}/$materialFontsInSdk',
+);
+
+List<String> filesIn(Directory directory) => [
+  for (final entity in directory.listSync(recursive: true))
+    if (entity is File) entity.path.substring(directory.path.length + 1),
+]..sort();
+
 void main() {
   group('fontPathsIn', () {
     test('reads each font path, its name and path on lines of their own', () {
@@ -98,11 +107,6 @@ void main() {
     late Directory folder;
     setUp(() => folder = Directory.systemTemp.createTempSync('noto_'));
     tearDown(() => folder.deleteSync(recursive: true));
-
-    List<String> filesIn(Directory directory) => [
-      for (final entity in directory.listSync(recursive: true))
-        if (entity is File) entity.path.substring(directory.path.length + 1),
-    ]..sort();
 
     test(
       'fetches each font from fonts.gstatic.com into its own path',
@@ -242,5 +246,172 @@ void main() {
       );
       expect(filesIn(folder), isEmpty);
     });
+  });
+
+  group('writeFontLicences', () {
+    late Directory page;
+    late Directory sdk;
+    late File notoLicence;
+    setUp(() {
+      page = Directory.systemTemp.createTempSync('page_');
+      sdk = Directory.systemTemp.createTempSync('sdk_');
+      notoLicence = File('${sdk.path}/noto_fonts_OFL.txt')
+        ..writeAsStringSync('SIL Open Font License');
+      File('${page.path}/assets/fonts/noto/notosans/v1/a.woff2')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_font);
+      for (final MapEntry(key: font, value: licence)
+          in bundledFontLicences.entries) {
+        File('${page.path}/$font')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('font');
+        File('${sdk.path}/$materialFontsInSdk/$licence')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('The licence in $licence');
+      }
+    });
+    tearDown(() {
+      page.deleteSync(recursive: true);
+      sdk.deleteSync(recursive: true);
+    });
+
+    const fontsAlone = [
+      'assets/fonts/MaterialIcons-Regular.otf',
+      'assets/fonts/fallback/Roboto-Regular.ttf',
+      'assets/fonts/noto/notosans/v1/a.woff2',
+    ];
+    String read(String path) => File('${page.path}/$path').readAsStringSync();
+
+    test("puts the OFL beside the Noto fonts and the SDK's licences beside the fonts Flutter bundles", () {
+      writeFontLicences(page, sdk.path, notoLicence);
+
+      expect(filesIn(page), [
+        'assets/fonts/MaterialIcons-Regular.otf',
+        'assets/fonts/MaterialIcons_LICENSE.txt',
+        'assets/fonts/fallback/Roboto-Regular.ttf',
+        'assets/fonts/fallback/Roboto_LICENSE.txt',
+        'assets/fonts/noto/OFL.txt',
+        'assets/fonts/noto/notosans/v1/a.woff2',
+      ]);
+      expect(read('assets/fonts/noto/OFL.txt'), 'SIL Open Font License');
+      expect(
+        read('assets/fonts/fallback/Roboto_LICENSE.txt'),
+        'The licence in Roboto_LICENSE.txt',
+      );
+      expect(
+        read('assets/fonts/MaterialIcons_LICENSE.txt'),
+        'The licence in MaterialIcons_LICENSE.txt',
+      );
+    });
+
+    test('replaces the licences a run before wrote', () {
+      File('${page.path}/assets/fonts/noto/OFL.txt').writeAsStringSync('old');
+      File('${page.path}/assets/fonts/fallback/Roboto_LICENSE.txt')
+          .writeAsStringSync('old');
+
+      writeFontLicences(page, sdk.path, notoLicence);
+
+      expect(read('assets/fonts/noto/OFL.txt'), 'SIL Open Font License');
+      expect(
+        read('assets/fonts/fallback/Roboto_LICENSE.txt'),
+        'The licence in Roboto_LICENSE.txt',
+      );
+    });
+
+    test('a page without a font Flutter bundles gets no licence at all', () {
+      for (final font in bundledFontLicences.keys) {
+        final file = File('${page.path}/$font')..deleteSync();
+
+        expect(
+          () => writeFontLicences(page, sdk.path, notoLicence),
+          throwsA(
+            isA<FileSystemException>().having((e) => e.path, 'path', file.path),
+          ),
+          reason: font,
+        );
+        expect(filesIn(page), [...fontsAlone]..remove(font), reason: font);
+
+        file.writeAsStringSync('font');
+      }
+    });
+
+    test('a page without the Noto fonts gets no licence at all', () {
+      final notoFonts = Directory('${page.path}/assets/fonts/noto')
+        ..deleteSync(recursive: true);
+
+      expect(
+        () => writeFontLicences(page, sdk.path, notoLicence),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.path,
+            'path',
+            notoFonts.path,
+          ),
+        ),
+      );
+      expect(filesIn(page), [
+        'assets/fonts/MaterialIcons-Regular.otf',
+        'assets/fonts/fallback/Roboto-Regular.ttf',
+      ]);
+    });
+
+    test("an SDK without a font's licence gets no licence written", () {
+      for (final licence in bundledFontLicences.values) {
+        final file = File('${sdk.path}/$materialFontsInSdk/$licence')
+          ..deleteSync();
+
+        expect(
+          () => writeFontLicences(page, sdk.path, notoLicence),
+          throwsA(
+            isA<FileSystemException>().having((e) => e.path, 'path', file.path),
+          ),
+          reason: licence,
+        );
+        expect(filesIn(page), fontsAlone, reason: licence);
+
+        file.writeAsStringSync('The licence in $licence');
+      }
+    });
+
+    test("without the Noto fonts' licence it writes none", () {
+      notoLicence.deleteSync();
+
+      expect(
+        () => writeFontLicences(page, sdk.path, notoLicence),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.path,
+            'path',
+            notoLicence.path,
+          ),
+        ),
+      );
+      expect(filesIn(page), fontsAlone);
+    });
+
+    test("the Noto fonts' licence beside the tool is the SIL Open Font License 1.1", () {
+      final licence = File('tool/noto_fonts_OFL.txt').readAsStringSync();
+      expect(
+        licence,
+        contains('SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007'),
+      );
+      expect(licence, endsWith('OTHER DEALINGS IN THE FONT SOFTWARE.\n'));
+    });
+
+    test(
+      'the Flutter SDK holds the licence of each font it bundles',
+      () {
+        for (final licence in bundledFontLicences.values) {
+          expect(
+            File('${_sdkMaterialFonts.path}/$licence').readAsStringSync(),
+            contains('License'),
+            reason: licence,
+          );
+        }
+      },
+      skip: _sdkMaterialFonts.existsSync()
+          ? false
+          : 'The SDK has not fetched its fonts yet',
+    );
   });
 }

@@ -14,5 +14,5 @@
 
 ## Deploy
 1. Build the page, in the frontend folder — [`build-web`](#commands). It lands in `build/web/`, which each build empties first.
-2. Copy the fonts for other scripts and emoji into it — [`mirror-fonts`](#commands): about 36 MB, of which a browser loads only the pieces a page shows.
+2. Copy the fonts for other scripts and emoji into it, with the licences of the page's fonts — [`mirror-fonts`](#commands): about 36 MB, of which a browser loads only the pieces a page shows.
 3. Start the server with the page, in the backend folder — [`serve-page`](#commands) — and open http://localhost:8080/admin/; through `tailscale serve` the page is that address's `/admin/` ([tailscale.md](../../../bookserver_backend/docs/run-deploy/tailscale.md)).
