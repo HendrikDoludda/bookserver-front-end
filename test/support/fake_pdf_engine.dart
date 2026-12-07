@@ -42,6 +42,25 @@ class FakePdfEngine implements PdfrxEntryFunctions {
     return answer.future;
   }
 
+  /// Notes the open as one of a `file:` address.
+  @override
+  Future<PdfDocument> openFile(
+    String filePath, {
+    PdfPasswordProvider? passwordProvider,
+    bool firstAttemptByEmptyPassword = true,
+    bool useProgressiveLoading = false,
+  }) {
+    final answer = Completer<PdfDocument>();
+    opens.add((
+      uri: Uri.file(filePath),
+      rangeAccess: false,
+      progressive: useProgressiveLoading,
+      timeout: null,
+      answer: answer,
+    ));
+    return answer.future;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

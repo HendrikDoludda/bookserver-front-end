@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -7,6 +8,7 @@ import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/book_menu.dart';
@@ -24,12 +26,14 @@ class StartedScreen extends StatefulWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     required this.libraries,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
 
   /// The libraries in the sidebar.
   final List<Library> libraries;
@@ -55,7 +59,13 @@ class _StartedScreenState extends State<StartedScreen> {
   }
 
   Future<void> _read(Book book) async {
-    await openBook(context, widget.session, book, account: widget.account);
+    await openBook(
+      context,
+      widget.session,
+      book,
+      account: widget.account,
+      downloads: widget.downloads,
+    );
     _reload();
   }
 
@@ -75,12 +85,14 @@ class _StartedScreenState extends State<StartedScreen> {
           session: session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
         ),
       ],
       sidebar: LibrarySidebar(
         session: session,
         catalogs: widget.catalogs,
         account: widget.account,
+        downloads: widget.downloads,
         libraries: widget.libraries,
         currentShortcut: Shortcut.continueReading,
       ),
@@ -97,6 +109,10 @@ class _StartedScreenState extends State<StartedScreen> {
               detail: book.seriesName,
               progress: readShare(book.progress),
               finished: book.progress.finished,
+              badge: DownloadBadge.book(
+                downloads: widget.downloads,
+                bookId: book.id,
+              ),
               onTap: () => _read(book),
               onLongPress: () => offerBookMenu(
                 cardContext,
@@ -104,6 +120,7 @@ class _StartedScreenState extends State<StartedScreen> {
                 book,
                 isAdmin: widget.account.isAdmin,
                 onChanged: _reload,
+                downloads: widget.downloads,
               ),
             ),
           );

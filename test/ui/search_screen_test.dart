@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/screens.dart';
 
@@ -381,6 +383,51 @@ void main() {
         ['PUT /api/v1/series/4/planned'],
       );
       expect(searched(server), ['berserk', 'berserk']);
+    },
+  );
+
+  testWidgets(
+    'a downloaded book and its series show their marks among the results',
+    (tester) async {
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: downloadsServer(
+          answer: (request) async => request.url.path == '/api/v1/search'
+              ? found(
+                  series: [
+                    seriesJson(2, 'Berserk', libraryIds: [1]),
+                  ],
+                  books: [
+                    for (final book in berserkBooks)
+                      {...book.listed, 'series_name': 'Berserk'},
+                  ],
+                )
+              : null,
+        ),
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [berserkBooks.first]);
+
+      await tester.tap(find.byTooltip(english.text('browse.search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'berserk');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      // Each book's card says its series' name too.
+      Finder mark(String name) => find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) => widget is CoverCard && widget.name == name,
+        ),
+        matching: find.byIcon(Icons.download_done),
+      );
+      expect(mark('Berserk'), findsOneWidget);
+      expect(
+        mark(english.text('browse.volume', {'number': 1})),
+        findsOneWidget,
+      );
+      expect(mark(english.text('browse.volume', {'number': 2})), findsNothing);
     },
   );
 }

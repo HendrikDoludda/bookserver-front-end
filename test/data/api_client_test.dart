@@ -420,6 +420,92 @@ void main() {
       );
       expect(nowhere.existsSync(), isFalse);
     });
+
+    /// Whether the client was told to abort [request].
+    Future<bool> aborted(http.BaseRequest request) async {
+      final trigger = (request as http.Abortable).abortTrigger!;
+      return trigger
+          .then((_) => true)
+          .timeout(const Duration(seconds: 1), onTimeout: () => false);
+    }
+
+    test('stopped midway, it aborts its request and leaves no file', () async {
+      final rest = StreamController<List<int>>();
+      addTearDown(rest.close);
+      Stream<List<int>> halfThenRest() async* {
+        yield utf8.encode('half');
+        yield* rest.stream;
+      }
+
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(halfThenRest(), 200),
+      );
+      final cancel = Completer<void>();
+      final progress = <int>[];
+
+      final download = downloaderFor(server).download(
+        '/x',
+        target(),
+        onProgress: (received, _) => progress.add(received),
+        cancel: cancel.future,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(progress, [4]);
+      cancel.complete();
+
+      await expectLater(download, throwsA(isA<DownloadCancelled>()));
+      expect(target().existsSync(), isFalse);
+      expect(await aborted(server.requests.single), isTrue);
+    });
+
+    test('stopped before the answer came, it leaves no file', () async {
+      final answer = Completer<http.StreamedResponse>();
+      final server = StreamingFakeServer((_) => answer.future);
+      final cancel = Completer<void>();
+
+      final download = downloaderFor(server)
+          .download('/x', target(), cancel: cancel.future);
+      await Future<void>.delayed(Duration.zero);
+      cancel.complete();
+
+      await expectLater(download, throwsA(isA<DownloadCancelled>()));
+      expect(target().existsSync(), isFalse);
+      expect(await aborted(server.requests.single), isTrue);
+      answer.complete(http.StreamedResponse(chunks(['late']), 200));
+    });
+
+    test('a stop after it ended keeps the file and aborts nothing', () async {
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(chunks(['%PDF']), 200),
+      );
+      final cancel = Completer<void>();
+
+      await downloaderFor(server)
+          .download('/x', target(), cancel: cancel.future);
+      cancel.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(target().readAsStringSync(), '%PDF');
+      expect(await aborted(server.requests.single), isFalse);
+    });
+
+    test('a connection lost while it could be stopped is still a ConnectionException', () async {
+      Stream<List<int>> broken() async* {
+        yield utf8.encode('half');
+        throw http.ClientException('Connection reset by peer');
+      }
+
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(broken(), 200),
+      );
+
+      await expectLater(
+        downloaderFor(server)
+            .download('/x', target(), cancel: Completer<void>().future),
+        throwsA(isA<ConnectionException>()),
+      );
+      expect(target().existsSync(), isFalse);
+    });
   });
 
   group('an upload', () {

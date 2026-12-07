@@ -11,10 +11,13 @@ import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../../support/downloads_server.dart';
+import '../../support/epubs.dart';
 import '../../support/fake_path_provider.dart';
 import '../../support/fake_pdf_engine.dart';
 import '../../support/fake_server.dart';
@@ -258,5 +261,263 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(english.text('reader.unsupported')), findsOneWidget);
+  });
+
+  group('a downloaded book', () {
+    const cbz = ServedBook(7, 'Berserk 1', series: 2, volume: 1, format: 'cbz');
+    const pdf = ServedBook(8, 'Berserk 2', series: 2, volume: 2);
+    const epub = ServedBook(
+      9,
+      'Berserk 3',
+      series: 2,
+      volume: 3,
+      format: 'epub',
+    );
+    const nextCbz = ServedBook(
+      10,
+      'Berserk 4',
+      series: 2,
+      volume: 4,
+      format: 'cbz',
+    );
+    final epubFile = epubBytes({
+      'META-INF/container.xml': containerXml(),
+      'OEBPS/content.opf': packageXml({'one': 'one.xhtml'}, ['one']),
+      'OEBPS/one.xhtml': chapterXhtml('<p>Read from the device.</p>'),
+    });
+
+    var offline = false;
+    setUp(() => offline = false);
+
+    /// The server of [downloadsServer] with these books, the EPUB a real one; offline, it can't
+    /// be reached. Book 7 is left on its last page, and its next book is book 10.
+    FakeServer readingServer() => downloadsServer(
+      books: [cbz, pdf, epub, nextCbz],
+      answer: (request) async {
+        if (offline) {
+          throw http.ClientException('Connection refused');
+        }
+        return switch (request.url.path) {
+          '/api/v1/books/9/file' => http.Response.bytes(epubFile, 200),
+          '/api/v1/books/7' => jsonAnswer({
+            ...cbz.details,
+            'progress': {'position': 1, 'total': 2, 'finished': false},
+          }),
+          '/api/v1/books/7/next' => jsonAnswer(nextCbz.listed),
+          _ => null,
+        };
+      },
+    );
+
+    /// What [server] was asked for since [since] requests.
+    List<String> askedSince(FakeServer server, int since) => [
+      for (final request in server.requests.skip(since)) request.url.path,
+    ];
+
+    /// The file the page reader's first page shows from.
+    String firstPageFile(WidgetTester tester) {
+      final image = tester.widget<Image>(
+        find
+            .descendant(
+              of: find.byType(PageReader),
+              matching: find.byType(Image),
+            )
+            .first,
+      );
+      return ((image.image as ResizeImage).imageProvider as FileImage)
+          .file
+          .path;
+    }
+
+    testWidgets(
+      'a CBZ shows its pages from the device, asking the server for none',
+      (tester) async {
+        final server = readingServer();
+        final downloads = await pumpAppWithDownloads(
+          tester,
+          catalog: english,
+          server: server,
+          root: downloadsFolder(),
+        );
+        await downloadNow(tester, downloads, [cbz]);
+        final asked = server.requests.length;
+
+        unawaited(
+          openBook(
+            home(tester),
+            sessionOf(tester),
+            cbz.book,
+            downloads: downloads,
+          ),
+        );
+        await finishTransition(tester);
+
+        expect(find.byType(PageReader), findsOneWidget);
+        expect(
+          firstPageFile(tester),
+          downloads.stored(7)!.pageFile(2).path,
+          reason: 'at its place, its last page',
+        );
+        expect(
+          askedSince(server, asked),
+          isNot(contains(startsWith('/api/v1/books/7/pages'))),
+        );
+      },
+    );
+
+    testWidgets('a PDF opens from its file, asking the server for none of it', (
+      tester,
+    ) async {
+      final engine = FakePdfEngine();
+      PdfrxEntryFunctions.instance = engine;
+      final cache = Directory.systemTemp.createTempSync('bookserver-pdf-');
+      addTearDown(() => cache.deleteSync(recursive: true));
+      Pdfrx.cacheDirectoryPath = cache.path;
+      final server = readingServer();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [pdf]);
+      final asked = server.requests.length;
+
+      unawaited(
+        openBook(
+          home(tester),
+          sessionOf(tester),
+          pdf.book,
+          downloads: downloads,
+        ),
+      );
+      await finishTransition(tester);
+
+      expect(find.byType(PdfReader), findsOneWidget);
+      final open = engine.opens.single;
+      expect(open.uri, Uri.file(downloads.stored(8)!.file.path));
+      expect(open.progressive, isTrue);
+      expect(
+        askedSince(server, asked),
+        isNot(contains('/api/v1/books/8/file')),
+      );
+    });
+
+    testWidgets('an EPUB opens in place, and closing it leaves the copy', (
+      tester,
+    ) async {
+      final temp = Directory.systemTemp.createTempSync('bookserver-epub-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      PathProviderPlatform.instance = FakePathProvider(temp.path);
+      final server = readingServer();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [epub]);
+      final copy = downloads.stored(9)!.file;
+      final asked = server.requests.length;
+      final text = find.textContaining(
+        'Read from the device.',
+        findRichText: true,
+      );
+
+      unawaited(
+        openBook(
+          home(tester),
+          sessionOf(tester),
+          epub.book,
+          downloads: downloads,
+        ),
+      );
+      await runFilesUntil(tester, () => text.evaluate().isNotEmpty);
+
+      expect(text, findsOneWidget);
+      expect(
+        askedSince(server, asked),
+        isNot(contains('/api/v1/books/9/file')),
+      );
+      expect(temp.listSync(), isEmpty, reason: 'no download of its own');
+
+      await tester.pageBack();
+      await runFilesUntil(
+        tester,
+        () => find.byType(EpubReader).evaluate().isEmpty,
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      expect(copy.existsSync(), isTrue);
+    });
+
+    testWidgets('offline, it opens at the place the device keeps', (
+      tester,
+    ) async {
+      final server = readingServer();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [nextCbz]);
+      downloads.reached(10, (position: 1, total: 2), at: DateTime.utc(2026));
+      offline = true;
+
+      unawaited(
+        openBook(
+          home(tester),
+          sessionOf(tester),
+          nextCbz.book,
+          downloads: downloads,
+        ),
+      );
+      await finishTransition(tester);
+
+      expect(find.byType(PageReader), findsOneWidget);
+      expect(
+        find.text(english.text('reader.page_of', {'page': 2, 'count': 2})),
+        findsOneWidget,
+      );
+      expect(downloads.progressOf(10).place, (position: 1, total: 2));
+    });
+
+    testWidgets('Next to a downloaded book reads it from the device', (
+      tester,
+    ) async {
+      final server = readingServer();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [nextCbz]);
+      unawaited(
+        openBook(
+          home(tester),
+          sessionOf(tester),
+          cbz.book,
+          downloads: downloads,
+        ),
+      );
+      await finishTransition(tester);
+      await tester.pump();
+      final asked = server.requests.length;
+
+      await tester.tap(
+        find.text(english.text('reader.next_book', {'name': 'Volume 4'})),
+      );
+      await finishTransition(tester);
+
+      expect(find.widgetWithText(AppBar, 'Berserk 4'), findsOneWidget);
+      expect(firstPageFile(tester), downloads.stored(10)!.pageFile(1).path);
+      expect(
+        askedSince(server, asked),
+        isNot(contains(startsWith('/api/v1/books/10/pages'))),
+      );
+    });
   });
 }

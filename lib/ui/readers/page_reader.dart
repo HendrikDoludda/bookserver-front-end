@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/chapter_list.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
@@ -23,19 +24,21 @@ import 'package:material_ui/material_ui.dart';
 /// Reads a CBZ or image-folder book in the user's mode: right to left or left to right, one page
 /// a turn — two side by side where the device's preferences ask for them and the window is wider
 /// than tall — or top to bottom in one scrolling column. Its contents are the chapters an admin
-/// added; [account] says whether the user is one.
+/// added; [account] says whether the user is one. A copy in [downloads] is read from the device.
 class PageReader extends StatefulWidget {
   const PageReader({
     super.key,
     required this.session,
     required this.book,
     this.account,
+    this.downloads,
     this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+  final DownloadsController? downloads;
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
@@ -50,6 +53,9 @@ class _PageReaderState extends State<PageReader> {
   final _column = GlobalKey<PageColumnState>();
   late final ChapterList _chapters;
   List<BookPage>? _pages;
+
+  /// The copy on the device the pages show from; none while they come from the server.
+  StoredBook? _stored;
   List<double> _shapes = const [];
 
   /// The pages two by two, as a book lies open, by the sizes the server listed.
@@ -95,22 +101,31 @@ class _PageReaderState extends State<PageReader> {
 
   Future<void> _load() async {
     try {
-      final (pages, details) = await widget.session.authorized((
-        api,
-        sessionToken,
-      ) async {
-        final browse = BrowseApi(api);
-        final pages = browse.pagesOf(widget.book.id, sessionToken);
-        final details = browse.book(widget.book.id, sessionToken);
-        // Both asked at once. Future.wait answers once both have, with the first failure if any,
-        // so a failure of the other is never left unhandled.
-        await Future.wait([pages, details]);
-        return (await pages, await details);
-      });
+      final downloads = widget.downloads;
+      final stored = downloads?.stored(widget.book.id);
+      final (List<BookPage>, BookDetails) loaded;
+      if (downloads != null && stored != null) {
+        loaded = (
+          stored.pages ?? const [],
+          await downloads.detailsFor(widget.book.id),
+        );
+      } else {
+        loaded = await widget.session.authorized((api, sessionToken) async {
+          final browse = BrowseApi(api);
+          final pages = browse.pagesOf(widget.book.id, sessionToken);
+          final details = browse.book(widget.book.id, sessionToken);
+          // Both asked at once. Future.wait answers once both have, with the first failure if
+          // any, so a failure of the other is never left unhandled.
+          await Future.wait([pages, details]);
+          return (await pages, await details);
+        });
+      }
+      final (pages, details) = loaded;
       if (mounted) {
         final opening = details.progress.openAt(pages.length);
         setState(() {
           _pages = pages;
+          _stored = stored;
           _shapes = pageShapes([for (final page in pages) page.size]);
           // Only the sizes listed: a page without one pairs as a page taller than wide, where
           // [_shapes] would give it the shape of the page before it.
@@ -129,6 +144,7 @@ class _PageReaderState extends State<PageReader> {
             bookId: widget.book.id,
             opening: (position: opening, total: pages.length),
             restarting: details.progress.finished,
+            local: widget.downloads,
           );
         }
       }
@@ -254,12 +270,15 @@ class _PageReaderState extends State<PageReader> {
     if (pages.isEmpty) {
       return Notice(text: context.t('reader.open_failed'));
     }
+    final stored = _stored;
     Widget page(BuildContext context, int index, int decodeWidth) => _Page(
       image: ResizeImage(
-        ServerImage(
-          widget.session,
-          pagePath(widget.book.id, pages[index].number),
-        ),
+        stored == null
+            ? ServerImage(
+                widget.session,
+                pagePath(widget.book.id, pages[index].number),
+              )
+            : FileImage(stored.pageFile(pages[index].number)),
         width: decodeWidth,
       ),
     );

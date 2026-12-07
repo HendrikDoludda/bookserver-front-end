@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/auth_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -9,6 +10,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/forgot_password_screen.dart';
 import 'package:bookserver/ui/form_page.dart';
 import 'package:bookserver/ui/login_code_screen.dart';
+import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/sign_up_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/verify_email_screen.dart';
@@ -24,6 +26,7 @@ class LoginScreen extends StatefulWidget {
     this.endedKey,
     this.noticeKey,
     this.canChangeServer = true,
+    this.downloads,
   });
 
   final SessionController session;
@@ -39,6 +42,10 @@ class LoginScreen extends StatefulWidget {
   /// Why the user's own change signed them out.
   final String? noticeKey;
 
+  /// The downloads on the device, which another server leaves out of reach; null where the app
+  /// keeps none.
+  final DownloadsController? downloads;
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -50,6 +57,27 @@ class _LoginScreenState extends State<LoginScreen> {
   var _busy = false;
   late String? _messageKey = widget.endedKey;
   late String? _noticeKey = widget.noticeKey;
+
+  /// Forgets the server — after asking, while books downloaded from it are on the device, and then
+  /// deleting them.
+  Future<void> _changeServer() async {
+    final downloads = widget.downloads;
+    final count = await downloads?.countOn(widget.server) ?? 0;
+    if (downloads != null && count > 0) {
+      if (!mounted ||
+          !await confirmDelete(
+            context,
+            titleKey: 'login.change_server_question',
+            explanationKey: 'login.change_server_explanation',
+            confirmKey: 'login.change_server',
+            count: count,
+          )) {
+        return;
+      }
+      await downloads.deleteServer(widget.server);
+    }
+    await widget.session.forgetServer();
+  }
 
   @override
   void dispose() {
@@ -210,7 +238,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Text(context.t('login.create_account')),
           ),
           TextButton(
-            onPressed: _busy ? null : widget.session.forgetServer,
+            onPressed: _busy ? null : _changeServer,
             child: Text(context.t('login.change_server')),
           ),
         ],

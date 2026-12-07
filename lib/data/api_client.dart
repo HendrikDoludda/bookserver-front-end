@@ -34,6 +34,14 @@ class UploadCancelled implements Exception {
   String toString() => 'UploadCancelled()';
 }
 
+/// A download was stopped by its caller before it ended.
+class DownloadCancelled implements Exception {
+  const DownloadCancelled();
+
+  @override
+  String toString() => 'DownloadCancelled()';
+}
+
 /// Sends requests to the server at [origin].
 class ApiClient {
   ApiClient(this._http, this.origin, {this.timeout = defaultTimeout});
@@ -133,21 +141,47 @@ class ApiClient {
 
   /// Streams the answer to [path] into [target], telling [onProgress] the bytes received so far
   /// and the total the server announced, if it did. [timeout] covers the wait for the answer and
-  /// each gap between two chunks, never the whole download. A download that fails leaves no file
-  /// at [target].
+  /// each gap between two chunks, never the whole download. [cancel] completing before the
+  /// download ends stops it with [DownloadCancelled] and aborts its request. A download that fails
+  /// or stops leaves no file at [target].
   Future<void> download(
     String path,
     File target, {
     String? bearer,
     void Function(int received, int? total)? onProgress,
+    Future<void>? cancel,
   }) async {
-    final request = _request('GET', path, bearer: bearer);
+    final abort = Completer<void>();
+    final stopped = Completer<Never>();
+    var ended = false;
+    var cancelled = false;
+    unawaited(
+      cancel?.then((_) {
+        if (ended) {
+          return;
+        }
+        cancelled = true;
+        // Failing the wait before the abort: the aborted request's own error comes later and
+        // never reads as a lost connection.
+        stopped.completeError(const DownloadCancelled());
+        abort.complete();
+      }),
+    );
+    final request = http.AbortableRequest(
+      'GET',
+      origin.resolve(path),
+      abortTrigger: abort.future,
+    )..followRedirects = false;
+    if (bearer != null) {
+      request.headers['authorization'] = 'Bearer $bearer';
+    }
     StreamIterator<List<int>>? chunks;
     RandomAccessFile? file;
     try {
-      final response = await _guarded(
-        () => _http.send(request).timeout(timeout),
-      );
+      final response = await Future.any([
+        _guarded(() => _http.send(request).timeout(timeout)),
+        stopped.future,
+      ]);
       if (!_succeeded(response.statusCode)) {
         throw _refusal(
           await _guarded(
@@ -160,16 +194,24 @@ class ApiClient {
       final opened = file = await target.open(mode: FileMode.write);
       final body = chunks = StreamIterator(response.stream.timeout(timeout));
       var received = 0;
-      while (await _guarded(body.moveNext)) {
+      while (await Future.any([_guarded(body.moveNext), stopped.future])) {
+        if (cancelled) {
+          throw const DownloadCancelled();
+        }
         await opened.writeFrom(body.current);
         received += body.current.length;
         onProgress?.call(received, response.contentLength);
+      }
+      if (cancelled) {
+        throw const DownloadCancelled();
       }
       await opened.close();
     } on Object {
       await chunks?.cancel();
       await _discard(file, target);
       rethrow;
+    } finally {
+      ended = true;
     }
   }
 

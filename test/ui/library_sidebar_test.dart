@@ -1,5 +1,6 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/planned_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
@@ -70,6 +71,7 @@ void main() {
   Finder sidebarButton() => find.byTooltip(english.text('menu.libraries'));
   Finder continueReading() => entry(english.text('home.continue_reading'));
   Finder planToRead() => entry(english.text('home.plan_to_read'));
+  Finder downloads() => entry(english.text('home.downloads'));
   Finder inSidebar(Finder finder) =>
       find.descendant(of: find.byType(LibrarySidebar), matching: finder);
 
@@ -260,51 +262,54 @@ void main() {
       expect(find.text(english.text('home.title')), findsOneWidget);
     },
   );
-  testWidgets(
-    'Continue reading and Plan to read come first, and Libraries heads the libraries under the divider',
-    (tester) async {
-      windowWidth(tester, 1000);
-      await openManga(tester, twoLibraries());
+  testWidgets('Continue reading, Plan to read and Downloads come first, and Libraries heads the libraries under '
+      'the divider', (tester) async {
+    windowWidth(tester, 1000);
+    await openManga(tester, twoLibraries());
 
-      final heading = inSidebar(find.text(english.text('menu.libraries')));
-      final divider = inSidebar(find.byType(Divider));
-      expect(heading, findsOneWidget);
-      expect(divider, findsOneWidget);
-      expect(
-        find.descendant(
-          of: continueReading(),
-          matching: find.byIcon(Icons.auto_stories),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: planToRead(),
-          matching: find.byIcon(Icons.bookmark),
-        ),
-        findsOneWidget,
-      );
-      final tops = [
-        for (final finder in [
-          continueReading(),
-          planToRead(),
-          divider,
-          heading,
-          entry('Manga'),
-          entry('Comics'),
-        ])
-          tester.getTopLeft(finder).dy,
-      ];
-      for (final (index, top) in tops.indexed.skip(1)) {
-        expect(top, greaterThan(tops[index - 1]), reason: 'entry $index');
-      }
-      expect(
-        tops.first,
-        tester.getTopLeft(find.byType(LibrarySidebar)).dy,
-        reason: 'beside the series, nothing sits above the shortcuts',
-      );
-    },
-  );
+    final heading = inSidebar(find.text(english.text('menu.libraries')));
+    final divider = inSidebar(find.byType(Divider));
+    expect(heading, findsOneWidget);
+    expect(divider, findsOneWidget);
+    expect(
+      find.descendant(
+        of: continueReading(),
+        matching: find.byIcon(Icons.auto_stories),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: planToRead(), matching: find.byIcon(Icons.bookmark)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: downloads(),
+        matching: find.byIcon(Icons.download_for_offline),
+      ),
+      findsOneWidget,
+    );
+    final tops = [
+      for (final finder in [
+        continueReading(),
+        planToRead(),
+        downloads(),
+        divider,
+        heading,
+        entry('Manga'),
+        entry('Comics'),
+      ])
+        tester.getTopLeft(finder).dy,
+    ];
+    for (final (index, top) in tops.indexed.skip(1)) {
+      expect(top, greaterThan(tops[index - 1]), reason: 'entry $index');
+    }
+    expect(
+      tops.first,
+      tester.getTopLeft(find.byType(LibrarySidebar)).dy,
+      reason: 'beside the series, nothing sits above the shortcuts',
+    );
+  });
 
   testWidgets('over the series, the close button sits above Continue reading', (
     tester,
@@ -426,6 +431,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(StartedScreen), findsOneWidget);
       expect(find.byType(PlannedScreen), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('home.title')), findsOneWidget);
+    },
+  );
+  testWidgets(
+    "Downloads opens in the library's place, marked in its own sidebar, asking the server nothing",
+    (tester) async {
+      windowWidth(tester, 1000);
+      final server = twoLibraries();
+      await openManga(tester, server);
+
+      await tester.tap(downloads());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DownloadsScreen), findsOneWidget);
+      expect(find.byType(SeriesScreen), findsNothing);
+      expect(tester.widget<ListTile>(downloads()).selected, isTrue);
+      expect(tester.widget<ListTile>(entry('Manga')).selected, isFalse);
+      expect(requestedPaths(server), [
+        '/api/v1/libraries',
+        '/api/v1/libraries/1/series',
+      ]);
 
       await tester.pageBack();
       await tester.pumpAndSettle();

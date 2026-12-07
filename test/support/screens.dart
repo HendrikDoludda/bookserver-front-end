@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:bookserver/admin_app.dart';
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/catalog_store.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -119,7 +122,8 @@ Future<void> chooseInUserMenu(
 /// throughout, unless [followCatalog]: then [catalog] is the built-in English and the app follows
 /// the session to [server]'s catalog, whose requests the test answers. The signed-in user counts
 /// as no admin, unless [followAccount]: then the app asks [server] for the account, as `main()`
-/// does. Without [preferences], the device's are the defaults, kept in memory.
+/// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
+/// [downloadsRoot] once the account is known; without it, downloads stay off.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -129,6 +133,7 @@ Future<SessionController> pumpApp(
   bool followCatalog = false,
   bool followAccount = false,
   PreferencesController? preferences,
+  Directory? downloadsRoot,
 }) async {
   final session = SessionController(
     store: store,
@@ -150,17 +155,41 @@ Future<SessionController> pumpApp(
   if (followAccount) {
     account.load();
   }
+  final downloads = DownloadsController(
+    session: session,
+    account: account,
+    root: downloadsRoot == null ? null : () async => downloadsRoot,
+  )..load();
   await tester.pumpWidget(
     BookserverApp(
       catalogs: catalogs,
       session: session,
       account: account,
+      downloads: downloads,
       preferences:
           preferences ?? PreferencesController(store: MemoryPreferencesStore()),
     ),
   );
   return session;
 }
+
+/// The downloads of the app [pumpApp] started.
+DownloadsController downloadsOf(WidgetTester tester) =>
+    tester.widget<BookserverApp>(find.byType(BookserverApp)).downloads;
+
+/// The session of the app [pumpApp] started.
+SessionController sessionOf(WidgetTester tester) =>
+    tester.widget<BookserverApp>(find.byType(BookserverApp)).session;
+
+/// Lets work on the device's files go on in real time until [done], or until a few seconds have
+/// passed: it never finishes on the test's fake clock.
+Future<void> runFilesUntil(WidgetTester tester, bool Function() done) =>
+    tester.runAsync(() async {
+      for (var tries = 0; tries < 200 && !done(); tries++) {
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
 
 /// Starts the web page as `admin_main.dart` does, at [origin], on [store]'s record — the tab's —
 /// and [server], which it asks for the account. A release build: http:// only to this device.

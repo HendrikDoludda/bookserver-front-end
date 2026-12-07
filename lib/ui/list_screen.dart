@@ -5,8 +5,9 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A screen of a list from the server: progress while it loads, the reason it didn't load with
-/// Reload under it, a notice when it's empty, and Reload in the app bar unless [reloadInAppBar]
-/// is false. A [sidebar] sits beside the list in a wide window and over it in a narrow one.
+/// Reload under it — or what [failureBuilder] makes of them — a notice when it's empty, and Reload
+/// in the app bar unless [reloadInAppBar] is false. A [sidebar] sits beside the list in a wide
+/// window and over it in a narrow one.
 class ListScreen<T> extends StatefulWidget {
   const ListScreen({
     super.key,
@@ -21,6 +22,7 @@ class ListScreen<T> extends StatefulWidget {
     this.actions = const [],
     this.sidebar,
     this.reloadOn,
+    this.failureBuilder,
   });
 
   final String title;
@@ -57,6 +59,11 @@ class ListScreen<T> extends StatefulWidget {
   /// Loads the list again whenever it notifies, as Reload does: the list on screen stays until
   /// the new one is in.
   final Listenable? reloadOn;
+
+  /// Shows why the list didn't load, [text], with [reload], the button that loads it again, in
+  /// place of the two alone in the middle of the screen.
+  final Widget Function(BuildContext context, String text, Widget reload)?
+  failureBuilder;
 
   @override
   State<ListScreen<T>> createState() => _ListScreenState<T>();
@@ -190,14 +197,17 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
 
   Widget _content(BuildContext context) {
     if (_errorKey case final errorKey?) {
-      return Notice(
-        text: context.t(errorKey),
-        color: Theme.of(context).colorScheme.error,
-        action: FilledButton.tonal(
-          onPressed: _loading ? null : _reload,
-          child: Text(context.t(widget.reloadKey)),
-        ),
+      final text = context.t(errorKey);
+      final reload = FilledButton.tonal(
+        onPressed: _loading ? null : _reload,
+        child: Text(context.t(widget.reloadKey)),
       );
+      return widget.failureBuilder?.call(context, text, reload) ??
+          Notice(
+            text: text,
+            color: Theme.of(context).colorScheme.error,
+            action: reload,
+          );
     }
     final empty = Notice(
       text: context.t(widget.emptyKey),

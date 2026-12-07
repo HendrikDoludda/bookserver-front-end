@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/screens.dart';
 
@@ -295,4 +296,37 @@ void main() {
       expect(find.text(english.text('home.title')), findsOneWidget);
     },
   );
+
+  testWidgets("a series with a downloaded book shows its mark", (tester) async {
+    final downloads = await pumpAppWithDownloads(
+      tester,
+      catalog: english,
+      server: downloadsServer(
+        series: {2: 'Berserk', 4: 'Monster'},
+        answer: (request) async => request.url.path == '/api/v1/series/planned'
+            ? jsonAnswer([
+                for (final (id, name) in [(2, 'Berserk'), (4, 'Monster')])
+                  {
+                    'id': id,
+                    'name': name,
+                    'book_count': 2,
+                    'library_ids': [1],
+                  },
+              ])
+            : null,
+      ),
+      root: downloadsFolder(),
+    );
+    await downloadNow(tester, downloads, [berserkBooks.first]);
+
+    await tester.tap(cardNamed(english.text('home.plan_to_read')));
+    await tester.pumpAndSettle();
+
+    Finder mark(String name) => find.descendant(
+      of: cardNamed(name),
+      matching: find.byIcon(Icons.download_done),
+    );
+    expect(mark('Berserk'), findsOneWidget);
+    expect(mark('Monster'), findsNothing);
+  });
 }

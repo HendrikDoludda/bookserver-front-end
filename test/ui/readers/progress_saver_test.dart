@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/ui/readers/progress_saver.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -26,6 +27,8 @@ void main() {
     Place opening = (position: 0, total: 10),
     bool restarting = false,
     http.Response Function()? answer,
+    LocalProgress? local,
+    DateTime Function()? clock,
   }) async {
     final server = FakeServer(
       (_) async =>
@@ -37,6 +40,8 @@ void main() {
       bookId: 7,
       opening: opening,
       restarting: restarting,
+      local: local,
+      clock: clock ?? DateTime.now,
     );
     return (server, saver);
   }
@@ -157,4 +162,118 @@ void main() {
       {'position': 2, 'total': 10},
     ]);
   });
+
+  group('with a device that keeps the place', () {
+    testWidgets(
+      'a place goes there as reached and when, and is settled once the server takes it',
+      (tester) async {
+        var now = DateTime(2026, 12, 7, 20);
+        final reached = now;
+        final kept = _KeptPlaces();
+        final (server, saver) = await saverFor(local: kept, clock: () => now);
+
+        saver.moved(1, 10);
+        now = now.add(rest);
+        await tester.pump(rest);
+
+        expect(saves(server), [
+          {'position': 1, 'total': 10},
+        ], reason: 'a live save goes without when it was reached');
+        expect(kept.calls, [
+          ['reached', 7, (position: 1, total: 10), null, reached],
+          ['settled', 7, reached],
+        ], reason: 'the moment it was reached, not the one it was sent');
+      },
+    );
+
+    testWidgets('the end goes there at once, finished', (tester) async {
+      final now = DateTime(2026, 12, 7, 20);
+      final kept = _KeptPlaces();
+      final (_, saver) = await saverFor(local: kept, clock: () => now);
+
+      saver.ended(9, 10);
+      await tester.pump();
+
+      expect(kept.calls, [
+        ['reached', 7, (position: 9, total: 10), true, now],
+        ['settled', 7, now],
+      ]);
+    });
+
+    testWidgets('a mark it keeps waiting goes with the next place', (
+      tester,
+    ) async {
+      final (server, saver) = await saverFor(local: _KeptPlaces(mark: true));
+
+      saver.moved(1, 10);
+      await tester.pump(rest);
+
+      expect(saves(server), [
+        {'position': 1, 'total': 10, 'finished': true},
+      ]);
+    });
+
+    testWidgets(
+      'a place waits there while the server is out of reach, and while no session is left',
+      (tester) async {
+        final offline = _KeptPlaces();
+        final (_, unreachable) = await saverFor(
+          local: offline,
+          answer: () => throw http.ClientException('Connection refused'),
+        );
+        final signedOut = _KeptPlaces();
+        final (_, ended) = await saverFor(
+          local: signedOut,
+          answer: () => jsonAnswer({'error': 'unauthorized'}, 401),
+        );
+
+        unreachable.moved(1, 10);
+        ended.moved(1, 10);
+        await tester.pump(rest);
+
+        for (final kept in [offline, signedOut]) {
+          expect(kept.calls, [
+            ['reached', 7, (position: 1, total: 10), null, isA<DateTime>()],
+          ]);
+        }
+      },
+    );
+
+    testWidgets('a place the server refused is settled: nothing will take it', (
+      tester,
+    ) async {
+      final kept = _KeptPlaces();
+      final (_, saver) = await saverFor(
+        local: kept,
+        answer: () => jsonAnswer({'error': 'not_found'}, 404),
+      );
+
+      saver.moved(1, 10);
+      await tester.pump(rest);
+
+      expect(kept.calls.map((call) => call.first), ['reached', 'settled']);
+    });
+  });
+}
+
+/// Keeps a record of every place a saver hands it, and answers the [mark] it keeps waiting.
+class _KeptPlaces implements LocalProgress {
+  _KeptPlaces({this.mark});
+
+  final bool? mark;
+  final calls = <List<Object?>>[];
+
+  @override
+  bool? reached(
+    int bookId,
+    Place place, {
+    bool? finished,
+    required DateTime at,
+  }) {
+    calls.add(['reached', bookId, place, finished, at]);
+    return finished ?? mark;
+  }
+
+  @override
+  void settled(int bookId, DateTime at) => calls.add(['settled', bookId, at]);
 }

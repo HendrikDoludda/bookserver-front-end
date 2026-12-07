@@ -3,12 +3,15 @@ import 'dart:convert';
 
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover.dart';
+import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/manage_server.dart';
 import '../support/memory_session_store.dart';
@@ -431,6 +434,49 @@ void main() {
     expect(requestedPaths(server), ['/api/v1/libraries']);
   });
 
+  testWidgets('Downloads is the third card, after Plan to read and before the libraries, and opens '
+      'the downloaded books without asking the server', (tester) async {
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries' => libraries(['Manga']),
+        _ => notFound(),
+      },
+    );
+    await start(tester, server);
+    await tester.pumpAndSettle();
+
+    expect(
+      [
+        for (final card in tester.widgetList<CoverCard>(find.byType(CoverCard)))
+          card.name,
+      ],
+      [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.downloads'),
+        'Manga',
+      ],
+    );
+    final downloads = cardNamed(english.text('home.downloads'));
+    expect(
+      find.descendant(
+        of: downloads,
+        matching: find.byIcon(Icons.download_for_offline),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(downloads);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.widgetWithText(AppBar, english.text('home.downloads')),
+      findsOneWidget,
+    );
+    expect(find.text(english.text('home.downloads_empty')), findsOneWidget);
+    expect(requestedPaths(server), ['/api/v1/libraries']);
+  });
+
   testWidgets(
     'Continue reading opens the started books with the sidebar; back, the libraries load again',
     (tester) async {
@@ -713,5 +759,146 @@ void main() {
 
     expect(inSnackBar(english.text('connection.unreachable')), findsOneWidget);
     expect(find.byType(LibraryFormScreen), findsNothing);
+  });
+
+  group('offline', () {
+    var offline = false;
+    setUp(() => offline = false);
+
+    /// [downloadsServer], which can't be reached while [offline].
+    FakeServer server() => downloadsServer(
+      answer: (request) async {
+        if (offline) {
+          throw http.ClientException('Connection refused');
+        }
+        return null;
+      },
+    );
+
+    /// Loads the libraries again, now that the server can't be reached.
+    Future<void> goOffline(WidgetTester tester) async {
+      offline = true;
+      await tester.tap(find.byTooltip(english.text('home.reload')));
+      await tester.pumpAndSettle();
+    }
+
+    /// The Reload button under why the libraries didn't load.
+    Finder reload() =>
+        find.widgetWithText(FilledButton, english.text('home.reload'));
+
+    testWidgets(
+      'with nothing downloaded it says why, with Reload under it and no card',
+      (tester) async {
+        await pumpAppWithDownloads(
+          tester,
+          catalog: english,
+          server: server(),
+          root: downloadsFolder(),
+        );
+        await goOffline(tester);
+
+        expect(
+          find.text(english.text('connection.unreachable')),
+          findsOneWidget,
+        );
+        expect(reload(), findsOneWidget);
+        expect(find.byType(CoverCard), findsNothing);
+      },
+    );
+
+    testWidgets('with books downloaded, the Downloads card lies under why and Reload, and opens them with no '
+        'sidebar, asking the server nothing', (tester) async {
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final served = server();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: served,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [berserkBooks.first]);
+      await goOffline(tester);
+
+      final why = find.text(english.text('connection.unreachable'));
+      final card = cardNamed(english.text('home.downloads'));
+      expect(
+        [
+          for (final card in tester.widgetList<CoverCard>(
+            find.byType(CoverCard),
+          ))
+            card.name,
+        ],
+        [english.text('home.downloads')],
+      );
+      expect(
+        tester.getBottomLeft(why).dy,
+        lessThan(tester.getTopLeft(reload()).dy),
+      );
+      expect(
+        tester.getBottomLeft(reload()).dy,
+        lessThan(tester.getTopLeft(card).dy),
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byIcon(Icons.download_for_offline),
+        ),
+        findsOneWidget,
+      );
+
+      final asked = served.requests.length;
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.widgetWithText(AppBar, english.text('home.downloads')),
+        findsOneWidget,
+      );
+      expect(cardNamed('Berserk'), findsOneWidget);
+      expect(find.byType(LibrarySidebar), findsNothing);
+      expect(find.byTooltip(english.text('menu.libraries')), findsNothing);
+      expect(served.requests.skip(asked), isEmpty);
+    });
+
+    testWidgets('once the libraries load again, a place reached offline goes to the server with when it was '
+        'reached', (tester) async {
+      final served = server();
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: served,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, [berserkBooks.first]);
+      await goOffline(tester);
+      final reached = DateTime.utc(2026, 12, 1, 9);
+      downloads.reached(7, (position: 2, total: 2), at: reached);
+      await tester.pumpAndSettle();
+      bool sent(http.Request request) =>
+          request.url.path == '/api/v1/books/7/progress';
+      expect(served.requests.where(sent), isEmpty);
+
+      offline = false;
+      await tester.tap(reload());
+      await tester.pumpAndSettle();
+
+      expect(cardNamed('Manga'), findsOneWidget);
+      final paths = requestedPaths(served);
+      expect(
+        paths.indexOf('/api/v1/books/7/progress'),
+        greaterThan(paths.lastIndexOf('/api/v1/libraries')),
+      );
+      final send = served.requests.singleWhere(sent);
+      expect(send.method, 'PATCH');
+      expect(jsonDecode(send.body), {
+        'position': 2,
+        'total': 2,
+        'read_at': reached.millisecondsSinceEpoch ~/ 1000,
+      });
+      expect(downloads.progressOf(7).place, (position: 2, total: 2));
+      await runFilesUntil(tester, () => false);
+    });
   });
 }

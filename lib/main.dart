@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/catalog_store.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -27,6 +30,11 @@ Future<void> main() async {
   );
   await catalogs.load();
   final account = AccountController(session: session)..load();
+  final downloads = DownloadsController(
+    session: session,
+    account: account,
+    root: downloadsRootFor(Platform.operatingSystem),
+  )..load();
   final preferences = PreferencesController(store: FilePreferencesStore());
   await preferences.load();
   runApp(
@@ -34,6 +42,7 @@ Future<void> main() async {
       catalogs: catalogs,
       session: session,
       account: account,
+      downloads: downloads,
       preferences: preferences,
     ),
   );

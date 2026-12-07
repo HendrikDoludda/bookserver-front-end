@@ -1,19 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/manage/series_form_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:bookserver/ui/size_text.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/manage_server.dart';
 import '../support/memory_preferences_store.dart';
@@ -899,6 +904,213 @@ void main() {
         tester.getTopLeft(find.text(english.text('manage.edit_series'))).dy,
       ),
       reason: 'the plan first, as everyone has it',
+    );
+  });
+
+  group('downloads', () {
+    /// Starts signed in as a member, the downloads kept in [root], and opens Manga.
+    Future<DownloadsController> openLibrary(
+      WidgetTester tester,
+      FakeServer server,
+      Directory root,
+    ) async {
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: root,
+      );
+      await tester.tap(cardNamed('Manga'));
+      await tester.pumpAndSettle();
+      return downloads;
+    }
+
+    /// Opens Berserk's menu and answers its entries.
+    Future<List<String>> menu(WidgetTester tester) async {
+      await tester.longPress(cardNamed('Berserk'));
+      await finishTransition(tester);
+      return [
+        for (final item in tester.widgetList<PopupMenuItem<Object?>>(
+          find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+        ))
+          (item.child! as Text).data!,
+      ];
+    }
+
+    Future<void> choose(WidgetTester tester, String key) async {
+      await tester.tap(find.text(english.text(key)));
+      await finishTransition(tester);
+    }
+
+    Finder inQuestion(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+
+    Finder badge(Finder finder) => find.descendant(
+      of: find.descendant(
+        of: cardNamed('Berserk'),
+        matching: find.byType(DownloadBadge),
+      ),
+      matching: finder,
+    );
+
+    testWidgets(
+      "a series' Download asks with the number and the size of its books not "
+      'downloaded yet, then downloads them; once all are, it offers only Delete download',
+      (tester) async {
+        final root = downloadsFolder();
+        final server = downloadsServer(
+          books: [
+            ...berserkBooks,
+            const ServedBook(9, 'Berserk 3', series: 2, volume: 3, size: 2000),
+          ],
+        );
+        final downloads = await openLibrary(tester, server, root);
+        await downloadNow(tester, downloads, [berserkBooks.first]);
+        await tester.pump();
+        expect(badge(find.byIcon(Icons.download_done)), findsOneWidget);
+
+        expect(await menu(tester), [
+          english.text('browse.download'),
+          english.text('browse.download_delete'),
+        ]);
+        await choose(tester, 'browse.download');
+
+        expect(
+          inQuestion(english.plural('browse.download_series_question', 2)),
+          findsOneWidget,
+        );
+        final size = sizeText(tester.element(find.byType(AlertDialog)), 3024);
+        expect(
+          inQuestion(
+            english.text('browse.download_series_size', {'size': size}),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(inQuestion(english.text('browse.download')));
+        await finishTransition(tester);
+        await runFilesUntil(tester, () => downloads.count == 3);
+        await tester.pump();
+
+        expect(downloads.count, 3);
+        expect(
+          [
+            for (final path in requestedPaths(server))
+              if (path.endsWith('/file')) path,
+          ],
+          [
+            '/api/v1/books/7/file',
+            '/api/v1/books/8/file',
+            '/api/v1/books/9/file',
+          ],
+          reason: 'in reading order, the one already there not again',
+        );
+        expect(badge(find.byIcon(Icons.download_done)), findsOneWidget);
+        expect(await menu(tester), [english.text('browse.download_delete')]);
+      },
+    );
+
+    testWidgets(
+      "without every book's size the question leaves the size out, and Cancel "
+      'downloads nothing',
+      (tester) async {
+        final server = downloadsServer(
+          books: [
+            berserkBooks.first,
+            const ServedBook(8, 'Berserk 2', series: 2, volume: 2, size: null),
+          ],
+        );
+        final downloads = await openLibrary(tester, server, downloadsFolder());
+        await menu(tester);
+        await choose(tester, 'browse.download');
+
+        expect(
+          inQuestion(english.plural('browse.download_series_question', 2)),
+          findsOneWidget,
+        );
+        expect(
+          inQuestion(english.text('browse.download_series_explanation')),
+          findsOneWidget,
+        );
+        await tester.tap(inQuestion(english.text('manage.cancel')));
+        await finishTransition(tester);
+
+        expect(downloads.jobs, isEmpty);
+        expect(
+          requestedPaths(server)
+              .where((path) => path.startsWith('/api/v1/books/')),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets("a series' badge shows its books on their way; its Delete download asks with "
+        'their number and deletes them', (tester) async {
+      final root = downloadsFolder();
+      final file = Completer<void>();
+      final server = downloadsServer(
+        answer: (request) async {
+          if (request.url.path == '/api/v1/books/8/file') {
+            await file.future;
+          }
+          return null;
+        },
+      );
+      final downloads = await openLibrary(tester, server, root);
+      await menu(tester);
+      await choose(tester, 'browse.download');
+      await tester.tap(inQuestion(english.text('browse.download')));
+      await finishTransition(tester);
+      await runFilesUntil(
+        tester,
+        () => requestedPaths(server).contains('/api/v1/books/8/file'),
+      );
+      await tester.pump();
+      expect(badge(find.byType(CircularProgressIndicator)), findsOneWidget);
+
+      file.complete();
+      await runFilesUntil(tester, () => downloads.count == 2);
+      await tester.pump();
+      expect(badge(find.byIcon(Icons.download_done)), findsOneWidget);
+
+      await menu(tester);
+      await choose(tester, 'browse.download_delete');
+      expect(
+        inQuestion(english.plural('browse.download_delete_question', 2)),
+        findsOneWidget,
+      );
+      await tester.tap(inQuestion(english.text('manage.cancel')));
+      await finishTransition(tester);
+      expect(downloads.count, 2);
+
+      await menu(tester);
+      await choose(tester, 'browse.download_delete');
+      await tester.tap(inQuestion(english.text('manage.delete')));
+      await finishTransition(tester);
+      expect(downloads.count, 0);
+      expect(badge(find.byType(Icon)), findsNothing);
+      await runFilesUntil(tester, () => downloadedBooks(root).isEmpty);
+      expect(downloadedBooks(root), isEmpty);
+    });
+
+    testWidgets(
+      "a series' books that won't load say why, and nothing downloads",
+      (tester) async {
+        final server = downloadsServer(
+          answer: (request) async =>
+              request.url.path == '/api/v1/series/2/books'
+              ? jsonAnswer({'error': 'internal'}, 500)
+              : null,
+        );
+        final downloads = await openLibrary(tester, server, downloadsFolder());
+        await menu(tester);
+        await choose(tester, 'browse.download');
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(downloads.jobs, isEmpty);
+      },
     );
   });
 }

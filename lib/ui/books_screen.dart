@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -9,6 +10,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/book_menu.dart';
@@ -33,6 +35,7 @@ class BooksScreen extends StatefulWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     required this.library,
     required this.libraries,
     required this.series,
@@ -41,6 +44,7 @@ class BooksScreen extends StatefulWidget {
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
 
   /// The library the series was opened from.
   final Library library;
@@ -178,7 +182,13 @@ class _BooksScreenState extends State<BooksScreen> {
   }
 
   Future<void> _read(Book book) async {
-    await openBook(context, widget.session, book, account: widget.account);
+    await openBook(
+      context,
+      widget.session,
+      book,
+      account: widget.account,
+      downloads: widget.downloads,
+    );
     _reload();
   }
 
@@ -221,12 +231,14 @@ class _BooksScreenState extends State<BooksScreen> {
           session: session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
         ),
       ],
       sidebar: LibrarySidebar(
         session: session,
         catalogs: widget.catalogs,
         account: widget.account,
+        downloads: widget.downloads,
         libraries: widget.libraries,
         current: widget.library,
       ),
@@ -244,6 +256,10 @@ class _BooksScreenState extends State<BooksScreen> {
               detail: _titleLine(book),
               progress: readShare(book.progress),
               finished: book.progress.finished,
+              badge: DownloadBadge.book(
+                downloads: widget.downloads,
+                bookId: book.id,
+              ),
               onTap: () => _read(book),
               onLongPress: () => offerBookMenu(
                 cardContext,
@@ -251,6 +267,8 @@ class _BooksScreenState extends State<BooksScreen> {
                 book,
                 isAdmin: widget.account.isAdmin,
                 onChanged: _reload,
+                downloads: widget.downloads,
+                seriesId: widget.series.id,
               ),
             ),
           );

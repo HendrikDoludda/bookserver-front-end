@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -10,6 +11,7 @@ import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/platform.dart';
@@ -31,6 +33,7 @@ class SeriesScreen extends StatefulWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     required this.library,
     required this.libraries,
   });
@@ -38,6 +41,7 @@ class SeriesScreen extends StatefulWidget {
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
   final Library library;
 
   /// Every library, as the library grid loaded them.
@@ -148,6 +152,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           session: widget.session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
           library: widget.library,
           libraries: widget.libraries,
           series: series,
@@ -200,6 +205,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 session: session,
                 catalogs: widget.catalogs,
                 account: widget.account,
+                downloads: widget.downloads,
                 libraries: widget.libraries,
               ),
             ),
@@ -210,12 +216,14 @@ class _SeriesScreenState extends State<SeriesScreen> {
           session: session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
         ),
       ],
       sidebar: LibrarySidebar(
         session: session,
         catalogs: widget.catalogs,
         account: widget.account,
+        downloads: widget.downloads,
         libraries: widget.libraries,
         current: widget.library,
       ),
@@ -239,6 +247,10 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 detail: context.plural('browse.book_count', one.bookCount),
                 progress: read.progress,
                 finished: read.finished,
+                badge: DownloadBadge.series(
+                  downloads: widget.downloads,
+                  seriesId: one.id,
+                ),
                 onTap: () => _open(one),
                 onLongPress: () => offerSeriesMenu(
                   cardContext,
@@ -246,6 +258,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   one,
                   isAdmin: widget.account.isAdmin,
                   onChanged: _reload,
+                  downloads: widget.downloads,
                 ),
               ),
             );

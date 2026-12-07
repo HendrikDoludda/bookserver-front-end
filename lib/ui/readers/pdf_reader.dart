@@ -6,6 +6,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/chapter_list.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_http_client.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -27,19 +28,21 @@ import 'package:pdfrx/pdfrx.dart';
 /// through the session: in one column scrolled top to bottom, or one page at a time — two side by
 /// side, where [pairsShown] — from left to right or right to left, as the user's mode says. Its
 /// contents are the PDF's outline and the chapters an admin added; [account] says whether the user
-/// is one.
+/// is one. A copy in [downloads] is read from its file.
 class PdfReader extends StatefulWidget {
   const PdfReader({
     super.key,
     required this.session,
     required this.book,
     this.account,
+    this.downloads,
     this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+  final DownloadsController? downloads;
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
@@ -136,24 +139,35 @@ class _PdfReaderState extends State<PdfReader> {
   Future<void> _open() async {
     try {
       await pdfrxFlutterInitialize();
-      final server = switch (widget.session.stage) {
-        LoggedIn(:final server) => server,
-        _ => throw const SessionEndedException(),
-      };
+      final stored = widget.downloads?.stored(widget.book.id);
       _deleteBlockCache();
-      // pdfrx takes the client for every download from this static hook.
-      Pdfrx.createHttpClient = () => SessionHttpClient(widget.session);
-      final opening = PdfDocument.openUri(
-        server.resolve(bookFilePath(widget.book.id)),
-        preferRangeAccess: true,
-        // Otherwise opening measures every page, which in a scan means fetching most of the file.
-        useProgressiveLoading: true,
-        timeout: ApiClient.defaultTimeout,
-      );
-      final asking = widget.session.authorized(
-        (api, sessionToken) =>
-            BrowseApi(api).book(widget.book.id, sessionToken),
-      );
+      final Future<PdfDocument> opening;
+      if (stored != null) {
+        opening = PdfDocument.openFile(
+          stored.file.path,
+          useProgressiveLoading: true,
+        );
+      } else {
+        final server = switch (widget.session.stage) {
+          LoggedIn(:final server) => server,
+          _ => throw const SessionEndedException(),
+        };
+        // pdfrx takes the client for every download from this static hook.
+        Pdfrx.createHttpClient = () => SessionHttpClient(widget.session);
+        opening = PdfDocument.openUri(
+          server.resolve(bookFilePath(widget.book.id)),
+          preferRangeAccess: true,
+          // Otherwise opening measures every page, which in a scan means fetching most of the file.
+          useProgressiveLoading: true,
+          timeout: ApiClient.defaultTimeout,
+        );
+      }
+      final asking =
+          widget.downloads?.detailsFor(widget.book.id) ??
+          widget.session.authorized(
+            (api, sessionToken) =>
+                BrowseApi(api).book(widget.book.id, sessionToken),
+          );
       try {
         // Either failure shows at once; Future.wait handles the other one's as well.
         await Future.wait([opening, asking], eagerError: true);
@@ -183,6 +197,7 @@ class _PdfReaderState extends State<PdfReader> {
           bookId: widget.book.id,
           opening: (position: startAt, total: count),
           restarting: details.progress.finished,
+          local: widget.downloads,
         );
         // A book whose last page shows as it opens is at its end already.
         if (startAt == count - 1) {

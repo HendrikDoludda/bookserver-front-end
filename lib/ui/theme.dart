@@ -71,6 +71,9 @@ abstract final class Covers {
   // A finished cover's check: Material's small icon size, on a circle as wide as its standard one.
   static const double checkIcon = 18;
   static const double checkCircle = 24;
+
+  // A running download's ring inside that circle: thin enough to leave room for the circle's edge.
+  static const double badgeRing = 2;
 }
 
 /// Corner radii.

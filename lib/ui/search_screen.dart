@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -10,6 +11,7 @@ import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/open_series.dart';
@@ -35,12 +37,14 @@ class SearchScreen extends StatefulWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     this.libraries,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
 
   /// The libraries the screen it was opened from loaded; without them, they load when a series is
   /// opened.
@@ -120,7 +124,13 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _read(Book book) async {
-    await openBook(context, widget.session, book, account: widget.account);
+    await openBook(
+      context,
+      widget.session,
+      book,
+      account: widget.account,
+      downloads: widget.downloads,
+    );
     _searchAgain();
   }
 
@@ -130,6 +140,7 @@ class _SearchScreenState extends State<SearchScreen> {
       session: widget.session,
       catalogs: widget.catalogs,
       account: widget.account,
+      downloads: widget.downloads,
       series: series,
       libraries: _libraries,
     );
@@ -163,6 +174,7 @@ class _SearchScreenState extends State<SearchScreen> {
             session: session,
             catalogs: widget.catalogs,
             account: widget.account,
+            downloads: widget.downloads,
           ),
         ],
       ),
@@ -206,6 +218,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                         progress: read.progress,
                         finished: read.finished,
+                        badge: DownloadBadge.series(
+                          downloads: widget.downloads,
+                          seriesId: series.id,
+                        ),
                         onTap: () => _open(series),
                         onLongPress: () => offerSeriesMenu(
                           cardContext,
@@ -213,6 +229,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           series,
                           isAdmin: widget.account.isAdmin,
                           onChanged: _searchAgain,
+                          downloads: widget.downloads,
                         ),
                       ),
                     );
@@ -235,6 +252,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         detail: book.seriesName,
                         progress: readShare(book.progress),
                         finished: book.progress.finished,
+                        badge: DownloadBadge.book(
+                          downloads: widget.downloads,
+                          bookId: book.id,
+                        ),
                         onTap: () => _read(book),
                         onLongPress: () => offerBookMenu(
                           cardContext,
@@ -242,6 +263,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           book,
                           isAdmin: widget.account.isAdmin,
                           onChanged: _searchAgain,
+                          downloads: widget.downloads,
                         ),
                       ),
                     );

@@ -1,4 +1,5 @@
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/book_names.dart';
@@ -10,21 +11,33 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What a book card's menu does.
-enum _BookAction { info, markRead, markUnread, edit }
+enum _BookAction {
+  info,
+  markRead,
+  markUnread,
+  download,
+  cancelDownload,
+  deleteDownload,
+  edit,
+}
 
 /// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, marking
-/// it read, or unread once it is, and for an admin Edit. Once the server has a mark or a saved
-/// edit, [onChanged] runs; a mark the server refuses says so.
+/// it read, or unread once it is, downloading it — or stopping its download, or deleting it once
+/// downloaded — and for an admin Edit. Once the server has a mark or a saved edit, [onChanged]
+/// runs; a mark the server refuses says so. [seriesId] names the series the book was listed in.
 Future<void> offerBookMenu(
   BuildContext cardContext,
   SessionController session,
   Book book, {
   required bool isAdmin,
   required VoidCallback onChanged,
+  required DownloadsController downloads,
+  int? seriesId,
 }) async {
   final mark = book.progress.finished
       ? _BookAction.markUnread
       : _BookAction.markRead;
+  final download = _downloadAction(downloads, book);
   final chosen = await showCardMenu<_BookAction>(cardContext, [
     PopupMenuItem(
       value: _BookAction.info,
@@ -40,6 +53,17 @@ Future<void> offerBookMenu(
         ),
       ),
     ),
+    if (download != null)
+      PopupMenuItem(
+        value: download,
+        child: Text(
+          cardContext.t(switch (download) {
+            _BookAction.cancelDownload => 'browse.download_cancel',
+            _BookAction.deleteDownload => 'browse.download_delete',
+            _ => 'browse.download',
+          }),
+        ),
+      ),
     if (isAdmin)
       PopupMenuItem(
         value: _BookAction.edit,
@@ -47,6 +71,18 @@ Future<void> offerBookMenu(
       ),
   ]);
   if (chosen == null || !cardContext.mounted) {
+    return;
+  }
+  if (chosen == _BookAction.download) {
+    downloads.download([book], seriesId: seriesId);
+    return;
+  }
+  if (chosen == _BookAction.cancelDownload) {
+    downloads.cancel(book.id);
+    return;
+  }
+  if (chosen == _BookAction.deleteDownload) {
+    await downloads.delete(book.id);
     return;
   }
   if (chosen == _BookAction.edit) {
@@ -81,6 +117,22 @@ Future<void> offerBookMenu(
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(notSaved)));
   }
+}
+
+/// The download entry [book]'s menu offers: none before the account's downloads are known, nor for
+/// a book no reader opens.
+_BookAction? _downloadAction(DownloadsController downloads, Book book) {
+  if (!downloads.ready || book.format == BookFormat.unsupported) {
+    return null;
+  }
+  if (downloads.stored(book.id) != null) {
+    return _BookAction.deleteDownload;
+  }
+  return switch (downloads.jobOf(book.id)?.phase) {
+    DownloadPhase.waiting ||
+    DownloadPhase.running => _BookAction.cancelDownload,
+    DownloadPhase.failed || null => _BookAction.download,
+  };
 }
 
 /// [book]'s title and its volume or chapter, then its file — its name, format and size — its

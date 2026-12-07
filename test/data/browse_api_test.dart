@@ -628,6 +628,151 @@ void main() {
     );
   });
 
+  test('saveProgress sends the moment a place was reached in whole seconds, and answers the '
+      'progress as the server stored it', () async {
+    final answers = [
+      {'position': 4, 'total': 200, 'finished': false},
+      {'position': 9, 'total': 10, 'finished': true},
+      {'position': null, 'total': null, 'finished': true},
+    ];
+    final server = FakeServer((_) async => jsonAnswer(answers.removeAt(0)));
+    final api = apiFor(server);
+    final reached = DateTime.fromMillisecondsSinceEpoch(1765100000999);
+
+    final sent = await api.saveProgress(
+      7,
+      'session-1',
+      place: (position: 4, total: 200),
+      readAt: reached,
+    );
+    final kept = await api.saveProgress(
+      7,
+      'session-1',
+      place: (position: 2, total: 10),
+      finished: false,
+      readAt: reached,
+    );
+    final marked = await api.saveProgress(7, 'session-1', finished: true);
+
+    expect(
+      [for (final request in server.requests) jsonDecode(request.body)],
+      [
+        {'position': 4, 'total': 200, 'read_at': 1765100000},
+        {'position': 2, 'total': 10, 'finished': false, 'read_at': 1765100000},
+        {'finished': true},
+      ],
+    );
+    expect((sent.place, sent.finished), ((position: 4, total: 200), false));
+    expect(
+      (kept.place, kept.finished),
+      ((position: 9, total: 10), true),
+      reason: "a place reached later on another device stays the server's",
+    );
+    expect((marked.place, marked.finished), (null, true));
+  });
+
+  test(
+    'a save answered with no progress throws, though the server took it',
+    () async {
+      for (final answer in <Object?>[
+        null,
+        {'position': 4, 'total': 200},
+        {'position': 4, 'total': 200, 'finished': 'yes'},
+        [],
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(answer));
+
+        await expectLater(
+          apiFor(server)
+              .saveProgress(7, 'session-1', place: (position: 4, total: 200)),
+          throwsFormatException,
+          reason: '$answer',
+        );
+      }
+    },
+  );
+
+  test(
+    'a stored book answer, its id added, reads as the book and its details',
+    () async {
+      final answer = {
+        ...detailsJson(),
+        'format': 'pdf',
+        'display_title': 'The Black Swordsman',
+        'file_name': 'Berserk 01.pdf',
+        'file_size': 52000000,
+        'page_count': 224,
+        'progress': {'position': 12, 'total': 224, 'finished': false},
+      }..remove('id');
+      final server = FakeServer((_) async => jsonAnswer(answer));
+
+      final stored = jsonDecode(
+        jsonEncode({
+          ...?await apiFor(server).bookAnswer(7, 'session-1') as Map?,
+          'id': 7,
+        }),
+      );
+      final book = bookFrom(stored);
+      final details = bookDetailsFrom(stored);
+
+      expectGet(server, '/api/v1/books/7');
+      expect(
+        (book.id, book.title, book.shownTitle, book.format, book.volume),
+        (7, 'The Long Road', 'The Black Swordsman', BookFormat.pdf, 1),
+      );
+      expect(book.fileSize, 52000000);
+      expect(book.progress.place, (position: 12, total: 224));
+      expect(
+        (details.seriesId, details.mode, details.fileName, details.pageCount),
+        (2, ReadingMode.rtl, 'Berserk 01.pdf', 224),
+      );
+      expect(
+        () => bookFrom(answer),
+        throwsFormatException,
+        reason: "the server's own answer names no id",
+      );
+    },
+  );
+
+  test(
+    "a listed book's size is its file's; none when missing or not a count",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {...bookJson(id: 7), 'file_size': 45200000},
+          {...bookJson(id: 8), 'file_size': null},
+          {...bookJson(id: 9), 'file_size': -1},
+          {...bookJson(id: 10)}..remove('file_size'),
+        ]),
+      );
+
+      final books = await apiFor(server).booksOf(2, 'session-1');
+
+      expect(
+        [for (final book in books) book.fileSize],
+        [45200000, null, null, null],
+      );
+    },
+  );
+
+  test('a stored page list reads as the server sent it', () async {
+    final pages = [
+      {'number': 1, 'width': 1200, 'height': 1800},
+      {'number': 2, 'width': 0, 'height': 0},
+    ];
+    final server = FakeServer((_) async => jsonAnswer(pages));
+
+    final stored = jsonDecode(
+      jsonEncode(await apiFor(server).pagesAnswer(7, 'session-1')),
+    );
+
+    expectGet(server, '/api/v1/books/7/pages');
+    expect(
+      [for (final page in pagesFrom(stored)) (page.number, page.size)],
+      [(1, const Size(1200, 1800)), (2, null)],
+    );
+  });
+
   test('a book opens at its place, moved in proportion to another total', () {
     expect(Progress.none.openAt(10), 0, reason: 'never opened');
     expect(const Progress(place: (position: 4, total: 10)).openAt(10), 4);

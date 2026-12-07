@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/chapter_list.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/epub_book.dart';
 import 'package:bookserver/data/epub_layout.dart';
 import 'package:bookserver/data/preferences.dart';
@@ -33,21 +34,23 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Reads an EPUB: downloads it through the session, then shows its chapters one after the other.
-/// A fixed-layout book's contents hold the chapters an admin added too; [account] says whether the
-/// user is one.
+/// Reads an EPUB: downloads it through the session — or opens its copy in [downloads] — then shows
+/// its chapters one after the other. A fixed-layout book's contents hold the chapters an admin
+/// added too; [account] says whether the user is one.
 class EpubReader extends StatefulWidget {
   const EpubReader({
     super.key,
     required this.session,
     required this.book,
     this.account,
+    this.downloads,
     this.onNext,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+  final DownloadsController? downloads;
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
@@ -65,6 +68,9 @@ class _EpubReaderState extends State<EpubReader> {
   final _turner = GlobalKey<PageTurnerState>();
   final _list = GlobalKey<AnchoredListState>();
   late final ChapterList _chapters;
+
+  /// The download this reader made, which it deletes as it closes; never a copy in
+  /// [EpubReader.downloads].
   File? _file;
   EpubBook? _epub;
   List<_Block> _blocks = const [];
@@ -149,18 +155,24 @@ class _EpubReaderState extends State<EpubReader> {
     // Asked while the file downloads.
     final asking = _progress();
     try {
-      final file = _file ??= await _freshFile(widget.book.id);
-      await widget.session.authorized(
-        (api, sessionToken) => api.download(
-          bookFilePath(widget.book.id),
-          file,
-          bearer: sessionToken,
-          onProgress: _showProgress,
-        ),
-      );
-      if (!mounted) {
-        await _delete(file);
-        return;
+      final File file;
+      if (widget.downloads?.stored(widget.book.id) case final stored?) {
+        file = stored.file;
+      } else {
+        final download = _file ??= await _freshFile(widget.book.id);
+        await widget.session.authorized(
+          (api, sessionToken) => api.download(
+            bookFilePath(widget.book.id),
+            download,
+            bearer: sessionToken,
+            onProgress: _showProgress,
+          ),
+        );
+        if (!mounted) {
+          await _delete(download);
+          return;
+        }
+        file = download;
       }
       final path = file.path;
       final EpubBook epub;
@@ -247,10 +259,12 @@ class _EpubReaderState extends State<EpubReader> {
   /// its start.
   Future<Progress> _progress() async {
     try {
-      final details = await widget.session.authorized(
-        (api, sessionToken) =>
-            BrowseApi(api).book(widget.book.id, sessionToken),
-      );
+      final details =
+          await (widget.downloads?.detailsFor(widget.book.id) ??
+              widget.session.authorized(
+                (api, sessionToken) =>
+                    BrowseApi(api).book(widget.book.id, sessionToken),
+              ));
       return details.progress;
     } on Exception {
       return Progress.none;
@@ -268,6 +282,7 @@ class _EpubReaderState extends State<EpubReader> {
       bookId: widget.book.id,
       opening: (position: opening, total: count),
       restarting: progress.finished,
+      local: widget.downloads,
     );
   }
 

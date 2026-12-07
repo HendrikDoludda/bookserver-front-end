@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:flutter/gestures.dart';
@@ -15,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
@@ -1388,6 +1392,298 @@ void main() {
       expect(find.byIcon(Icons.bookmark_border), findsNothing);
     },
   );
+
+  group('downloads', () {
+    /// Starts signed in as a member, the downloads kept in [root], and opens Berserk from Manga.
+    Future<DownloadsController> openBerserk(
+      WidgetTester tester,
+      FakeServer server,
+      Directory root,
+    ) async {
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: root,
+      );
+      await tester.tap(cardNamed('Manga'));
+      await tester.pumpAndSettle();
+      await tester.tap(cardNamed('Berserk'));
+      await tester.pumpAndSettle();
+      return downloads;
+    }
+
+    /// Opens the menu of the card [name] and answers its entries.
+    Future<List<String>> menuOf(WidgetTester tester, String name) async {
+      await tester.longPress(cardNamed(name));
+      await finishTransition(tester);
+      return [
+        for (final item in tester.widgetList<PopupMenuItem<Object?>>(
+          find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+        ))
+          (item.child! as Text).data!,
+      ];
+    }
+
+    /// Chooses [key] in the open menu.
+    Future<void> choose(WidgetTester tester, String key) async {
+      await tester.tap(find.text(english.text(key)));
+      await finishTransition(tester);
+    }
+
+    Finder badgeOn(String name, Finder finder) => find.descendant(
+      of: find.descendant(
+        of: cardNamed(name),
+        matching: find.byType(DownloadBadge),
+      ),
+      matching: finder,
+    );
+
+    /// What a screen reader says of the card [name] before its name: its badge.
+    String badgeLabel(WidgetTester tester, String name) =>
+        tester.getSemantics(cardNamed(name)).label.split('\n').first;
+
+    testWidgets("a book's menu downloads it: its badge shows it on its way, then downloaded, and "
+        'its menu then deletes it', (tester) async {
+      final root = downloadsFolder();
+      final file = Completer<void>();
+      final server = downloadsServer(
+        answer: (request) async {
+          if (request.url.path == '/api/v1/books/7/file') {
+            await file.future;
+          }
+          return null;
+        },
+      );
+      final downloads = await openBerserk(tester, server, root);
+      expect(badgeOn(volume(1), find.byType(Icon)), findsNothing);
+
+      expect(await menuOf(tester, volume(1)), [
+        english.text('browse.info'),
+        english.text('browse.mark_read'),
+        english.text('browse.download'),
+      ]);
+      await choose(tester, 'browse.download');
+      await runFilesUntil(
+        tester,
+        () => requestedPaths(server).contains('/api/v1/books/7/file'),
+      );
+      await tester.pump();
+      expect(
+        badgeOn(volume(1), find.byType(CircularProgressIndicator)),
+        findsOneWidget,
+      );
+      expect(
+        await menuOf(tester, volume(1)),
+        contains(english.text('browse.download_cancel')),
+      );
+      await tester.tapAt(Offset.zero);
+      await finishTransition(tester);
+
+      file.complete();
+      await runFilesUntil(tester, () => downloads.stored(7) != null);
+      await tester.pump();
+      expect(
+        badgeOn(volume(1), find.byIcon(Icons.download_done)),
+        findsOneWidget,
+      );
+      expect(downloadedBooks(root), hasLength(1));
+
+      final entries = await menuOf(tester, volume(1));
+      expect(entries, contains(english.text('browse.download_delete')));
+      expect(entries, isNot(contains(english.text('browse.download'))));
+      await choose(tester, 'browse.download_delete');
+      expect(badgeOn(volume(1), find.byType(Icon)), findsNothing);
+      await runFilesUntil(tester, () => downloadedBooks(root).isEmpty);
+      expect(downloadedBooks(root), isEmpty);
+    });
+
+    testWidgets('the badges say what they show', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final root = downloadsFolder();
+      final file = Completer<void>();
+      final server = downloadsServer(
+        books: [
+          ...berserkBooks,
+          const ServedBook(13, 'Berserk 3', series: 2, volume: 3),
+          const ServedBook(14, 'Berserk 4', series: 2, volume: 4),
+        ],
+        answer: (request) async => switch (request.url.path) {
+          '/api/v1/books/8/file' => await file.future.then((_) => null),
+          '/api/v1/books/13/file' => notFound(),
+          _ => null,
+        },
+      );
+      final downloads = await openBerserk(tester, server, root);
+      await downloadNow(tester, downloads, [berserkBooks.first]);
+      downloads.download([
+        for (final id in [13, 8, 14])
+          bookFrom({...berserkBooks.last.listed, 'id': id}),
+      ]);
+      await runFilesUntil(
+        tester,
+        () => requestedPaths(server).contains('/api/v1/books/8/file'),
+      );
+      await tester.pump();
+
+      expect(badgeLabel(tester, volume(1)), english.text('browse.downloaded'));
+      expect(
+        badgeLabel(tester, volume(2)),
+        english.text('browse.downloading', {'percent': '0'}),
+      );
+      expect(
+        badgeLabel(tester, volume(3)),
+        english.text('browse.download_failed'),
+      );
+      expect(
+        badgeOn(volume(3), find.byIcon(Icons.priority_high)),
+        findsOneWidget,
+      );
+      expect(
+        badgeLabel(tester, volume(4)),
+        english.text('browse.download_waiting'),
+      );
+      expect(badgeOn(volume(4), find.byIcon(Icons.schedule)), findsOneWidget);
+
+      file.complete();
+      await runFilesUntil(tester, () => downloads.jobs.length == 1);
+      semantics.dispose();
+    });
+
+    testWidgets('a download on its way or waiting can be cancelled from the menu, which leaves '
+        'nothing', (tester) async {
+      final root = downloadsFolder();
+      final file = Completer<void>();
+      final server = downloadsServer(
+        answer: (request) async {
+          if (request.url.path == '/api/v1/books/7/file') {
+            await file.future;
+          }
+          return null;
+        },
+      );
+      final downloads = await openBerserk(tester, server, root);
+      for (final number in [1, 2]) {
+        await menuOf(tester, volume(number));
+        await choose(tester, 'browse.download');
+      }
+      await runFilesUntil(
+        tester,
+        () => requestedPaths(server).contains('/api/v1/books/7/file'),
+      );
+      await tester.pump();
+      expect(badgeOn(volume(2), find.byIcon(Icons.schedule)), findsOneWidget);
+
+      for (final number in [2, 1]) {
+        await menuOf(tester, volume(number));
+        await choose(tester, 'browse.download_cancel');
+      }
+
+      expect(downloads.jobs, isEmpty);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      file.complete();
+      final staging = Directory(
+        '${root.path}/downloads/${Uri.encodeComponent(testAddress)}/3/staging',
+      );
+      await runFilesUntil(
+        tester,
+        () => !staging.existsSync() || staging.listSync().isEmpty,
+      );
+      expect(downloadedBooks(root), isEmpty);
+      expect(staging.existsSync() ? staging.listSync() : [], isEmpty);
+      expect(
+        requestedPaths(server),
+        isNot(contains('/api/v1/books/8/file')),
+        reason: 'the waiting one never started',
+      );
+    });
+
+    testWidgets('a download that failed offers Download again', (tester) async {
+      final root = downloadsFolder();
+      var missing = true;
+      final server = downloadsServer(
+        answer: (request) async =>
+            request.url.path == '/api/v1/books/7/file' && missing
+            ? notFound()
+            : null,
+      );
+      final downloads = await openBerserk(tester, server, root);
+      await menuOf(tester, volume(1));
+      await choose(tester, 'browse.download');
+      await runFilesUntil(
+        tester,
+        () => downloads.jobOf(7)?.phase == DownloadPhase.failed,
+      );
+      await tester.pump();
+
+      expect(
+        await menuOf(tester, volume(1)),
+        contains(english.text('browse.download')),
+      );
+      missing = false;
+      await choose(tester, 'browse.download');
+      await runFilesUntil(tester, () => downloads.stored(7) != null);
+      await tester.pump();
+
+      expect(
+        badgeOn(volume(1), find.byIcon(Icons.download_done)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets("no download before the account's downloads are known", (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: signedInStore(),
+        server: downloadsServer(),
+        downloadsRoot: downloadsFolder(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(cardNamed('Manga'));
+      await tester.pumpAndSettle();
+      await tester.tap(cardNamed('Berserk'));
+      await tester.pumpAndSettle();
+
+      expect(
+        await menuOf(tester, volume(1)),
+        isNot(contains(english.text('browse.download'))),
+        reason: 'the account never answered',
+      );
+    });
+
+    testWidgets('no download of a book no reader opens', (tester) async {
+      await openBerserk(
+        tester,
+        downloadsServer(
+          books: [
+            berserkBooks.first,
+            const ServedBook(
+              8,
+              'Berserk 2',
+              series: 2,
+              volume: 2,
+              format: 'mobi',
+            ),
+          ],
+        ),
+        downloadsFolder(),
+      );
+
+      expect(
+        await menuOf(tester, volume(2)),
+        isNot(contains(english.text('browse.download'))),
+      );
+      await tester.tapAt(Offset.zero);
+      await finishTransition(tester);
+      expect(
+        await menuOf(tester, volume(1)),
+        contains(english.text('browse.download')),
+      );
+    });
+  });
 }
 
 /// Whether the series is on the plan, as the fake server holds it; null for a server without plans.

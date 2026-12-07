@@ -1,33 +1,42 @@
+import 'dart:async';
+
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/library_menu.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The first screen once signed in: the shortcuts — such as the books the user is in the middle
 /// of — then the server's libraries, each showing how much of it the user has read, and a search
 /// across them. A long press on a library offers the user's reading mode for its series, and an
-/// admin to edit it.
+/// admin to edit it. When the libraries don't load, the books downloaded to the device stay in
+/// reach, under why and Reload.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -62,6 +71,45 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  /// Why the libraries didn't load and [reload], above the Downloads card while the account has
+  /// books downloaded.
+  Widget _offline(BuildContext context, String text, Widget reload) =>
+      ListenableBuilder(
+        listenable: widget.downloads,
+        builder: (context, _) {
+          final color = Theme.of(context).colorScheme.error;
+          if (widget.downloads.count == 0) {
+            return Notice(text: text, color: color, action: reload);
+          }
+          return CoverGrid(
+            header: Column(
+              spacing: Spacing.medium,
+              children: [
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: color),
+                ),
+                reload,
+              ],
+            ),
+            itemCount: 1,
+            itemBuilder: (context, _) => CoverCard(
+              cover: ShortcutCover(icon: Shortcut.downloads.icon),
+              name: Shortcut.downloads.title(context),
+              onTap: () => _open(
+                DownloadsScreen(
+                  session: widget.session,
+                  catalogs: widget.catalogs,
+                  account: widget.account,
+                  downloads: widget.downloads,
+                ),
+              ),
+            ),
+          );
+        },
+      );
+
   void _open(Widget screen) =>
       Navigator.of(context)
           .push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -74,9 +122,14 @@ class _HomeScreenState extends State<HomeScreen> {
       emptyKey: 'home.empty',
       reloadKey: 'home.reload',
       reloadOn: _reloads,
-      load: () => session.authorized(
-        (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
-      ),
+      load: () async {
+        final libraries = await session.authorized(
+          (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
+        );
+        unawaited(widget.downloads.sendWaiting());
+        return libraries;
+      },
+      failureBuilder: _offline,
       actions: [
         IconButton(
           icon: const Icon(Icons.search),
@@ -86,6 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
               session: session,
               catalogs: widget.catalogs,
               account: widget.account,
+              downloads: widget.downloads,
             ),
           ),
         ),
@@ -93,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
           session: session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
         ),
       ],
       builder: (context, libraries) => CoverGrid(
@@ -109,6 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   session: session,
                   catalogs: widget.catalogs,
                   account: widget.account,
+                  downloads: widget.downloads,
                   libraries: libraries,
                 ),
               ),
@@ -136,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   session: session,
                   catalogs: widget.catalogs,
                   account: widget.account,
+                  downloads: widget.downloads,
                   library: library,
                   libraries: libraries,
                 ),

@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 
 /// Saves a reader's place in the book [bookId]: once it rests for [rest], at once the first time
-/// the book's end is on screen, and what still waits when the reader closes.
+/// the book's end is on screen, and what still waits when the reader closes. With [local], each
+/// place is also kept there as reached and when.
 class ProgressSaver {
   ProgressSaver({
     required this.session,
@@ -12,11 +15,15 @@ class ProgressSaver {
     required Place opening,
     required this._restarting,
     this.rest = const Duration(seconds: 2),
+    this.local,
+    this._clock = DateTime.now,
   }) : _last = opening;
 
   final SessionController session;
   final int bookId;
   final Duration rest;
+  final LocalProgress? local;
+  final DateTime Function() _clock;
 
   /// The place on screen: the reader's own report of the place it opened at is no move.
   Place _last;
@@ -26,6 +33,9 @@ class ProgressSaver {
 
   var _ended = false;
   Place? _waiting;
+
+  /// When the reader reached [_waiting].
+  DateTime? _waitingSince;
   Timer? _timer;
 
   /// The reader moved to [position] of [total]: saved once it rests there.
@@ -35,6 +45,7 @@ class ProgressSaver {
       return;
     }
     _last = _waiting = place;
+    _waitingSince = _clock();
     _timer?.cancel();
     _timer = Timer(rest, _flush);
   }
@@ -51,7 +62,7 @@ class ProgressSaver {
     _timer?.cancel();
     _waiting = null;
     _last = (position: position, total: total);
-    unawaited(_send(_last, finished: true));
+    unawaited(_send(_last, _clock(), finished: true));
   }
 
   /// A page reader shows page [index] of [count]: the last page is the book's end.
@@ -66,24 +77,37 @@ class ProgressSaver {
 
   void _flush() {
     final place = _waiting;
-    if (place == null) {
+    final reached = _waitingSince;
+    if (place == null || reached == null) {
       return;
     }
     _waiting = null;
     final unmark = _restarting;
     _restarting = false;
-    unawaited(_send(place, finished: unmark ? false : null));
+    unawaited(_send(place, reached, finished: unmark ? false : null));
   }
 
-  Future<void> _send(Place place, {bool? finished}) async {
+  /// Sends [place], reached at [at], without that moment: the server takes it as now, so a clock
+  /// running behind never loses a place read just now.
+  Future<void> _send(Place place, DateTime at, {bool? finished}) async {
+    final local = this.local;
+    final mark = local == null
+        ? finished
+        : local.reached(bookId, place, finished: finished, at: at);
     try {
       await session.authorized(
-        (api, sessionToken) => BrowseApi(
-          api,
-        ).saveProgress(bookId, sessionToken, place: place, finished: finished),
+        (api, sessionToken) => BrowseApi(api)
+            .saveProgress(bookId, sessionToken, place: place, finished: mark),
       );
+    } on ConnectionException {
+      // It waits in [local] for the server to answer again.
+      return;
+    } on SessionEndedException {
+      // It waits in [local] for the same account's next sign-in.
+      return;
     } on Exception {
       // Dropped: the reader has nothing to show for it, and the next save carries the newer place.
     }
+    local?.settled(bookId, at);
   }
 }

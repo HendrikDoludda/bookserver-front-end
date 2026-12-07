@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
@@ -10,12 +11,14 @@ import 'package:material_ui/material_ui.dart';
 /// Opens [book] in the reader for its format, or says the app can't show it yet. The next book a
 /// reader offers at the end opens in the same screen, in place of the one before, so this is done
 /// once the last book read closes. [account] tells the readers whether the user is an admin;
-/// without it they count as none.
+/// without it they count as none. [downloads] holds the books read from the device; without it
+/// every book is read from the server.
 Future<void> openBook(
   BuildContext context,
   SessionController session,
   Book book, {
   AccountController? account,
+  DownloadsController? downloads,
 }) async {
   if (book.format == BookFormat.unsupported) {
     _sayUnsupported(context);
@@ -23,8 +26,12 @@ Future<void> openBook(
   }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          _ReadingScreen(session: session, book: book, account: account),
+      builder: (_) => _ReadingScreen(
+        session: session,
+        book: book,
+        account: account,
+        downloads: downloads,
+      ),
     ),
   );
 }
@@ -41,11 +48,13 @@ class _ReadingScreen extends StatefulWidget {
     required this.session,
     required this.book,
     this.account,
+    this.downloads,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
+  final DownloadsController? downloads;
 
   @override
   State<_ReadingScreen> createState() => _ReadingScreenState();
@@ -73,6 +82,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         session: widget.session,
         book: _book,
         account: widget.account,
+        downloads: widget.downloads,
         onNext: _openNext,
       ),
       BookFormat.pdf => PdfReader(
@@ -80,6 +90,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         session: widget.session,
         book: _book,
         account: widget.account,
+        downloads: widget.downloads,
         onNext: _openNext,
       ),
       BookFormat.epub => EpubReader(
@@ -87,6 +98,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         session: widget.session,
         book: _book,
         account: widget.account,
+        downloads: widget.downloads,
         onNext: _openNext,
       ),
       // Never shown: neither openBook nor a Next lets such a book in.

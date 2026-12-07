@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
 import '../support/memory_catalog_store.dart';
 import '../support/memory_session_store.dart';
@@ -279,4 +281,88 @@ void main() {
     expect(find.text(english.text('server.title')), findsOneWidget);
     expect(store.connection, isNull);
   });
+
+  testWidgets('Change server, while books from the server are on the device, asks with how many '
+      'go: Cancel stays, Change server deletes them', (tester) async {
+    final root = downloadsFolder();
+    var refused = false;
+    final server = downloadsServer(
+      answer: (request) async =>
+          refused ? jsonAnswer({'error': 'unauthorized'}, 401) : null,
+    );
+    final downloads = await pumpAppWithDownloads(
+      tester,
+      catalog: english,
+      server: server,
+      root: root,
+    );
+    await downloadNow(tester, downloads, [berserkBooks.first]);
+    refused = true;
+    final session = sessionOf(tester);
+    await expectLater(
+      session.authorized((api, token) => BrowseApi(api).libraries(token)),
+      throwsA(isA<SessionEndedException>()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(downloadedBooks(root), hasLength(1), reason: 'kept by the end');
+
+    Finder question() => find.byType(AlertDialog);
+    Finder inQuestion(String text) =>
+        find.descendant(of: question(), matching: find.text(text));
+    Future<void> changeServer() async {
+      await tester.tap(find.text(english.text('login.change_server')));
+      await runFilesUntil(tester, () => question().evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+    }
+
+    await changeServer();
+    expect(
+      inQuestion(english.plural('login.change_server_question', 1)),
+      findsOneWidget,
+    );
+    expect(
+      inQuestion(english.text('login.change_server_explanation')),
+      findsOneWidget,
+    );
+    await tester.tap(inQuestion(english.text('manage.cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(downloadedBooks(root), hasLength(1));
+
+    await changeServer();
+    await tester.tap(inQuestion(english.text('login.change_server')));
+    await runFilesUntil(
+      tester,
+      () => find.text(english.text('server.title')).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('server.title')), findsOneWidget);
+    expect(downloadedBooks(root), isEmpty);
+  });
+
+  testWidgets(
+    'Change server with nothing downloaded from the server asks nothing',
+    (tester) async {
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: store,
+        server: bookServer(),
+        downloadsRoot: downloadsFolder(),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(english.text('login.change_server')));
+      await runFilesUntil(
+        tester,
+        () => find.text(english.text('server.title')).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text(english.text('server.title')), findsOneWidget);
+    },
+  );
 }

@@ -1,10 +1,12 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/open_series.dart';
@@ -22,12 +24,14 @@ class PlannedScreen extends StatefulWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     required this.libraries,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
 
   /// The libraries in the sidebar.
   final List<Library> libraries;
@@ -61,6 +65,7 @@ class _PlannedScreenState extends State<PlannedScreen> {
       session: widget.session,
       catalogs: widget.catalogs,
       account: widget.account,
+      downloads: widget.downloads,
       series: series,
       libraries: _libraries,
     );
@@ -86,12 +91,14 @@ class _PlannedScreenState extends State<PlannedScreen> {
           session: session,
           catalogs: widget.catalogs,
           account: widget.account,
+          downloads: widget.downloads,
         ),
       ],
       sidebar: LibrarySidebar(
         session: session,
         catalogs: widget.catalogs,
         account: widget.account,
+        downloads: widget.downloads,
         libraries: widget.libraries,
         currentShortcut: Shortcut.planToRead,
       ),
@@ -113,6 +120,10 @@ class _PlannedScreenState extends State<PlannedScreen> {
               detail: context.plural('browse.book_count', one.bookCount),
               progress: read.progress,
               finished: read.finished,
+              badge: DownloadBadge.series(
+                downloads: widget.downloads,
+                seriesId: one.id,
+              ),
               onTap: () => _open(one),
               onLongPress: () => offerSeriesMenu(
                 cardContext,
@@ -120,6 +131,7 @@ class _PlannedScreenState extends State<PlannedScreen> {
                 one,
                 isAdmin: widget.account.isAdmin,
                 onChanged: _reload,
+                downloads: widget.downloads,
               ),
             ),
           );

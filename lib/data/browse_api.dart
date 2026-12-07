@@ -271,12 +271,16 @@ class Book {
     this.seriesName,
     this.author,
     this.tags = const [],
+    this.fileSize,
   });
 
   final int id;
 
   /// Parsed from its file's name: it places the book in its series.
   final String title;
+
+  /// In bytes; null when the server couldn't tell, and from a server too old to send it.
+  final int? fileSize;
 
   /// The title its file or its online source gives it; null while neither does, and from a server
   /// too old to send one.
@@ -378,6 +382,25 @@ class BookDetails {
 
   /// Its fields an admin set by hand; none from a server too old to send them.
   final Set<HandField> handEdited;
+
+  /// These details with [progress] in place of their own.
+  BookDetails withProgress(Progress progress) => BookDetails(
+    seriesId: seriesId,
+    mode: mode,
+    progress: progress,
+    description: description,
+    format: format,
+    fileName: fileName,
+    fileSize: fileSize,
+    pageCount: pageCount,
+    wordCount: wordCount,
+    displayTitle: displayTitle,
+    author: author,
+    tags: tags,
+    volume: volume,
+    chapter: chapter,
+    handEdited: handEdited,
+  );
 }
 
 /// One page of a CBZ or image-folder book.
@@ -404,6 +427,227 @@ Chapter chapterFrom(Object? json) => switch (json) {
     page: page,
   ),
   _ => throw const FormatException('Not a chapter.'),
+};
+
+/// A series as the server sends one, in a list or as its own answer; a [FormatException] for
+/// anything else.
+Series seriesFrom(Object? entry) => switch (entry) {
+  {'id': int id, 'name': String name, 'book_count': int count} => Series(
+    id: id,
+    name: name,
+    bookCount: count,
+    finishedCount: switch (entry) {
+      {'finished_count': int finished} => finished,
+      _ => 0,
+    },
+    description: switch (entry) {
+      {'description': String description} => description,
+      _ => null,
+    },
+    startYear: switch (entry) {
+      {'start_release_year': int year} => year,
+      _ => null,
+    },
+    endYear: switch (entry) {
+      {'end_release_year': int year} => year,
+      _ => null,
+    },
+    score: switch (entry) {
+      {'score': int score} => score,
+      _ => null,
+    },
+    metadataProvider: switch (entry) {
+      {'metadata_provider': String provider} => provider,
+      _ => null,
+    },
+    initial: switch (entry) {
+      {'initial': String initial} => initial,
+      _ => null,
+    },
+    authors: switch (entry) {
+      {'authors': List<Object?> authors} => [
+        for (final author in authors)
+          if (author is String) author,
+      ],
+      _ => const [],
+    },
+    tags: switch (entry) {
+      {'tags': List<Object?> tags} => [
+        for (final tag in tags)
+          if (tag is String) tag,
+      ],
+      _ => const [],
+    },
+    handEdited: _handEditedIn(entry),
+    sensitive: switch (entry) {
+      {'is_sensitive': bool sensitive} => sensitive,
+      _ => null,
+    },
+    librarySensitive: switch (entry) {
+      {'library_sensitive': bool sensitive} => sensitive,
+      _ => false,
+    },
+    libraryIds: switch (entry) {
+      {'library_ids': List<Object?> ids} => [
+        for (final id in ids)
+          if (id is int) id,
+      ],
+      _ => const [],
+    },
+    planned: switch (entry) {
+      {'planned': bool planned} => planned,
+      _ => null,
+    },
+  ),
+  _ => throw const FormatException('Not a series.'),
+};
+
+/// A book as the server lists one — or as its own answer has it, with its `id` added; a
+/// [FormatException] for anything else.
+Book bookFrom(Object? entry) => switch (entry) {
+  {
+    'id': int id,
+    'title': String title,
+    'format': String format,
+    'volume_number': int? volume,
+    'chapter_number': num? chapter,
+  } =>
+    Book(
+      id: id,
+      title: title,
+      displayTitle: _textAt(entry, 'display_title'),
+      format: BookFormat.fromServer(format),
+      volume: volume,
+      chapter: chapter,
+      progress: _progressIn(entry),
+      seriesName: switch (entry) {
+        {'series_name': String name} => name,
+        _ => null,
+      },
+      author: switch (entry) {
+        {'author': String author} => author,
+        _ => null,
+      },
+      tags: switch (entry) {
+        {'tags': List<Object?> tags} => [
+          for (final tag in tags)
+            if (tag is String) tag,
+        ],
+        _ => const [],
+      },
+      fileSize: _countAt(entry, 'file_size'),
+    ),
+  _ => throw const FormatException('Not a book.'),
+};
+
+/// A book's own answer, `GET /books/{id}`; a [FormatException] for anything else.
+BookDetails bookDetailsFrom(Object? json) {
+  if (json case {
+    'series': final int? series,
+    'reading_mode': final String mode,
+  }) {
+    return BookDetails(
+      seriesId: series,
+      mode: ReadingMode.fromServer(mode),
+      progress: _progressIn(json),
+      description: _textAt(json, 'description'),
+      format: switch (json) {
+        {'format': final String format} => BookFormat.fromServer(format),
+        _ => BookFormat.unsupported,
+      },
+      fileName: _textAt(json, 'file_name'),
+      fileSize: _countAt(json, 'file_size'),
+      pageCount: _countAt(json, 'page_count'),
+      wordCount: _countAt(json, 'word_count'),
+      displayTitle: _textAt(json, 'display_title'),
+      author: _textAt(json, 'author'),
+      tags: switch (json) {
+        {'tags': List<Object?> tags} => [
+          for (final tag in tags)
+            if (tag is String) tag,
+        ],
+        _ => const [],
+      },
+      volume: switch (json) {
+        {'volume_number': final int volume} => volume,
+        _ => null,
+      },
+      chapter: switch (json) {
+        {'chapter_number': final num chapter} => chapter,
+        _ => null,
+      },
+      handEdited: _handEditedIn(json),
+    );
+  }
+  throw const FormatException('Not a book.');
+}
+
+/// A page as `GET /books/{id}/pages` lists one; a [FormatException] for anything else.
+BookPage pageFrom(Object? entry) => switch (entry) {
+  {'number': int number, 'width': int width, 'height': int height}
+      when width > 0 && height > 0 =>
+    BookPage(number: number, size: Size(width.toDouble(), height.toDouble())),
+  {'number': int number} => BookPage(number: number),
+  _ => throw const FormatException('Not a page.'),
+};
+
+/// The pages `GET /books/{id}/pages` answers, in reading order; a [FormatException] for anything
+/// else.
+List<BookPage> pagesFrom(Object? json) => switch (json) {
+  final List<Object?> entries => [for (final entry in entries) pageFrom(entry)],
+  _ => throw const FormatException('Not a page list.'),
+};
+
+/// The progress `PATCH /books/{id}/progress` answers, as the server stored it; a
+/// [FormatException] for anything else.
+Progress progressFrom(Object? json) => switch (json) {
+  {
+    'position': final int position,
+    'total': final int total,
+    'finished': final bool finished,
+  } =>
+    Progress(place: (position: position, total: total), finished: finished),
+  {'finished': final bool finished} => Progress(finished: finished),
+  _ => throw const FormatException('Not a progress.'),
+};
+
+/// The fields an answer names as set by hand, but those this version of the app doesn't know;
+/// none for an answer without them.
+Set<HandField> _handEditedIn(Object? entry) => switch (entry) {
+  {'hand_edited': List<Object?> names} => {
+    for (final name in names)
+      if (name is String) ?HandField.fromServer(name),
+  },
+  _ => const {},
+};
+
+/// The text a book's answer carries under [key]; null for none, a blank one, and an answer
+/// without it.
+String? _textAt(Object? entry, String key) {
+  final value = entry is Map ? entry[key] : null;
+  return value is String && value.trim().isNotEmpty ? value : null;
+}
+
+/// The count a book's answer carries under [key]; null for none, and an answer without it.
+int? _countAt(Object? entry, String key) {
+  final value = entry is Map ? entry[key] : null;
+  return value is int && value >= 0 ? value : null;
+}
+
+/// The progress a book's answer carries; none for an answer without it.
+Progress _progressIn(Object? json) => switch (json) {
+  {
+    'progress': {
+      'position': final int position,
+      'total': final int total,
+      'finished': final bool finished,
+    },
+  } =>
+    Progress(place: (position: position, total: total), finished: finished),
+  {'progress': {'finished': final bool finished}} => Progress(
+    finished: finished,
+  ),
+  _ => Progress.none,
 };
 
 /// What a cover belongs to. A series or library without a cover of its own shows its first
@@ -471,95 +715,18 @@ class BrowseApi {
       'author': ?filters.author,
     }),
     sessionToken,
-    _series,
+    seriesFrom,
   );
 
   /// The series [seriesId] as its own answer has it: with its description, and its books' authors
   /// and tags.
-  Future<Series> series(int seriesId, String sessionToken) async => _series(
-    await _client.getJson('/api/v1/series/$seriesId', bearer: sessionToken),
-  );
+  Future<Series> series(int seriesId, String sessionToken) async =>
+      seriesFrom(await seriesAnswer(seriesId, sessionToken));
 
-  static Series _series(Object? entry) => switch (entry) {
-    {'id': int id, 'name': String name, 'book_count': int count} => Series(
-      id: id,
-      name: name,
-      bookCount: count,
-      finishedCount: switch (entry) {
-        {'finished_count': int finished} => finished,
-        _ => 0,
-      },
-      description: switch (entry) {
-        {'description': String description} => description,
-        _ => null,
-      },
-      startYear: switch (entry) {
-        {'start_release_year': int year} => year,
-        _ => null,
-      },
-      endYear: switch (entry) {
-        {'end_release_year': int year} => year,
-        _ => null,
-      },
-      score: switch (entry) {
-        {'score': int score} => score,
-        _ => null,
-      },
-      metadataProvider: switch (entry) {
-        {'metadata_provider': String provider} => provider,
-        _ => null,
-      },
-      initial: switch (entry) {
-        {'initial': String initial} => initial,
-        _ => null,
-      },
-      authors: switch (entry) {
-        {'authors': List<Object?> authors} => [
-          for (final author in authors)
-            if (author is String) author,
-        ],
-        _ => const [],
-      },
-      tags: switch (entry) {
-        {'tags': List<Object?> tags} => [
-          for (final tag in tags)
-            if (tag is String) tag,
-        ],
-        _ => const [],
-      },
-      handEdited: _handEditedIn(entry),
-      sensitive: switch (entry) {
-        {'is_sensitive': bool sensitive} => sensitive,
-        _ => null,
-      },
-      librarySensitive: switch (entry) {
-        {'library_sensitive': bool sensitive} => sensitive,
-        _ => false,
-      },
-      libraryIds: switch (entry) {
-        {'library_ids': List<Object?> ids} => [
-          for (final id in ids)
-            if (id is int) id,
-        ],
-        _ => const [],
-      },
-      planned: switch (entry) {
-        {'planned': bool planned} => planned,
-        _ => null,
-      },
-    ),
-    _ => throw const FormatException('Not a series.'),
-  };
-
-  /// The fields an answer names as set by hand, but those this version of the app doesn't know;
-  /// none for an answer without them.
-  static Set<HandField> _handEditedIn(Object? entry) => switch (entry) {
-    {'hand_edited': List<Object?> names} => {
-      for (final name in names)
-        if (name is String) ?HandField.fromServer(name),
-    },
-    _ => const {},
-  };
+  /// The series [seriesId]'s own answer as the server sent it, for a caller that keeps it; [series]
+  /// reads it.
+  Future<Object?> seriesAnswer(int seriesId, String sessionToken) =>
+      _client.getJson('/api/v1/series/$seriesId', bearer: sessionToken);
 
   /// The books of series [seriesId] that [read] leaves, in [order].
   Future<List<Book>> booksOf(
@@ -573,7 +740,7 @@ class BrowseApi {
       'finished': ?_finished(read),
     }),
     sessionToken,
-    _book,
+    bookFrom,
   );
 
   /// The book after book [bookId] in its series' reading order, as [booksOf] lists it; null for a
@@ -583,7 +750,7 @@ class BrowseApi {
       '/api/v1/books/$bookId/next',
       bearer: sessionToken,
     );
-    return json == null ? null : _book(json);
+    return json == null ? null : bookFrom(json);
   }
 
   /// The tags of library [libraryId]'s books, each once, to filter its series by.
@@ -627,8 +794,8 @@ class BrowseApi {
       'books': final List<Object?> books,
     }) {
       return SearchResults(
-        series: [for (final one in series) _series(one)],
-        books: [for (final one in books) _book(one)],
+        series: [for (final one in series) seriesFrom(one)],
+        books: [for (final one in books) bookFrom(one)],
       );
     }
     throw const FormatException('Not a search answer.');
@@ -637,12 +804,12 @@ class BrowseApi {
   /// The books the signed-in user started and hasn't finished, the most recently read first, each
   /// with its series' name.
   Future<List<Book>> startedBooks(String sessionToken) =>
-      _list('/api/v1/books/started', sessionToken, _book);
+      _list('/api/v1/books/started', sessionToken, bookFrom);
 
   /// The series on the signed-in user's plan to read that are in a library, the last added first,
   /// each with the libraries it is in.
   Future<List<Series>> plannedSeries(String sessionToken) =>
-      _list('/api/v1/series/planned', sessionToken, _series);
+      _list('/api/v1/series/planned', sessionToken, seriesFrom);
 
   /// Puts the series [seriesId] on the signed-in user's plan to read when [planned], else takes it
   /// off; either is fine when it already is.
@@ -659,120 +826,41 @@ class BrowseApi {
     }
   }
 
-  static Book _book(Object? entry) => switch (entry) {
-    {
-      'id': int id,
-      'title': String title,
-      'format': String format,
-      'volume_number': int? volume,
-      'chapter_number': num? chapter,
-    } =>
-      Book(
-        id: id,
-        title: title,
-        displayTitle: _textAt(entry, 'display_title'),
-        format: BookFormat.fromServer(format),
-        volume: volume,
-        chapter: chapter,
-        progress: _progressIn(entry),
-        seriesName: switch (entry) {
-          {'series_name': String name} => name,
-          _ => null,
-        },
-        author: switch (entry) {
-          {'author': String author} => author,
-          _ => null,
-        },
-        tags: switch (entry) {
-          {'tags': List<Object?> tags} => [
-            for (final tag in tags)
-              if (tag is String) tag,
-          ],
-          _ => const [],
-        },
-      ),
-    _ => throw const FormatException('Not a book.'),
-  };
-
-  /// The text a book's answer carries under [key]; null for none, a blank one, and an answer
-  /// without it.
-  static String? _textAt(Object? entry, String key) {
-    final value = entry is Map ? entry[key] : null;
-    return value is String && value.trim().isNotEmpty ? value : null;
-  }
-
-  /// The count a book's answer carries under [key]; null for none, and an answer without it.
-  static int? _countAt(Object? entry, String key) {
-    final value = entry is Map ? entry[key] : null;
-    return value is int && value >= 0 ? value : null;
-  }
-
   /// The series of the book [bookId], the mode the signed-in user reads it in, their progress in
   /// it, its details — title, authors, description, tags and numbers, and which an admin set by
   /// hand — and its file: its name, format, size and length.
-  Future<BookDetails> book(int bookId, String sessionToken) async {
-    final json = await _client.getJson(
-      '/api/v1/books/$bookId',
-      bearer: sessionToken,
-    );
-    if (json case {
-      'series': final int? series,
-      'reading_mode': final String mode,
-    }) {
-      return BookDetails(
-        seriesId: series,
-        mode: ReadingMode.fromServer(mode),
-        progress: _progressIn(json),
-        description: _textAt(json, 'description'),
-        format: switch (json) {
-          {'format': final String format} => BookFormat.fromServer(format),
-          _ => BookFormat.unsupported,
-        },
-        fileName: _textAt(json, 'file_name'),
-        fileSize: _countAt(json, 'file_size'),
-        pageCount: _countAt(json, 'page_count'),
-        wordCount: _countAt(json, 'word_count'),
-        displayTitle: _textAt(json, 'display_title'),
-        author: _textAt(json, 'author'),
-        tags: switch (json) {
-          {'tags': List<Object?> tags} => [
-            for (final tag in tags)
-              if (tag is String) tag,
-          ],
-          _ => const [],
-        },
-        volume: switch (json) {
-          {'volume_number': final int volume} => volume,
-          _ => null,
-        },
-        chapter: switch (json) {
-          {'chapter_number': final num chapter} => chapter,
-          _ => null,
-        },
-        handEdited: _handEditedIn(json),
-      );
-    }
-    throw const FormatException('Not a book.');
-  }
+  Future<BookDetails> book(int bookId, String sessionToken) async =>
+      bookDetailsFrom(await bookAnswer(bookId, sessionToken));
 
-  /// Changes the signed-in user's progress in the book [bookId]: their [place], and whether they
-  /// [finished] it; what is null stays as it is.
-  Future<void> saveProgress(
+  /// The book [bookId]'s own answer as the server sent it, for a caller that keeps it; [book]
+  /// reads it.
+  Future<Object?> bookAnswer(int bookId, String sessionToken) =>
+      _client.getJson('/api/v1/books/$bookId', bearer: sessionToken);
+
+  /// Changes the signed-in user's progress in the book [bookId] — their [place], and whether they
+  /// [finished] it; what is null stays as it is — and answers it as the server stored it. With
+  /// [readAt], the moment the place was reached, the server keeps a place reached later instead.
+  Future<Progress> saveProgress(
     int bookId,
     String sessionToken, {
     Place? place,
     bool? finished,
+    DateTime? readAt,
   }) async {
-    await _client.patchJson(
-      '/api/v1/books/$bookId/progress',
-      body: {
-        if (place != null) ...{
-          'position': place.position,
-          'total': place.total,
+    assert(readAt == null || place != null, 'read_at goes with a place');
+    return progressFrom(
+      await _client.patchJson(
+        '/api/v1/books/$bookId/progress',
+        body: {
+          if (place != null) ...{
+            'position': place.position,
+            'total': place.total,
+          },
+          'finished': ?finished,
+          if (readAt != null) 'read_at': readAt.millisecondsSinceEpoch ~/ 1000,
         },
-        'finished': ?finished,
-      },
-      bearer: sessionToken,
+        bearer: sessionToken,
+      ),
     );
   }
 
@@ -809,41 +897,18 @@ class BrowseApi {
   }
 
   /// The pages of a CBZ or image-folder book, in reading order.
-  Future<List<BookPage>> pagesOf(int bookId, String sessionToken) => _list(
-    '/api/v1/books/$bookId/pages',
-    sessionToken,
-    (entry) => switch (entry) {
-      {'number': int number, 'width': int width, 'height': int height}
-          when width > 0 && height > 0 =>
-        BookPage(
-          number: number,
-          size: Size(width.toDouble(), height.toDouble()),
-        ),
-      {'number': int number} => BookPage(number: number),
-      _ => throw const FormatException('Not a page.'),
-    },
-  );
+  Future<List<BookPage>> pagesOf(int bookId, String sessionToken) async =>
+      pagesFrom(await pagesAnswer(bookId, sessionToken));
+
+  /// The book [bookId]'s page list as the server sent it, for a caller that keeps it; [pagesOf]
+  /// reads it.
+  Future<Object?> pagesAnswer(int bookId, String sessionToken) =>
+      _client.getJson('/api/v1/books/$bookId/pages', bearer: sessionToken);
 
   /// The chapters added to the book [bookId] by hand, in page order. A server older than chapters
   /// answers 404.
   Future<List<Chapter>> chaptersOf(int bookId, String sessionToken) =>
       _list('/api/v1/books/$bookId/chapters', sessionToken, chapterFrom);
-
-  /// The progress a book's answer carries; none for an answer without it.
-  static Progress _progressIn(Object? json) => switch (json) {
-    {
-      'progress': {
-        'position': final int position,
-        'total': final int total,
-        'finished': final bool finished,
-      },
-    } =>
-      Progress(place: (position: position, total: total), finished: finished),
-    {'progress': {'finished': final bool finished}} => Progress(
-      finished: finished,
-    ),
-    _ => Progress.none,
-  };
 
   Future<List<T>> _list<T>(
     String path,

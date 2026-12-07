@@ -263,6 +263,7 @@ void main() {
     bool finished = false,
     VoidCallback? onLongPress,
     ThemeData? theme,
+    Widget? badge,
   }) => pumpScreen(
     tester,
     catalog: english,
@@ -284,6 +285,7 @@ void main() {
               progress: progress,
               finished: finished,
               onLongPress: onLongPress,
+              badge: badge,
             ),
           ),
         ),
@@ -379,6 +381,47 @@ void main() {
       tester.getSemantics(cards),
       isSemantics(
         label: '${english.text('browse.finished')}\ncard 0',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a badge sits on the cover\'s top left, across from the finished check, and is read '
+      'before it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    const badgeKey = Key('badge');
+
+    await showCard(
+      tester,
+      finished: true,
+      badge: Semantics(
+        label: 'badge',
+        child: const SizedBox.square(
+          key: badgeKey,
+          dimension: Covers.checkCircle,
+        ),
+      ),
+    );
+
+    final cover = tester.getRect(find.byType(Placeholder));
+    expect(
+      tester.getTopLeft(find.byKey(badgeKey)),
+      cover.topLeft + const Offset(Spacing.small, Spacing.small),
+    );
+    expect(
+      tester.getTopRight(check).dx,
+      lessThanOrEqualTo(cover.right - Spacing.small),
+    );
+    expect(
+      tester.getRect(find.byKey(badgeKey)).overlaps(tester.getRect(check)),
+      isFalse,
+    );
+    expect(
+      tester.getSemantics(cards),
+      isSemantics(
+        label: 'badge\n${english.text('browse.finished')}\ncard 0',
         isButton: true,
         hasTapAction: true,
       ),

@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -17,6 +18,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.downloads,
     required this.libraries,
     this.current,
     this.currentShortcut,
@@ -28,6 +30,7 @@ class LibrarySidebar extends StatelessWidget {
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+  final DownloadsController downloads;
   final List<Library> libraries;
   final Library? current;
   final Shortcut? currentShortcut;
@@ -95,6 +98,7 @@ class LibrarySidebar extends StatelessWidget {
         session: session,
         catalogs: catalogs,
         account: account,
+        downloads: downloads,
         libraries: libraries,
       ),
     );
@@ -111,6 +115,7 @@ class LibrarySidebar extends StatelessWidget {
         session: session,
         catalogs: catalogs,
         account: account,
+        downloads: downloads,
         library: library,
         libraries: libraries,
       ),

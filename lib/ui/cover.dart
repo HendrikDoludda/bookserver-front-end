@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/ui/server_image.dart';
@@ -51,6 +53,36 @@ class Cover extends StatelessWidget {
             : const CoverPlaceholder(),
         errorBuilder: (context, error, stackTrace) => const CoverPlaceholder(),
       ),
+    );
+  }
+}
+
+/// A cover kept on the device, [file], shown as [Cover] shows one from the server; the
+/// placeholder without one.
+class StoredCover extends StatelessWidget {
+  const StoredCover({super.key, required this.file});
+
+  final File? file;
+
+  @override
+  Widget build(BuildContext context) {
+    final file = this.file;
+    return AspectRatio(
+      aspectRatio: Covers.aspectRatio,
+      child: file == null
+          ? const CoverPlaceholder()
+          : Image(
+              // Each download has a folder of its own, so a path is never another cover's.
+              image: ResizeImage(FileImage(file), width: Covers.decodeWidth),
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+                  wasSynchronouslyLoaded || frame != null
+                  ? child
+                  : const CoverPlaceholder(),
+              errorBuilder: (context, error, stackTrace) =>
+                  const CoverPlaceholder(),
+            ),
     );
   }
 }

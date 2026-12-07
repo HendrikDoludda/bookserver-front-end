@@ -232,6 +232,7 @@ class CoverCard extends StatelessWidget {
     this.progress,
     this.finished = false,
     this.onLongPress,
+    this.badge,
   });
 
   /// The cover, as wide as the card inside its border and padding.
@@ -254,10 +255,14 @@ class CoverCard extends StatelessWidget {
   /// What a long press or a right click does, such as a menu of the card's actions.
   final VoidCallback? onLongPress;
 
+  /// A mark on the cover's top left, such as whether a book is downloaded; null for none.
+  final Widget? badge;
+
   @override
   Widget build(BuildContext context) {
     final detail = this.detail;
     final progress = this.progress;
+    final badge = this.badge;
     final colors = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(Radii.card),
@@ -282,6 +287,12 @@ class CoverCard extends StatelessWidget {
                     Stack(
                       children: [
                         cover,
+                        if (badge != null)
+                          Positioned(
+                            top: Spacing.small,
+                            left: Spacing.small,
+                            child: badge,
+                          ),
                         if (finished)
                           Positioned(
                             top: Spacing.small,
