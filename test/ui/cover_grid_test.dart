@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/contrast.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -137,32 +138,44 @@ void main() {
     );
   });
 
-  testWidgets(
-    'a long name and its detail at twice the text size both fit their card',
-    (tester) async {
-      const long =
-          'a name far too long for two lines under a cover this narrow';
-      await showGrid(
-        tester,
-        width: 400,
-        count: 2,
-        nameOf: (_) => long,
-        detailOf: (_) => '12 series',
-        textScale: 2,
-      );
+  testWidgets('a long name and its detail fit the narrowest card and the widest, at the normal text size and '
+      'twice it', (tester) async {
+    const long = 'a name far too long for two lines under a cover this narrow';
+    // Grid width, card width: the narrowest two columns, then two of the widest cards.
+    for (final (width, cardWidth) in [(213.0, 82.5), (408.0, 180.0)]) {
+      for (final textScale in [1.0, 2.0]) {
+        final at = 'at $width, text × $textScale';
+        await showGrid(
+          tester,
+          width: width,
+          count: 2,
+          nameOf: (_) => long,
+          detailOf: (_) => '12 series',
+          textScale: textScale,
+        );
 
-      expect(tester.takeException(), isNull);
-      final name = tester.renderObject<RenderParagraph>(find.text(long).first);
-      expect(name.didExceedMaxLines, isTrue, reason: 'cut after two lines');
-      expect(name.textSize.height, lessThanOrEqualTo(name.size.height));
-      final detail = find.text('12 series').first;
-      expect(
-        tester.getBottomLeft(detail).dy,
-        lessThanOrEqualTo(tester.getBottomLeft(cards.first).dy),
-        reason: 'the detail stays inside its card',
-      );
-    },
-  );
+        expect(tester.takeException(), isNull, reason: at);
+        expect(tester.getSize(cards.first).width, moreOrLessEquals(cardWidth));
+        final name = tester.renderObject<RenderParagraph>(
+          find.text(long).first,
+        );
+        expect(name.didExceedMaxLines, isTrue, reason: 'cut, $at');
+        expect(
+          name.textSize.height,
+          lessThanOrEqualTo(name.size.height),
+          reason: at,
+        );
+        final detail = find.text('12 series').first;
+        expect(
+          tester.getBottomLeft(detail).dy,
+          lessThanOrEqualTo(
+            tester.getBottomLeft(cards.first).dy - Borders.card,
+          ),
+          reason: 'the detail stays inside its card\'s border, $at',
+        );
+      }
+    }
+  });
 
   testWidgets('a card with a detail is one button, named by both', (
     tester,
@@ -243,15 +256,17 @@ void main() {
   });
 
   /// Shows one card in a grid 400 wide, read as far as [progress] or [finished], whose long press
-  /// calls [onLongPress].
+  /// calls [onLongPress], in [theme] if given.
   Future<void> showCard(
     WidgetTester tester, {
     double? progress,
     bool finished = false,
     VoidCallback? onLongPress,
+    ThemeData? theme,
   }) => pumpScreen(
     tester,
     catalog: english,
+    theme: theme,
     screen: Scaffold(
       body: Align(
         alignment: Alignment.topLeft,
@@ -277,7 +292,51 @@ void main() {
   );
 
   final bar = find.byType(LinearProgressIndicator);
-  final check = find.byIcon(Icons.check_circle);
+  final check = find.byIcon(Icons.check);
+
+  testWidgets('a card is gray and bordered in the highlight, its bar in the highlight and its check black on '
+      'a highlight circle, in both themes', (tester) async {
+    for (final theme in [lightTheme, darkTheme]) {
+      final colors = theme.colorScheme;
+      final mode = theme.brightness.name;
+
+      await showCard(tester, progress: 0.4, theme: theme);
+      // A theme that replaces another fades in, as MaterialApp animates the change.
+      await tester.pumpAndSettle();
+
+      final card = tester.widget<Material>(
+        find.descendant(of: cards, matching: find.byType(Material)).first,
+      );
+      expect(card.color, colors.surfaceContainer, reason: mode);
+      final shape = card.shape! as RoundedRectangleBorder;
+      expect(shape.side.color, colors.highlight, reason: mode);
+      expect(shape.side.width, Borders.card);
+      expect(shape.borderRadius, BorderRadius.circular(Radii.card));
+      final indicator = tester.widget<LinearProgressIndicator>(bar);
+      expect(indicator.color, colors.highlight, reason: mode);
+      expect(
+        contrast(indicator.color!, indicator.backgroundColor!),
+        greaterThanOrEqualTo(3),
+        reason: 'the bar against its track, $mode',
+      );
+
+      await showCard(tester, finished: true, theme: theme);
+
+      final circle = tester.widget<Container>(
+        find.ancestor(of: check, matching: find.byType(Container)).first,
+      );
+      expect(
+        (circle.decoration! as BoxDecoration).color,
+        colors.highlight,
+        reason: mode,
+      );
+      expect(tester.widget<Icon>(check).color, colors.onHighlight);
+      expect(
+        tester.getSize(find.byWidget(circle)),
+        const Size.square(Covers.checkCircle),
+      );
+    }
+  });
 
   testWidgets('how far a card was read is a bar along its cover\'s bottom', (
     tester,

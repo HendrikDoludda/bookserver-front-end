@@ -176,13 +176,21 @@ class CoverSection {
     ((width + Spacing.medium) / (Covers.maxTileWidth + Spacing.medium)).ceil(),
   );
   final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
+  final coverWidth = math.max(0.0, cardWidth - 2 * _cardInset);
   // Flutter's grid layouts make a tile's height either fixed or a share of its width; a card is
   // both: its cover grows with the width, its name doesn't.
   return (
     columns: columns,
-    rowHeight: cardWidth / Covers.aspectRatio + Spacing.small + textHeight,
+    rowHeight:
+        2 * _cardInset +
+        coverWidth / Covers.aspectRatio +
+        Spacing.small +
+        textHeight,
   );
 }
+
+/// The room between a card's edge and its cover and name: its border, then a gap.
+const _cardInset = Borders.card + Spacing.small;
 
 SliverGridDelegate _gridDelegate(int columns, double rowHeight) =>
     SliverGridDelegateWithFixedCrossAxisCount(
@@ -211,9 +219,9 @@ class CoverGridController extends ScrollController {
   }
 }
 
-/// A cover with its name under it, and a detail under that if given, tapped as one button: a
-/// library, a series or a book. The cover shows how far the user has read along its bottom edge,
-/// or a check once they finished.
+/// A cover with its name under it, and a detail under that if given, on a card bordered in the
+/// highlight and tapped as one button: a library, a series or a book. The cover shows how far the
+/// user has read along its bottom edge, or a check once they finished.
 class CoverCard extends StatelessWidget {
   const CoverCard({
     super.key,
@@ -226,7 +234,7 @@ class CoverCard extends StatelessWidget {
     this.onLongPress,
   });
 
-  /// The cover, as wide as the card.
+  /// The cover, as wide as the card inside its border and padding.
   final Widget cover;
   final String name;
 
@@ -251,81 +259,102 @@ class CoverCard extends StatelessWidget {
     final detail = this.detail;
     final progress = this.progress;
     final colors = Theme.of(context).colorScheme;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(Radii.card),
+      side: BorderSide(color: colors.highlight, width: Borders.card),
+    );
     return MergeSemantics(
       child: Semantics(
         button: true,
         enabled: onTap != null,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: Spacing.small,
-              children: [
-                Stack(
+        child: Material(
+          color: colors.surfaceContainer,
+          shape: shape,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(_cardInset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: Spacing.small,
                   children: [
-                    cover,
-                    if (finished)
-                      Positioned(
-                        top: Spacing.small,
-                        right: Spacing.small,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            shape: BoxShape.circle,
+                    Stack(
+                      children: [
+                        cover,
+                        if (finished)
+                          Positioned(
+                            top: Spacing.small,
+                            right: Spacing.small,
+                            child: Container(
+                              width: Covers.checkCircle,
+                              height: Covers.checkCircle,
+                              decoration: BoxDecoration(
+                                color: colors.highlight,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.check,
+                                size: Covers.checkIcon,
+                                color: colors.onHighlight,
+                                semanticLabel: context.t('browse.finished'),
+                              ),
+                            ),
+                          )
+                        else if (progress != null)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              color: colors.highlight,
+                              // Material's track, a mid gray, leaves the light theme's orange under
+                              // the 3:1 a bar needs.
+                              backgroundColor: colors.surfaceContainerLowest,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.check_circle,
-                            color: colors.primary,
-                            semanticLabel: context.t('browse.finished'),
+                      ],
+                    ),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: CoverGrid.nameLines,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      )
-                    else if (progress != null)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(value: progress),
+                          if (detail != null)
+                            Text(
+                              detail,
+                              style: _detailStyle(context),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          maxLines: CoverGrid.nameLines,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (detail != null)
-                        Text(
-                          detail,
-                          style: _detailStyle(context),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
+              ),
+              // Ink is drawn on the Material below a widget, where the cover would hide it.
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    customBorder: shape,
+                    onTap: onTap,
+                    onLongPress: onLongPress,
+                    onSecondaryTap: onLongPress,
                   ),
                 ),
-              ],
-            ),
-            // Ink is drawn on the Material below a widget, where the cover would hide it.
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                  onSecondaryTap: onLongPress,
-                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

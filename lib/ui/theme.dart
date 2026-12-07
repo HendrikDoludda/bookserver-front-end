@@ -67,15 +67,86 @@ abstract final class Covers {
   // A shortcut's icon in place of a cover: Material's largest standard icon size, which reads as a
   // picture and stays clear of the edges on the narrowest card.
   static const double shortcutIcon = 48;
+
+  // A finished cover's check: Material's small icon size, on a circle as wide as its standard one.
+  static const double checkIcon = 18;
+  static const double checkCircle = 24;
 }
 
-// Kept from the Flutter template until branding (08) sets the app's colours.
-const Color _seed = Colors.deepPurple;
+/// Corner radii.
+abstract final class Radii {
+  /// A cover card's: Material's medium corner, the one its cards have.
+  static const double card = 12;
+}
 
-final ThemeData lightTheme = ThemeData(
-  colorScheme: .fromSeed(seedColor: _seed),
+/// The widths of borders.
+abstract final class Borders {
+  /// A cover card's line in the highlight.
+  static const double card = 1;
+}
+
+// Black reads on both highlights: 11.6:1 on the cyan, 5.9:1 on the orange.
+const _darkHighlight = Color(0xFF22D3EE);
+const _lightHighlight = Color(0xFFEA580C);
+const _onHighlight = Color(0xFF000000);
+
+// Small text needs 4.5:1, which the orange misses even on white, at 3.6:1; this one keeps it on
+// every gray surface, the darkest a field's, at 4.6:1.
+const _lightText = Color(0xFFB13B0A);
+const _onLightText = Color(0xFFFFFFFF);
+
+// Monochrome: every surface, line and text a neutral gray, the error roles Material's red.
+final ThemeData lightTheme = _theme(
+  .fromSeed(
+    seedColor: _lightHighlight,
+    dynamicSchemeVariant: .monochrome,
+    primary: _lightText,
+    onPrimary: _onLightText,
+    primaryContainer: _lightHighlight,
+    onPrimaryContainer: _onHighlight,
+  ),
 );
 
-final ThemeData darkTheme = ThemeData(
-  colorScheme: .fromSeed(seedColor: _seed, brightness: .dark),
+final ThemeData darkTheme = _theme(
+  .fromSeed(
+    seedColor: _darkHighlight,
+    brightness: .dark,
+    dynamicSchemeVariant: .monochrome,
+    primary: _darkHighlight,
+    onPrimary: _onHighlight,
+    primaryContainer: _darkHighlight,
+    onPrimaryContainer: _onHighlight,
+  ),
 );
+
+ThemeData _theme(ColorScheme colors) => ThemeData(
+  colorScheme: colors,
+  checkboxTheme: CheckboxThemeData(
+    fillColor: _whenOn(colors.highlight),
+    checkColor: _whenOn(colors.onHighlight),
+  ),
+  switchTheme: SwitchThemeData(
+    trackColor: _whenOn(colors.highlight),
+    thumbColor: _whenOn(colors.onHighlight),
+  ),
+);
+
+/// [color] for a ticked box or a switch that is on, while it can be changed and shows no error;
+/// Material's own colour otherwise.
+WidgetStateProperty<Color?> _whenOn(Color color) =>
+    WidgetStateProperty.resolveWith(
+      (states) =>
+          states.contains(WidgetState.selected) &&
+              !states.contains(WidgetState.disabled) &&
+              !states.contains(WidgetState.error)
+          ? color
+          : null,
+    );
+
+/// The highlight, what the eye finds first: cards' borders, a finished book's check, the read bar,
+/// ticked boxes, switches that are on, a shortcut's icon, the reader's Next button.
+extension Highlight on ColorScheme {
+  // Material's container roles, so a floating button, such as the reader's Next, takes it unasked.
+  Color get highlight => primaryContainer;
+  Color get onHighlight => onPrimaryContainer;
+}

@@ -750,6 +750,7 @@ class _Blocks extends StatelessWidget {
     // An em as the text shows it, the system's text size included.
     final em = MediaQuery.textScalerOf(context).scale(textStyle.fontSize!);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final link = _css(Theme.of(context).colorScheme.primary);
     return LayoutBuilder(
       builder: (context, constraints) => AnchoredList(
         key: listKey,
@@ -780,11 +781,14 @@ class _Blocks extends StatelessWidget {
                   scheme: _scheme,
                   path: '/${book.chapters[blocks[index].chapter]}',
                 ),
-                customStylesBuilder: bookStyle
-                    ? (element) =>
-                          _bookStyleOf(element, dark: dark, fontName: fontName)
-                    : null,
-                rebuildTriggers: [bookStyle, dark],
+                customStylesBuilder: (element) => _stylesOf(
+                  element,
+                  bookStyle: bookStyle,
+                  dark: dark,
+                  link: link,
+                  fontName: fontName,
+                ),
+                rebuildTriggers: [bookStyle, dark, link],
                 factoryBuilder: () => _BookFactory(book, imageWidth, em),
                 onTapUrl: onLink,
                 textStyle: textStyle,
@@ -886,21 +890,20 @@ String _textOf(String html) =>
 final _tag = RegExp('<[^>]*>');
 final _whiteSpace = RegExp(r'\s+');
 
-/// What the book's stylesheets give [element], as its `data-book-style` carries them, for a page
-/// that is [dark] or light: on a dark one the book's text colours and backgrounds give way to the
-/// app's, and a link keeps the app's colour either way; a font the book brings is named as it was
-/// loaded ([fontName]).
-Map<String, String>? _bookStyleOf(
+/// The styles [element] is shown in. While [bookStyle] says so, what the book's stylesheets give
+/// it, as its `data-book-style` carries them, for a page that is [dark] or light: on a dark one the
+/// book's text colours and backgrounds give way to the app's; a font the book brings is named as it
+/// was loaded ([fontName]). A link takes the app's [link] colour either way.
+Map<String, String> _stylesOf(
   dom.Element element, {
+  required bool bookStyle,
   required bool dark,
+  required String link,
   required String? Function(String family) fontName,
 }) {
-  final written = element.attributes['data-book-style'];
-  if (written == null) {
-    return null;
-  }
+  final written = bookStyle ? element.attributes['data-book-style'] : null;
   final styles = <String, String>{};
-  for (final declaration in written.split(';')) {
+  for (final declaration in written?.split(';') ?? const <String>[]) {
     final colon = declaration.indexOf(':');
     if (colon < 0) {
       continue;
@@ -918,8 +921,16 @@ Map<String, String>? _bookStyleOf(
           : value;
     }
   }
+  // fwfh colours a link from Flutter's own Material theme, which an app on material_ui never sets.
+  if (element.localName == 'a' && element.attributes.containsKey('href')) {
+    styles['color'] = link;
+  }
   return styles;
 }
+
+/// [color] as CSS writes it.
+String _css(Color color) =>
+    '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
 /// The font families of a `font-family` [value], each the book brings named as it was loaded,
 /// quoted, so the text shows in the book's own font.

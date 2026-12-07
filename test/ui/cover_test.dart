@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/contrast.dart';
 import '../support/fake_server.dart';
 import '../support/images.dart';
 import '../support/screens.dart';
@@ -109,12 +110,14 @@ void main() {
     await _endTheRequest(tester, answer);
   });
 
-  testWidgets(
-    "a shortcut's cover is its icon in a book cover's shape, coloured unlike the placeholder",
-    (tester) async {
+  testWidgets("a shortcut's cover is its icon in the highlight in a book cover's shape, on a gray unlike the "
+      "placeholder's, in both themes", (tester) async {
+    for (final theme in [lightTheme, darkTheme]) {
+      final mode = theme.brightness.name;
       await pumpScreen(
         tester,
         catalog: english,
+        theme: theme,
         screen: const Align(
           alignment: Alignment.topLeft,
           child: SizedBox(
@@ -123,24 +126,29 @@ void main() {
           ),
         ),
       );
+      // A theme that replaces another fades in, as MaterialApp animates the change.
+      await tester.pumpAndSettle();
 
       expect(tester.getSize(find.byType(ShortcutCover)), const Size(120, 180));
       final icon = tester.widget<Icon>(find.byIcon(Icons.auto_stories));
       expect(icon.size, Covers.shortcutIcon);
-      final colors = Theme.of(tester.element(find.byType(ShortcutCover)))
-          .colorScheme;
+      final colors = theme.colorScheme;
       final ground = tester.widget<ColoredBox>(
         find.descendant(
           of: find.byType(ShortcutCover),
           matching: find.byType(ColoredBox),
         ),
       );
-      expect(ground.color, colors.secondaryContainer);
+      expect(icon.color, colors.highlight, reason: mode);
+      expect(
+        contrast(icon.color!, ground.color),
+        greaterThanOrEqualTo(3),
+        reason: 'the icon on its gray, $mode',
+      );
       expect(ground.color, isNot(colors.surfaceContainerHighest));
-      expect(icon.color, colors.onSecondaryContainer);
       expect(placeholder, findsNothing);
-    },
-  );
+    }
+  });
 }
 
 /// Answers a request a test left waiting, so its timeout timer doesn't outlive the test.

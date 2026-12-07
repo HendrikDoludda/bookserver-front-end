@@ -339,7 +339,7 @@ void main() {
       Finder onCard(String name, Finder finder) =>
           find.descendant(of: cardNamed(name), matching: finder);
       final bar = find.byType(LinearProgressIndicator);
-      final check = find.byIcon(Icons.check_circle);
+      final check = find.byIcon(Icons.check);
       expect(
         tester.widget<LinearProgressIndicator>(onCard('alpha', bar)).value,
         0.25,

@@ -66,15 +66,12 @@ class ShortcutCover extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return AspectRatio(
       aspectRatio: Covers.aspectRatio,
-      // Another colour than the placeholder's, so a shortcut never looks like a missing cover.
+      // Another colour than the placeholder's, so a shortcut never looks like a missing cover; the
+      // light theme's orange needs a gray this light for the 3:1 an icon needs.
       child: ColoredBox(
-        color: colors.secondaryContainer,
+        color: colors.surfaceContainerLowest,
         child: Center(
-          child: Icon(
-            icon,
-            size: Covers.shortcutIcon,
-            color: colors.onSecondaryContainer,
-          ),
+          child: Icon(icon, size: Covers.shortcutIcon, color: colors.highlight),
         ),
       ),
     );

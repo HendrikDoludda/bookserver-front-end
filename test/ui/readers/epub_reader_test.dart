@@ -1474,7 +1474,7 @@ void main() {
     });
 
     testWidgets("on a light page the book's colours show; on a dark one the app's, without the book's "
-        'backgrounds; a link keeps the app\'s colour on both', (tester) async {
+        "backgrounds; a link takes the app's colour on both", (tester) async {
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       const red = Color(0xFFFF0000);
       const green = Color(0xFF00FF00);
@@ -1492,6 +1492,10 @@ void main() {
       expect(styleOfText(tester, 'Red text').color, red);
       expect(filledWith(green), isTrue);
       expect(styleOfText(tester, 'A link').color, isNot(blue));
+      expect(
+        styleOfText(tester, 'A link').color,
+        lightTheme.colorScheme.primary,
+      );
 
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();
@@ -1499,7 +1503,41 @@ void main() {
       expect(styleOfText(tester, 'Red text').color, isNot(red));
       expect(filledWith(green), isFalse);
       expect(styleOfText(tester, 'A link').color, isNot(blue));
+      expect(
+        styleOfText(tester, 'A link').color,
+        darkTheme.colorScheme.primary,
+      );
     });
+
+    testWidgets(
+      "a link takes the app's colour with the book's own style off too",
+      (tester) async {
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        final server = fileServer(
+          () async => file(
+            styledBook(
+              '<p><a href="one.xhtml">A link</a></p>',
+              'a { color: #3333ff }',
+            ),
+          ),
+        );
+        await openReader(tester, server, text('A link'));
+
+        await tester.tap(find.byTooltip(english.text('reader.plain_style')));
+        await tester.pumpAndSettle();
+        expect(
+          styleOfText(tester, 'A link').color,
+          lightTheme.colorScheme.primary,
+        );
+
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        await tester.pumpAndSettle();
+        expect(
+          styleOfText(tester, 'A link').color,
+          darkTheme.colorScheme.primary,
+        );
+      },
+    );
 
     testWidgets("a first line that starts with text is indented as the book gives it, at the reader's "
         'text size', (tester) async {

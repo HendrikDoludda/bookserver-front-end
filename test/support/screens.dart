@@ -198,19 +198,20 @@ Future<SessionController> pumpAdminApp(
 }
 
 /// Shows one screen under the catalog and the device's [preferences] — the defaults without
-/// them — outside the app's stage switch.
+/// them — outside the app's stage switch, in [theme] if given and Material's own otherwise.
 Future<void> pumpScreen(
   WidgetTester tester, {
   required Catalog catalog,
   required Widget screen,
   PreferencesController? preferences,
+  ThemeData? theme,
 }) => tester.pumpWidget(
   PreferencesScope(
     controller:
         preferences ?? PreferencesController(store: MemoryPreferencesStore()),
     child: CatalogScope(
       catalog: catalog,
-      child: MaterialApp(home: screen),
+      child: MaterialApp(theme: theme, home: screen),
     ),
   ),
 );

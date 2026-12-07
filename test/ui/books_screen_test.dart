@@ -366,7 +366,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final bar = find.byType(LinearProgressIndicator);
-    final check = find.byIcon(Icons.check_circle);
+    final check = find.byIcon(Icons.check);
     expect(
       tester.widget<LinearProgressIndicator>(onCard(volume(1), bar)).value,
       0.4,
@@ -420,10 +420,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bookLoads(server), 2);
-      expect(
-        onCard(volume(1), find.byIcon(Icons.check_circle)),
-        findsOneWidget,
-      );
+      expect(onCard(volume(1), find.byIcon(Icons.check)), findsOneWidget);
     },
   );
 
