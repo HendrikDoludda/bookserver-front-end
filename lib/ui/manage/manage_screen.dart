@@ -2,6 +2,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/manage/email_settings_screen.dart';
 import 'package:bookserver/ui/manage/manage_directories_screen.dart';
 import 'package:bookserver/ui/manage/manage_languages_screen.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
@@ -15,7 +16,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// What an admin manages, one entry each: the folders the server scans, its scans of them,
 /// uploading files into them (not in a browser), the libraries, the series, the online sources
-/// their details are looked up through, the languages the app is shown in, and the users.
+/// their details are looked up through, the languages the app is shown in, the users, and the
+/// mail server the server sends its codes through.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
     super.key,
@@ -100,6 +102,12 @@ class ManageScreen extends StatelessWidget {
               context,
               ManageUsersScreen(session: session, account: account),
             ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.mail_outline),
+            title: Text(context.t('manage.email')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, EmailSettingsScreen(session: session)),
           ),
         ],
       ),

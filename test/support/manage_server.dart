@@ -19,7 +19,10 @@ import 'screens.dart';
 /// the first its own. A search finds what [candidates] holds for `source:query`, else for its query
 /// alone, and matching a series to an entry only answers 204. The contact is [appContact], else
 /// [serverContact]; unless [knowsContact] is false, as on a server from before it, whose contact
-/// calls answer 404.
+/// calls answer 404. The mail settings in effect are [appEmail], else [serverEmail], and
+/// [emailUnreadable] says whether settings set in the app no longer open; a test mail goes out.
+/// Unless [knowsEmail] is false, as on a server from before they could be set in the app, whose
+/// email calls answer 404.
 /// The accounts are [users], the signed-in one being id 1 — alice, an admin, unless [users] says
 /// otherwise; a change to an account changes its row as the server would, refusing to make the
 /// last admin a member. The scan status is [scanStatus]; asking for a scan while one runs or waits
@@ -37,6 +40,10 @@ class ManageServer {
     this.serverContact,
     this.appContact,
     this.knowsContact = true,
+    this.serverEmail,
+    this.appEmail,
+    this.emailUnreadable = false,
+    this.knowsEmail = true,
     this.knowsSensitive = true,
     List<Map<String, Object?>> users = const [yourAccount],
     Map<String, Object?>? scanStatus,
@@ -102,6 +109,21 @@ class ManageServer {
 
   /// Whether it knows `/api/v1/metadata/contact`.
   final bool knowsContact;
+
+  /// The mail settings the server was started with, as `GET /api/v1/email/settings` shows them:
+  /// `host`, `port`, `tls`, `username`, `password_set`, `from_address` and `from_name`.
+  final Map<String, Object?>? serverEmail;
+
+  /// The mail settings set in the app, as [serverEmail] holds them; setting or removing them
+  /// changes this.
+  Map<String, Object?>? appEmail;
+
+  /// Whether settings set in the app are kept but no longer open; setting or removing them ends
+  /// it.
+  bool emailUnreadable;
+
+  /// Whether it knows `/api/v1/email/settings` and `/api/v1/email/test_mails`.
+  final bool knowsEmail;
 
   /// Whether it knows the sensitive flag of libraries and series.
   final bool knowsSensitive;
@@ -222,6 +244,15 @@ class ManageServer {
         body['contact'],
       ),
       ('DELETE', ['metadata', 'contact']) when knowsContact => _removeContact(),
+      ('GET', ['email', 'settings']) when knowsEmail => jsonAnswer(
+        _emailShown(),
+      ),
+      ('PUT', ['email', 'settings']) when knowsEmail => _setEmail(body),
+      ('DELETE', ['email', 'settings']) when knowsEmail => _removeEmail(),
+      ('POST', ['email', 'test_mails']) when knowsEmail =>
+        appEmail == null && serverEmail == null
+            ? jsonAnswer({'error': 'email_not_configured'}, 503)
+            : http.Response('', 204),
       ('PUT', ['series', final id, 'metadata_source']) =>
         _series(id) == null ? notFound() : http.Response('', 204),
       ('POST', ['libraries', final id, 'metadata', final pass])
@@ -420,6 +451,60 @@ class ManageServer {
 
   http.Response _removeContact() {
     appContact = null;
+    return http.Response('', 204);
+  }
+
+  /// The settings in effect as the server answers them, every field null while mail is off.
+  Map<String, Object?> _emailShown() {
+    final shown = appEmail ?? serverEmail;
+    return {
+      'source': appEmail != null
+          ? 'app'
+          : serverEmail != null
+          ? 'server'
+          : null,
+      for (final field in [
+        'host',
+        'port',
+        'tls',
+        'username',
+        'from_address',
+        'from_name',
+      ])
+        field: shown?[field],
+      'password_set': shown?['password_set'] ?? false,
+      'app_unreadable': emailUnreadable,
+    };
+  }
+
+  /// Takes the settings as the server does, refusing a login without encryption or a password,
+  /// unless one is kept; a test that needs another refusal gives it through [refuse].
+  http.Response _setEmail(Map<String, Object?> body) {
+    final username = (body['username'] as String?)?.trim() ?? '';
+    final login = username.isNotEmpty;
+    if (login && body['tls'] == 'none') {
+      return jsonAnswer({'error': 'plaintext_smtp_login'}, 400);
+    }
+    final kept = appEmail?['password_set'] == true;
+    if (login && body['password'] == null && !kept) {
+      return jsonAnswer({'error': 'smtp_password_missing'}, 400);
+    }
+    appEmail = {
+      'host': (body['host']! as String).trim(),
+      'port': body['port'],
+      'tls': body['tls'],
+      'username': login ? username : null,
+      'password_set': login,
+      'from_address': (body['from_address']! as String).trim(),
+      'from_name': (body['from_name']! as String).trim(),
+    };
+    emailUnreadable = false;
+    return http.Response('', 204);
+  }
+
+  http.Response _removeEmail() {
+    appEmail = null;
+    emailUnreadable = false;
     return http.Response('', 204);
   }
 

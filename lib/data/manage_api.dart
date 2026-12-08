@@ -125,6 +125,59 @@ class MetadataContact {
   final ContactSource from;
 }
 
+/// Where the mail settings in effect come from.
+enum EmailSource {
+  /// An admin set them in the app.
+  app,
+
+  /// The server's start-up `SMTP_*` settings.
+  server,
+}
+
+/// How the server's connection to its mail server is encrypted; each by the server's name for it.
+enum SmtpEncryption {
+  /// Unencrypted at first, then encrypted before the login: usually port 587.
+  starttls,
+
+  /// Encrypted from the start: usually port 465.
+  implicit,
+
+  /// Never encrypted, so the server refuses a login with it: a mail server on the same network.
+  none,
+}
+
+/// The mail settings in effect, as an admin sees them: never the password, only whether one is
+/// set. Every field but [passwordSet] and [appUnreadable] is null while mail is off.
+class EmailSettings {
+  const EmailSettings({
+    required this.source,
+    required this.host,
+    required this.port,
+    required this.encryption,
+    required this.username,
+    required this.passwordSet,
+    required this.senderAddress,
+    required this.senderName,
+    required this.appUnreadable,
+  });
+
+  /// Null while mail is off.
+  final EmailSource? source;
+  final String? host;
+  final int? port;
+  final SmtpEncryption? encryption;
+
+  /// Null without a login.
+  final String? username;
+  final bool passwordSet;
+  final String? senderAddress;
+  final String? senderName;
+
+  /// Settings set in the app are kept, but their password no longer opens, as after the server's
+  /// secrets were replaced: they are not in effect until set again.
+  final bool appUnreadable;
+}
+
 /// What a series' online source found: the source asked, every source the series may be looked up
 /// through — its own first — and the entries, best first.
 class MetadataCandidates {
@@ -255,13 +308,16 @@ final class Change<T> {
 
 /// What an admin changes on the server: libraries, which series they hold, series, books' details,
 /// the covers both show, the folders the server scans, a series' details from its online source,
-/// and the languages with their texts.
+/// the languages with their texts, and the mail settings.
 class ManageApi {
   ManageApi(this._client);
 
   // Past the server's worst case for a call that asks the series' online source: 10 s waiting
   // for the source's turn, then 20 s for its answer.
   static const sourceTimeout = Duration(seconds: 35);
+
+  // Past the server's 30 s for the whole test mail.
+  static const testMailTimeout = Duration(seconds: 35);
 
   final ApiClient _client;
 
@@ -577,6 +633,59 @@ class ManageApi {
     await _client.deleteJson('/api/v1/metadata/contact', bearer: sessionToken);
   }
 
+  /// The mail settings in effect and where they come from. A server from before they could be set
+  /// in the app answers `not_found`.
+  Future<EmailSettings> emailSettings(String sessionToken) async =>
+      _emailSettings(
+        await _client.getJson('/api/v1/email/settings', bearer: sessionToken),
+      );
+
+  /// Sets the mail settings the app gives, in place of any before and over the start-up ones; the
+  /// server mails through them from the next request on. A [password] left out keeps the one set
+  /// in the app before. Refused with the key of the first field that doesn't pass the server's
+  /// check: `invalid_smtp_host`, `invalid_smtp_port`, `invalid_sender_address`,
+  /// `invalid_sender_name`, `invalid_smtp_login`, `invalid_smtp_password`, `smtp_password_missing`
+  /// or `plaintext_smtp_login`.
+  Future<void> setEmailSettings(
+    String sessionToken, {
+    required String host,
+    required int port,
+    required SmtpEncryption encryption,
+    required String? username,
+    String? password,
+    required String senderAddress,
+    required String senderName,
+  }) async {
+    await _client.putJson(
+      '/api/v1/email/settings',
+      body: {
+        'host': host,
+        'port': port,
+        'tls': encryption.name,
+        'username': username,
+        'password': ?password,
+        'from_address': senderAddress,
+        'from_name': senderName,
+      },
+      bearer: sessionToken,
+    );
+  }
+
+  /// Removes the mail settings set in the app, if there are any: the start-up ones count again.
+  Future<void> removeEmailSettings(String sessionToken) async {
+    await _client.deleteJson('/api/v1/email/settings', bearer: sessionToken);
+  }
+
+  /// Sends a test mail to the signed-in admin's own address through the settings in effect, and
+  /// answers once it went out. Refused with `email_not_configured` while mail is off,
+  /// `test_mail_too_soon` within a minute of the last one, and `smtp_connect_failed`,
+  /// `smtp_tls_failed`, `smtp_login_failed` or `smtp_send_failed` for the step that failed.
+  Future<void> sendTestMail(String sessionToken) async {
+    await _client
+        .withTimeout(testMailTimeout)
+        .postJson('/api/v1/email/test_mails', bearer: sessionToken);
+  }
+
   /// What [provider] — the series' own source when null — finds for [query] — the series' name
   /// when null. Refused with `sensitive_item` or `no_metadata_provider` for a series that is never
   /// looked up online, `invalid_metadata_provider` for a source the series may not use,
@@ -875,6 +984,37 @@ class ManageApi {
     ),
     _ => throw const FormatException('Not a contact.'),
   };
+
+  static EmailSettings _emailSettings(Object? json) => switch (json) {
+    {
+      'source': final String? source,
+      'host': final String? host,
+      'port': final int? port,
+      'tls': final String? tls,
+      'username': final String? username,
+      'password_set': final bool passwordSet,
+      'from_address': final String? senderAddress,
+      'from_name': final String? senderName,
+      'app_unreadable': final bool appUnreadable,
+    } =>
+      EmailSettings(
+        source: source == null ? null : _named(EmailSource.values, source),
+        host: host,
+        port: port,
+        encryption: tls == null ? null : _named(SmtpEncryption.values, tls),
+        username: username,
+        passwordSet: passwordSet,
+        senderAddress: senderAddress,
+        senderName: senderName,
+        appUnreadable: appUnreadable,
+      ),
+    _ => throw const FormatException('Not email settings.'),
+  };
+
+  /// The one of [values] the server calls [name].
+  static T _named<T extends Enum>(List<T> values, String name) =>
+      values.asNameMap()[name] ??
+      (throw FormatException('Not one of ${values.map((v) => v.name)}.'));
 
   static ManagedSeries _series(Object? json) => switch (json) {
     {

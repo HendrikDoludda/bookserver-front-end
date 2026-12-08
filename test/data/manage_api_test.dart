@@ -1015,6 +1015,241 @@ void main() {
     expect(request.headers['authorization'], 'Bearer session-1');
   });
 
+  /// Mail settings exactly as `GET /api/v1/email/settings` sends them, from the app.
+  Map<String, Object?> emailSettings() => {
+    'source': 'app',
+    'host': 'smtp.example.org',
+    'port': 587,
+    'tls': 'starttls',
+    'username': 'books@example.org',
+    'password_set': true,
+    'from_address': 'books@example.org',
+    'from_name': 'Bücher',
+    'app_unreadable': false,
+  };
+
+  test('emailSettings reads every field and where they come from, with the session', () async {
+    final server = FakeServer((_) async => jsonAnswer(emailSettings()));
+
+    final settings = await apiFor(server).emailSettings('session-1');
+
+    expect(settings.source, EmailSource.app);
+    expect(settings.host, 'smtp.example.org');
+    expect(settings.port, 587);
+    expect(settings.encryption, SmtpEncryption.starttls);
+    expect(settings.username, 'books@example.org');
+    expect(settings.passwordSet, isTrue);
+    expect(settings.senderAddress, 'books@example.org');
+    expect(settings.senderName, 'Bücher');
+    expect(settings.appUnreadable, isFalse);
+    expect(onlyRequest(server).url.path, '/api/v1/email/settings');
+    expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
+  });
+
+  test('the start-up settings read as the server\'s, every encryption by its name, and none as '
+      'null fields', () async {
+    for (final (tls, expected) in [
+      ('starttls', SmtpEncryption.starttls),
+      ('implicit', SmtpEncryption.implicit),
+      ('none', SmtpEncryption.none),
+    ]) {
+      final server = FakeServer(
+        (_) async => jsonAnswer({
+          ...emailSettings(),
+          'source': 'server',
+          'tls': tls,
+          'username': null,
+          'password_set': false,
+        }),
+      );
+      final settings = await apiFor(server).emailSettings('session-1');
+      expect(settings.source, EmailSource.server);
+      expect(settings.encryption, expected, reason: tls);
+      expect(settings.username, isNull);
+      expect(settings.passwordSet, isFalse);
+    }
+
+    final off = FakeServer(
+      (_) async => jsonAnswer({
+        'source': null,
+        'host': null,
+        'port': null,
+        'tls': null,
+        'username': null,
+        'password_set': false,
+        'from_address': null,
+        'from_name': null,
+        'app_unreadable': true,
+      }),
+    );
+    final settings = await apiFor(off).emailSettings('session-1');
+    expect(settings.source, isNull);
+    expect(settings.host, isNull);
+    expect(settings.port, isNull);
+    expect(settings.encryption, isNull);
+    expect(settings.senderAddress, isNull);
+    expect(settings.appUnreadable, isTrue);
+  });
+
+  test('mail settings in the wrong shape are a FormatException', () async {
+    for (final answer in <Object?>[
+      <Object?>[],
+      {...emailSettings()}..remove('app_unreadable'),
+      {...emailSettings()}..remove('username'),
+      {...emailSettings(), 'source': 'environment'},
+      {...emailSettings(), 'tls': 'ssl'},
+      {...emailSettings(), 'port': '587'},
+      {...emailSettings(), 'password_set': null},
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+      await expectLater(
+        apiFor(server).emailSettings('session-1'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
+  test('setEmailSettings puts every field as typed, the encryption by its name, and leaves out a '
+      'password not given', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+    final api = apiFor(server);
+
+    await api.setEmailSettings(
+      'session-1',
+      host: ' smtp.example.org ',
+      port: 465,
+      encryption: SmtpEncryption.implicit,
+      username: 'books@example.org',
+      password: ' secret ',
+      senderAddress: 'books@example.org',
+      senderName: 'Bücher',
+    );
+    await api.setEmailSettings(
+      'session-1',
+      host: 'localhost',
+      port: 1025,
+      encryption: SmtpEncryption.none,
+      username: null,
+      senderAddress: 'books@localhost',
+      senderName: 'Books',
+    );
+
+    final [withLogin, withoutLogin] = server.requests;
+    expect(withLogin.method, 'PUT');
+    expect(withLogin.url.path, '/api/v1/email/settings');
+    expect(withLogin.headers['authorization'], 'Bearer session-1');
+    expect(jsonDecode(withLogin.body), {
+      'host': ' smtp.example.org ',
+      'port': 465,
+      'tls': 'implicit',
+      'username': 'books@example.org',
+      'password': ' secret ',
+      'from_address': 'books@example.org',
+      'from_name': 'Bücher',
+    });
+    expect(jsonDecode(withoutLogin.body), {
+      'host': 'localhost',
+      'port': 1025,
+      'tls': 'none',
+      'username': null,
+      'from_address': 'books@localhost',
+      'from_name': 'Books',
+    });
+  });
+
+  test("setEmailSettings passes the server's refusal on", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'plaintext_smtp_login'}, 400),
+    );
+
+    await expectLater(
+      apiFor(server).setEmailSettings(
+        'session-1',
+        host: 'localhost',
+        port: 1025,
+        encryption: SmtpEncryption.none,
+        username: 'books',
+        password: 'secret',
+        senderAddress: 'books@localhost',
+        senderName: 'Books',
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.key,
+          'key',
+          'plaintext_smtp_login',
+        ),
+      ),
+    );
+  });
+
+  test('removeEmailSettings deletes the settings set in the app', () async {
+    final server = FakeServer((_) async => http.Response('', 204));
+
+    await apiFor(server).removeEmailSettings('session-1');
+
+    final request = onlyRequest(server);
+    expect(request.method, 'DELETE');
+    expect(request.url.path, '/api/v1/email/settings');
+    expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
+  test(
+    'sendTestMail posts with the session and passes the step that failed on',
+    () async {
+      final sent = FakeServer((_) async => http.Response('', 204));
+      await apiFor(sent).sendTestMail('session-1');
+      final request = onlyRequest(sent);
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/email/test_mails');
+      expect(request.headers['authorization'], 'Bearer session-1');
+
+      for (final (status, key) in [
+        (502, 'smtp_login_failed'),
+        (429, 'test_mail_too_soon'),
+        (503, 'email_not_configured'),
+      ]) {
+        final refused = FakeServer(
+          (_) async => jsonAnswer({'error': key}, status),
+        );
+        await expectLater(
+          apiFor(refused).sendTestMail('session-1'),
+          throwsA(
+            isA<ApiException>()
+                .having((error) => error.status, 'status', status)
+                .having((error) => error.key, 'key', key),
+          ),
+        );
+      }
+    },
+  );
+
+  test('the test mail waits past the client\'s own timeout', () async {
+    // Answers later than the client waits for anything else, well within the test mail's wait.
+    final server = FakeServer((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      return request.method == 'POST'
+          ? http.Response('', 204)
+          : jsonAnswer(emailSettings());
+    });
+    final api = ManageApi(
+      ApiClient(
+        server.client,
+        origin,
+        timeout: const Duration(milliseconds: 50),
+      ),
+    );
+
+    await api.sendTestMail('session-1');
+    await expectLater(
+      api.emailSettings('session-1'),
+      throwsA(isA<ConnectionException>()),
+      reason: 'the settings keep the client\'s timeout',
+    );
+    expect(ManageApi.testMailTimeout, const Duration(seconds: 35));
+  });
+
   test('sources in the wrong shape are a FormatException', () async {
     for (final answer in <Object?>[
       {'name': 'anilist'},
