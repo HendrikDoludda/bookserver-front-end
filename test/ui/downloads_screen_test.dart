@@ -125,6 +125,39 @@ void main() {
     },
   );
 
+  testWidgets(
+    "a series comes by the letter and the folded name its server's answer files it by, as a "
+    'library lists it; one stored without them by its own name',
+    (tester) async {
+      const books = [
+        ServedBook(21, 'Élan 1', series: 21, volume: 1),
+        ServedBook(22, 'Elf 1', series: 22, volume: 1),
+        ServedBook(23, 'Doraemon 1', series: 23, volume: 1),
+        ServedBook(24, 'Ōkami 1', series: 24, volume: 1),
+      ];
+      final server = downloadsServer(
+        series: {21: 'Élan', 22: 'Elf', 23: 'Doraemon', 24: 'Ōkami'},
+        filed: {
+          21: (initial: 'E', folded: 'elan'),
+          22: (initial: 'E', folded: 'elf'),
+          23: (initial: 'D', folded: 'doraemon'),
+        },
+        books: books,
+      );
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: server,
+        root: downloadsFolder(),
+      );
+      await downloadNow(tester, downloads, books);
+
+      await openDownloads(tester);
+
+      expect(cardNames(tester), ['Ōkami', 'Doraemon', 'Élan', 'Elf']);
+    },
+  );
+
   testWidgets('a series opens its downloaded books in reading order; deleting one takes it off, '
       'and the series with its last book', (tester) async {
     final root = downloadsFolder();

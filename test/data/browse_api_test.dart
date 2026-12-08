@@ -1156,6 +1156,22 @@ void main() {
     expect([for (final one in series) one.initial], ['U', '#', null]);
   });
 
+  test("a series' own answer carries the name the server sorts it by, none from a server that "
+      "doesn't", () async {
+    Future<Series> ownAnswer(Map<String, Object?> filed) => apiFor(
+      FakeServer(
+        (_) async =>
+            jsonAnswer({'id': 4, 'name': 'Élan', 'book_count': 3, ...filed}),
+      ),
+    ).series(4, 'session-1');
+
+    final filed = await ownAnswer({'initial': 'E', 'folded_name': 'elan'});
+    final older = await ownAnswer({});
+
+    expect((filed.initial, filed.foldedName), ('E', 'elan'));
+    expect((older.initial, older.foldedName), (null, null));
+  });
+
   test("a series' own answer brings its description and its books' authors and tags", () async {
     final server = FakeServer(
       (_) async => jsonAnswer({

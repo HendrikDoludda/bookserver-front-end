@@ -288,15 +288,20 @@ List<_Entry> _entries(DownloadsController downloads) {
   ];
 }
 
-/// By the letter a series is listed under — `#` before `A` to `Z` — then by name.
+/// By the letter a series is listed under — `#` before `A` to `Z` — then by name as the server
+/// sorts it.
 int _byName(Series a, Series b) {
   final byInitial = _initial(a).compareTo(_initial(b));
   if (byInitial != 0) {
     return byInitial;
   }
-  final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  final byName = _sortName(a).compareTo(_sortName(b));
   return byName != 0 ? byName : a.id.compareTo(b.id);
 }
+
+/// The server's folded name for [series] where its answer has one; else its name lowercased.
+String _sortName(Series series) =>
+    series.foldedName ?? series.name.toLowerCase();
 
 /// The server's letter for [series] where its answer has one; else `A` to `Z` by its first
 /// character, `#` for any other.

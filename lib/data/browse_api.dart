@@ -45,6 +45,7 @@ class Series {
     this.score,
     this.metadataProvider,
     this.initial,
+    this.foldedName,
     this.authors = const [],
     this.tags = const [],
     this.handEdited = const {},
@@ -80,6 +81,10 @@ class Series {
   /// The letter the A–Z bar lists it under, `A` to `Z` or `#`, as the server files its name; null
   /// from a server that doesn't.
   final String? initial;
+
+  /// Its name as the server sorts it: lowercased, its accents dropped. Only a series' own answer
+  /// carries it; null without, and from a server from before it.
+  final String? foldedName;
 
   /// Its books' authors, a name each, and their tags: each once, in the order its books first name
   /// them. Only a series' own answer carries them; a list's series have none.
@@ -462,6 +467,10 @@ Series seriesFrom(Object? entry) => switch (entry) {
     },
     initial: switch (entry) {
       {'initial': String initial} => initial,
+      _ => null,
+    },
+    foldedName: switch (entry) {
+      {'folded_name': String folded} => folded,
       _ => null,
     },
     authors: switch (entry) {
