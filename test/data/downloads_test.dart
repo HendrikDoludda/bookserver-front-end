@@ -80,7 +80,12 @@ void main() {
     }
     final path = request.url.path;
     if (path == '/api/v1/account') {
-      return jsonAnswer({'id': userId, 'username': 'jo', 'role': 'member'});
+      return jsonAnswer({
+        'id': userId,
+        'username': 'jo',
+        'email': 'jo@example.com',
+        'role': 'member',
+      });
     }
     if (path == '/api/v1/auth/logout') {
       return http.Response('', 204);
@@ -275,7 +280,12 @@ void main() {
       final path = request.url.path;
       if (path == '/api/v1/account') {
         return _streamed(
-          jsonEncode({'id': 3, 'username': 'jo', 'role': 'member'}),
+          jsonEncode({
+            'id': 3,
+            'username': 'jo',
+            'email': 'jo@example.com',
+            'role': 'member',
+          }),
         );
       }
       if (path == '/api/v1/books/7') {
@@ -546,7 +556,12 @@ void main() {
         reason: 'asking',
       );
       answer.complete(
-        jsonAnswer({'id': 4, 'username': 'kim', 'role': 'member'}),
+        jsonAnswer({
+          'id': 4,
+          'username': 'kim',
+          'email': 'kim@example.com',
+          'role': 'member',
+        }),
       );
       await until(() => otherStart.ready);
 

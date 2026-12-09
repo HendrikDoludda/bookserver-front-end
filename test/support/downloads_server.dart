@@ -102,7 +102,12 @@ FakeServer downloadsServer({
   }
   switch (path) {
     case '/api/v1/account':
-      return jsonAnswer({'id': 3, 'username': 'jo', 'role': 'member'});
+      return jsonAnswer({
+        'id': 3,
+        'username': 'jo',
+        'email': 'jo@example.com',
+        'role': 'member',
+      });
     case '/api/v1/auth/logout':
       return http.Response('', 204);
     case '/api/v1/libraries':

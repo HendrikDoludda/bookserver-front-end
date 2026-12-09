@@ -141,6 +141,27 @@ void main() {
       final server = FakeServer((_) async => http.Response('<html>', 200));
       await expectLater(clientFor(server).getJson('/x'), throwsFormatException);
     });
+
+    test('to putForStatus answers its status, the body unread', () async {
+      for (final status in [200, 202, 204]) {
+        final server = FakeServer(
+          (_) async => http.Response(status == 204 ? '' : '<html>', status),
+        );
+
+        final answer = await clientFor(server).putForStatus(
+          '/api/v1/account/email',
+          body: {'new_email': 'a@example.com'},
+          bearer: 'token-1',
+        );
+
+        expect(answer, status);
+        final request = server.requests.single;
+        expect(request.method, 'PUT');
+        expect(request.headers['authorization'], 'Bearer token-1');
+        expect(request.headers['content-type'], 'application/json');
+        expect(utf8.decode(request.bodyBytes), '{"new_email":"a@example.com"}');
+      }
+    });
   });
 
   group('a refusal', () {
@@ -202,6 +223,30 @@ void main() {
         }
       },
     );
+
+    test('to putForStatus throws as to the JSON calls', () async {
+      final keyed = FakeServer(
+        (_) async => jsonAnswer({'error': 'email_taken'}, 409),
+      );
+      await expectLater(
+        clientFor(keyed).putForStatus('/x'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.status, 'status', 409)
+              .having((e) => e.key, 'key', 'email_taken'),
+        ),
+      );
+      final proxy = FakeServer((_) async => http.Response('Bad Gateway', 502));
+      await expectLater(
+        clientFor(proxy).putForStatus('/x'),
+        throwsA(isA<ConnectionException>()),
+      );
+      final keyless = FakeServer((_) async => http.Response('', 404));
+      await expectLater(
+        clientFor(keyless).putForStatus('/x'),
+        throwsFormatException,
+      );
+    });
   });
 
   group('no answer', () {

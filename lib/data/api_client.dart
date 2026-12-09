@@ -84,6 +84,19 @@ class ApiClient {
   Future<Object?> deleteJson(String path, {String? bearer}) =>
       _json('DELETE', path, bearer: bearer);
 
+  /// A PUT as [putJson] sends it, answering the success's status instead of its body, for a route
+  /// whose 2xx statuses mean different things. A refusal throws as [putJson]'s does.
+  Future<int> putForStatus(String path, {Object? body, String? bearer}) async {
+    final response = await _send(
+      'PUT',
+      path,
+      body: body,
+      bearer: bearer,
+      acceptJson: true,
+    );
+    return response.statusCode;
+  }
+
   /// The answer to a GET for [path] that names [etag] in `If-None-Match`: a 304 while the copy
   /// [etag] names is still current, else the 2xx with its whole body. Any other status throws as
   /// [getJson] does.
