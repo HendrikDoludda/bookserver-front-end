@@ -845,6 +845,51 @@ void main() {
     );
   });
 
+  testWidgets(
+    "shows no picture from the device's files or the app's assets, in the text or behind it",
+    (tester) async {
+      final onDevice = File('${temp.path}/on-device.png')
+        ..writeAsBytesSync(onePixelPng);
+      final book = epubBytes({
+        'META-INF/container.xml': containerXml(),
+        'OEBPS/content.opf': packageXml({'one': 'one.xhtml'}, ['one']),
+        'OEBPS/one.xhtml': chapterXhtml(
+          '<div style="background-image: url(${onDevice.uri}); height: 20px">'
+          'Behind</div>'
+          '<p><img src="asset:assets/picture.png" alt="An asset"/></p>'
+          '<p><img src="${onDevice.uri}" alt="A file"/></p>'
+          '<p>After them</p>',
+        ),
+      });
+      await openReader(
+        tester,
+        fileServer(() async => file(book)),
+        find.textContaining('After them', findRichText: true),
+      );
+
+      expect(
+        find.textContaining('After them', findRichText: true),
+        findsOneWidget,
+        reason: 'every block of the chapter was built',
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).image != null,
+        ),
+        findsNothing,
+      );
+      expect(find.byType(Image), findsNothing);
+      expect(find.textContaining('A file', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('An asset', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets("a file that is no EPUB says so; Try again downloads it again", (
     tester,
   ) async {
@@ -1538,6 +1583,61 @@ void main() {
         );
       },
     );
+
+    testWidgets("a picture's title shows in the app's tooltip, as the reader's own buttons' do, on a "
+        'light page and a dark one', (tester) async {
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final server = fileServer(
+        () async => file(
+          styledBook(
+            '<p><img src="dish.png" alt="A dish" title="Fried rice"/></p>',
+            'p { margin: 0 }',
+            files: {'OEBPS/dish.png': onePixelPng},
+          ),
+        ),
+      );
+      Finder tooltip(String message) => find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message == message,
+      );
+
+      /// The text colour, font, text size and box colour [message]'s tooltip shows in.
+      Future<(Color?, String?, double?, Color?)> lookOf(String message) async {
+        tester.state<TooltipState>(tooltip(message)).ensureTooltipVisible();
+        await tester.pump(const Duration(seconds: 1));
+        final shown = find.text(message);
+        final style = tester
+            .widget<RichText>(
+              find.descendant(of: shown, matching: find.byType(RichText)),
+            )
+            .text
+            .style!;
+        final box = tester
+            .widget<Container>(
+              find.ancestor(of: shown, matching: find.byType(Container)).first,
+            )
+            .decoration;
+        Tooltip.dismissAllToolTips();
+        await tester.pumpAndSettle();
+        return (
+          style.color,
+          style.fontFamily,
+          style.fontSize,
+          (box! as BoxDecoration).color,
+        );
+      }
+
+      await openReader(tester, server, tooltip('Fried rice'));
+
+      for (final brightness in Brightness.values) {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        await tester.pumpAndSettle();
+        expect(
+          await lookOf('Fried rice'),
+          await lookOf(english.text('reader.plain_style')),
+          reason: brightness.name,
+        );
+      }
+    });
 
     testWidgets("a first line that starts with text is indented as the book gives it, at the reader's "
         'text size', (tester) async {

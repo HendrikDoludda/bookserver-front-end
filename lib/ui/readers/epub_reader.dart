@@ -967,9 +967,9 @@ String _unquoted(String family) =>
     ? family.substring(1, family.length - 1)
     : family;
 
-/// Gives an `<img>` its picture from the book's own archive, and any other picture none; and draws
-/// a first line's `text-indent`, which `HtmlWidget` leaves out, in parts of [_rem], the text's base
-/// size on screen.
+/// Gives an `<img>` its picture from the book's own archive, and any other picture none, with its
+/// `title` in the app's tooltip; and draws a first line's `text-indent`, which `HtmlWidget` leaves
+/// out, in parts of [_rem], the text's base size on screen.
 class _BookFactory extends WidgetFactory {
   _BookFactory(this._book, this._width, this._rem);
 
@@ -1004,6 +1004,11 @@ class _BookFactory extends WidgetFactory {
     }
   }
 
+  // fwfh's own tooltip is Flutter's Material one, styled by a theme an app on material_ui never sets.
+  @override
+  Widget? buildTooltip(BuildTree tree, Widget child, String message) =>
+      Tooltip(message: message, child: child);
+
   @override
   ImageProvider? imageProviderFromNetwork(String url) {
     final uri = Uri.tryParse(url);
@@ -1017,6 +1022,13 @@ class _BookFactory extends WidgetFactory {
       allowUpscaling: false,
     );
   }
+
+  // fwfh would show the app's own assets and the device's files by the path a book names.
+  @override
+  ImageProvider? imageProviderFromAsset(String url) => null;
+
+  @override
+  ImageProvider? imageProviderFromFileUri(String url) => null;
 }
 
 /// The scheme of a chapter's base address, which turns a relative `src` into a path in the book.
