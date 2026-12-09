@@ -678,8 +678,9 @@ class ManageApi {
 
   /// Sends a test mail to the signed-in admin's own address through the settings in effect, and
   /// answers once it went out. Refused with `email_not_configured` while mail is off,
-  /// `test_mail_too_soon` within a minute of the last one, and `smtp_connect_failed`,
-  /// `smtp_tls_failed`, `smtp_login_failed` or `smtp_send_failed` for the step that failed.
+  /// `test_mail_too_soon` past three in quick succession, then one a minute, and
+  /// `smtp_connect_failed`, `smtp_tls_failed`, `smtp_login_failed` or `smtp_send_failed` for the
+  /// step that failed.
   Future<void> sendTestMail(String sessionToken) async {
     await _client
         .withTimeout(testMailTimeout)
