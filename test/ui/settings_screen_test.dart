@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/account/change_email_screen.dart';
+import 'package:bookserver/ui/account/change_password_screen.dart';
+import 'package:bookserver/ui/account/change_username_screen.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/qr_code.dart';
 import 'package:bookserver/ui/recovery_codes_screen.dart';
@@ -12,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/account_server.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
@@ -31,6 +35,7 @@ void main() {
   Future<void> atSettings(
     WidgetTester tester, {
     bool followCatalog = false,
+    bool followAccount = false,
     PreferencesController? preferences,
   }) async {
     await pumpApp(
@@ -39,6 +44,7 @@ void main() {
       store: signedInStore(),
       server: server.fake,
       followCatalog: followCatalog,
+      followAccount: followAccount,
       preferences: preferences,
     );
     await tester.pumpAndSettle();
@@ -133,6 +139,149 @@ void main() {
 
     expect(find.text(english.text('errors.internal_error')), findsNothing);
     expect(find.text('Deutsch'), findsOneWidget);
+  });
+
+  group('the account', () {
+    Finder onSettings(Finder finder) =>
+        find.descendant(of: find.byType(SettingsScreen), matching: finder);
+
+    Finder row(String key) =>
+        onSettings(find.widgetWithText(ListTile, english.text(key)));
+
+    int accountAsks() => server.fake.requests
+        .where((request) => request.url.path == '/api/v1/account')
+        .length;
+
+    testWidgets('comes first: the username, the address and the password', (
+      tester,
+    ) async {
+      await atSettings(tester, followAccount: true);
+
+      final title = onSettings(find.text(english.text('account.title')));
+      expect(title, findsOneWidget);
+      expect(
+        tester.getTopLeft(title).dy,
+        lessThan(
+          tester.getTopLeft(find.text(english.text('settings.language'))).dy,
+        ),
+      );
+      expect(
+        find.descendant(
+          of: row('account.username'),
+          matching: find.text('alice'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('account.email'),
+          matching: find.text('alice@example.com'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('account.password'),
+          matching: find.text(english.text('account.change')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('is left out while the server has not said whose it is', (
+      tester,
+    ) async {
+      server.accountFails = true;
+      await atSettings(tester, followAccount: true);
+
+      expect(accountAsks(), 1);
+      expect(
+        onSettings(find.text(english.text('account.title'))),
+        findsNothing,
+      );
+      expect(row('account.username'), findsNothing);
+      expect(find.text(english.text('settings.language')), findsOneWidget);
+    });
+
+    testWidgets('each row opens its screen, and going back changes nothing', (
+      tester,
+    ) async {
+      await atSettings(tester, followAccount: true);
+
+      for (final (key, screen) in [
+        ('account.username', ChangeUsernameScreen),
+        ('account.email', ChangeEmailScreen),
+        ('account.password', ChangePasswordScreen),
+      ]) {
+        await tester.tap(row(key));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsOneWidget, reason: key);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsNothing, reason: key);
+      }
+      expect(find.byType(SnackBar), findsNothing);
+      expect(accountAsks(), 1);
+    });
+
+    testWidgets('the screens start from the account shown', (tester) async {
+      await atSettings(tester, followAccount: true);
+
+      await tester.tap(row('account.username'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChangeUsernameScreen>(find.byType(ChangeUsernameScreen))
+            .current,
+        'alice',
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(row('account.email'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChangeEmailScreen>(find.byType(ChangeEmailScreen))
+            .current,
+        'alice@example.com',
+      );
+    });
+
+    testWidgets('a change says what changed, and the row shows the new '
+        'account', (tester) async {
+      await atSettings(tester, followAccount: true);
+
+      await tester.tap(row('account.username'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, english.text('account.new_username')),
+        'alice2',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('account.save')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChangeUsernameScreen), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(english.text('account.username_changed')),
+        ),
+        findsOneWidget,
+      );
+      expect(accountAsks(), 2);
+      expect(
+        find.descendant(
+          of: row('account.username'),
+          matching: find.text('alice2'),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   group('the device-language entry', () {
@@ -472,8 +621,14 @@ const twoFactorSetupUrl =
 
 /// A server offering English, its default, and German with an icon, keeping the user's language
 /// setting as a PUT leaves it, and two-factor authentication as its routes leave it: the app code
-/// `123456` and the password `correct horse battery` are the right ones.
+/// `123456` and the password `correct horse battery` are the right ones. The account is
+/// [account]'s.
 class _SettingsServer {
+  final account = AccountServer();
+
+  /// Whether asking for the account fails.
+  var accountFails = false;
+
   String? setting;
 
   /// Answers the next PUT in place of saving it.
@@ -519,48 +674,55 @@ class _SettingsServer {
     }
   }
 
+  http.Response? _account(http.Request request) =>
+      accountFails && request.url.path == '/api/v1/account'
+      ? jsonAnswer({'error': 'internal_error'}, 500)
+      : account.answer(request);
+
   late final fake = bookServer(
-    (request) async => switch ((request.method, request.url.path)) {
-      ('GET', '/api/v1/libraries') => jsonAnswer([]),
-      ('GET', '/api/v1/locales') => jsonAnswer([
-        {
-          'code': 'en',
-          'display_name': 'English',
-          'icon': null,
-          'is_default': true,
+    (request) async =>
+        _account(request) ??
+        switch ((request.method, request.url.path)) {
+          ('GET', '/api/v1/libraries') => jsonAnswer([]),
+          ('GET', '/api/v1/locales') => jsonAnswer([
+            {
+              'code': 'en',
+              'display_name': 'English',
+              'icon': null,
+              'is_default': true,
+            },
+            {
+              'code': 'de',
+              'display_name': 'Deutsch',
+              'icon': '🥨',
+              'is_default': false,
+            },
+          ]),
+          ('GET', '/api/v1/account/settings') => _read(),
+          ('PUT', '/api/v1/account/settings') => putAnswer ?? _save(request),
+          ('GET', '/api/v1/locales/de/translations') =>
+            germanFails
+                ? jsonAnswer({'error': 'internal_error'}, 500)
+                : jsonAnswer({
+                    'settings': {
+                      'title': 'Einstellungen',
+                      'device_language': 'Gerätesprache',
+                      'device_language_explanation':
+                          'Folgt der Sprache deines Geräts.',
+                    },
+                  }),
+          ('GET', '/api/v1/locales/en/translations') => jsonAnswer(
+            <String, Object?>{},
+          ),
+          ('GET', '/api/v1/account/totp') => jsonAnswer({
+            'enabled': twoFactorOn,
+            'recovery_codes_left': codesLeft,
+          }),
+          ('POST', final path) when path.startsWith('/api/v1/account/totp') =>
+            _twoFactor(request),
+          ('POST', '/api/v1/auth/logout') => http.Response('', 204),
+          _ => notFound(),
         },
-        {
-          'code': 'de',
-          'display_name': 'Deutsch',
-          'icon': '🥨',
-          'is_default': false,
-        },
-      ]),
-      ('GET', '/api/v1/account/settings') => _read(),
-      ('PUT', '/api/v1/account/settings') => putAnswer ?? _save(request),
-      ('GET', '/api/v1/locales/de/translations') =>
-        germanFails
-            ? jsonAnswer({'error': 'internal_error'}, 500)
-            : jsonAnswer({
-                'settings': {
-                  'title': 'Einstellungen',
-                  'device_language': 'Gerätesprache',
-                  'device_language_explanation':
-                      'Folgt der Sprache deines Geräts.',
-                },
-              }),
-      ('GET', '/api/v1/locales/en/translations') => jsonAnswer(
-        <String, Object?>{},
-      ),
-      ('GET', '/api/v1/account/totp') => jsonAnswer({
-        'enabled': twoFactorOn,
-        'recovery_codes_left': codesLeft,
-      }),
-      ('POST', final path) when path.startsWith('/api/v1/account/totp') =>
-        _twoFactor(request),
-      ('POST', '/api/v1/auth/logout') => http.Response('', 204),
-      _ => notFound(),
-    },
   );
 
   http.Response _read() {

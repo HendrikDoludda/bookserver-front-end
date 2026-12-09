@@ -1,3 +1,5 @@
+import 'package:bookserver/data/account_api.dart';
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/locales_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -5,6 +7,9 @@ import 'package:bookserver/data/settings_api.dart';
 import 'package:bookserver/data/two_factor_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/account/change_email_screen.dart';
+import 'package:bookserver/ui/account/change_password_screen.dart';
+import 'package:bookserver/ui/account/change_username_screen.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/language_icon.dart';
@@ -19,18 +24,21 @@ import 'package:material_ui/material_ui.dart';
 // The device-language entry's value in the list: no language code is empty.
 const _followDevice = '';
 
-/// The signed-in user's settings: the language the app shows, saved on the server so every
-/// device and every mail use it; two-factor authentication; and on a phone or tablet the hand
-/// that holds it, kept on the device.
+/// The signed-in user's settings: their account's username, email address and password; the
+/// language the app shows, saved on the server so every device and every mail use it;
+/// two-factor authentication; and on a phone or tablet the hand that holds it, kept on the
+/// device.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.session,
     required this.catalogs,
+    required this.account,
   });
 
   final SessionController session;
   final CatalogController catalogs;
+  final AccountController account;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -174,6 +182,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
           children: [
+            ListenableBuilder(
+              listenable: widget.account,
+              builder: (context, _) => switch (widget.account.account) {
+                final account? => _AccountSection(
+                  account: account,
+                  open: _openAccountChange,
+                ),
+                null => const SizedBox.shrink(),
+              },
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Spacing.medium),
               child: Text(
@@ -230,6 +248,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Opens one of the account's changes. One that changed something pops with the text saying
+  /// what, which shows here while the account is asked for again.
+  Future<void> _openAccountChange(
+    Widget Function(SessionController) screen,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final doneKey = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => screen(widget.session)),
+    );
+    if (doneKey == null || !mounted) {
+      return;
+    }
+    widget.account.reload();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(context.t(doneKey))));
+  }
+
   /// Opens one of the two-factor screens, and loads the settings again once it closes. Turning
   /// two-factor off signs out, which closes this screen as well.
   Future<void> _openTwoFactor(Widget Function(SessionController) screen) async {
@@ -238,6 +274,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) {
       _reload();
     }
+  }
+}
+
+/// The account's username and email address, each opening the screen that changes it, and the
+/// screen that changes the password.
+class _AccountSection extends StatelessWidget {
+  const _AccountSection({required this.account, required this.open});
+
+  final Account account;
+  final Future<void> Function(Widget Function(SessionController)) open;
+
+  @override
+  Widget build(BuildContext context) {
+    const next = Icon(Icons.chevron_right);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Spacing.medium),
+          child: Text(
+            context.t('account.title'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: Text(context.t('account.username')),
+          subtitle: Text(account.username),
+          trailing: next,
+          onTap: () => open(
+            (session) => ChangeUsernameScreen(
+              session: session,
+              current: account.username,
+            ),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.mail_outline),
+          title: Text(context.t('account.email')),
+          subtitle: Text(account.email),
+          trailing: next,
+          onTap: () => open(
+            (session) =>
+                ChangeEmailScreen(session: session, current: account.email),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: Text(context.t('account.password')),
+          subtitle: Text(context.t('account.change')),
+          trailing: next,
+          onTap: () =>
+              open((session) => ChangePasswordScreen(session: session)),
+        ),
+        const SizedBox(height: Spacing.large),
+      ],
+    );
   }
 }
 
