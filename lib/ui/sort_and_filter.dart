@@ -1,6 +1,8 @@
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,16 +27,21 @@ class SortAndFilterButton extends StatelessWidget {
   );
 }
 
-/// Shows the sort and filter sheet of library [libraryId]'s series: their [order] and [filters]
-/// at once, the library's tags and authors to filter by once they have loaded. Each choice goes to
-/// [onOrder] or [onFilters] as it is made.
+/// Shows the sort and filter sheet of library [libraryId]'s series: their [order], its
+/// [direction] and the [filters] at once, the library's tags and authors to filter by once they
+/// have loaded. The order by number of books is named for the library's [libraryType]. Each
+/// choice goes to [onOrder], [onDirection] or [onFilters] as it is made; a new order runs the way
+/// it starts.
 Future<void> showSeriesOptions(
   BuildContext context, {
   required SessionController session,
   required int libraryId,
+  required LibraryType libraryType,
   required SeriesOrder order,
+  required SortDirection direction,
   required SeriesFilters filters,
   required ValueChanged<SeriesOrder> onOrder,
+  required ValueChanged<SortDirection> onDirection,
   required ValueChanged<SeriesFilters> onFilters,
 }) => showModalBottomSheet<void>(
   context: context,
@@ -42,43 +49,61 @@ Future<void> showSeriesOptions(
   builder: (_) => _SeriesOptions(
     session: session,
     libraryId: libraryId,
+    libraryType: libraryType,
     order: order,
+    direction: direction,
     filters: filters,
     onOrder: onOrder,
+    onDirection: onDirection,
     onFilters: onFilters,
   ),
 );
 
-/// Shows the sort and filter sheet of a series' books: their [order] and which of them [read]
-/// shows. Each choice goes to [onOrder] or [onRead] as it is made.
+/// Shows the sort and filter sheet of a series' books: their [order], its [direction] and which of
+/// them [read] shows. Each choice goes to [onOrder], [onDirection] or [onRead] as it is made; a new
+/// order runs the way it starts.
 Future<void> showBookOptions(
   BuildContext context, {
   required BookOrder order,
+  required SortDirection direction,
   required ReadFilter read,
   required ValueChanged<BookOrder> onOrder,
+  required ValueChanged<SortDirection> onDirection,
   required ValueChanged<ReadFilter> onRead,
 }) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
-  builder: (_) =>
-      _BookOptions(order: order, read: read, onOrder: onOrder, onRead: onRead),
+  builder: (_) => _BookOptions(
+    order: order,
+    direction: direction,
+    read: read,
+    onOrder: onOrder,
+    onDirection: onDirection,
+    onRead: onRead,
+  ),
 );
 
 class _SeriesOptions extends StatefulWidget {
   const _SeriesOptions({
     required this.session,
     required this.libraryId,
+    required this.libraryType,
     required this.order,
+    required this.direction,
     required this.filters,
     required this.onOrder,
+    required this.onDirection,
     required this.onFilters,
   });
 
   final SessionController session;
   final int libraryId;
+  final LibraryType libraryType;
   final SeriesOrder order;
+  final SortDirection direction;
   final SeriesFilters filters;
   final ValueChanged<SeriesOrder> onOrder;
+  final ValueChanged<SortDirection> onDirection;
   final ValueChanged<SeriesFilters> onFilters;
 
   @override
@@ -87,6 +112,7 @@ class _SeriesOptions extends StatefulWidget {
 
 class _SeriesOptionsState extends State<_SeriesOptions> {
   late var _order = widget.order;
+  late var _direction = widget.direction;
   late var _filters = widget.filters;
 
   /// The library's tags and authors; null while they load.
@@ -124,8 +150,16 @@ class _SeriesOptionsState extends State<_SeriesOptions> {
   }
 
   void _chooseOrder(SeriesOrder order) {
-    setState(() => _order = order);
+    setState(() {
+      _order = order;
+      _direction = order.start;
+    });
     widget.onOrder(order);
+  }
+
+  void _chooseDirection(SortDirection direction) {
+    setState(() => _direction = direction);
+    widget.onDirection(direction);
   }
 
   void _filter(SeriesFilters filters) {
@@ -138,19 +172,27 @@ class _SeriesOptionsState extends State<_SeriesOptions> {
     final choices = _choices;
     return _Sheet(
       children: [
-        _Choices<SeriesOrder>(
-          titleKey: 'browse.sort_by',
-          values: SeriesOrder.values,
-          labelOf: (order) => context.t(switch (order) {
-            SeriesOrder.name => 'browse.sort_name',
-            SeriesOrder.added => 'browse.sort_added',
-          }),
-          chosen: _order,
-          onChosen: (order) {
-            if (order != null) {
-              _chooseOrder(order);
-            }
-          },
+        _Ordering(
+          orders: _Choices<SeriesOrder>(
+            titleKey: 'browse.sort_by',
+            values: SeriesOrder.values,
+            labelOf: (order) => context.t(switch (order) {
+              SeriesOrder.name => 'browse.sort_name',
+              SeriesOrder.added => 'browse.sort_added',
+              SeriesOrder.year => 'browse.sort_year',
+              SeriesOrder.books => booksHeadingKey(widget.libraryType),
+              SeriesOrder.score => 'browse.sort_score',
+              SeriesOrder.myScore => 'browse.sort_my_score',
+            }),
+            chosen: _order,
+            onChosen: (order) {
+              if (order != null) {
+                _chooseOrder(order);
+              }
+            },
+          ),
+          direction: _direction,
+          onDirection: _chooseDirection,
         ),
         _ReadChoices(
           chosen: _filters.read,
@@ -191,14 +233,18 @@ class _SeriesOptionsState extends State<_SeriesOptions> {
 class _BookOptions extends StatefulWidget {
   const _BookOptions({
     required this.order,
+    required this.direction,
     required this.read,
     required this.onOrder,
+    required this.onDirection,
     required this.onRead,
   });
 
   final BookOrder order;
+  final SortDirection direction;
   final ReadFilter read;
   final ValueChanged<BookOrder> onOrder;
+  final ValueChanged<SortDirection> onDirection;
   final ValueChanged<ReadFilter> onRead;
 
   @override
@@ -207,11 +253,20 @@ class _BookOptions extends StatefulWidget {
 
 class _BookOptionsState extends State<_BookOptions> {
   late var _order = widget.order;
+  late var _direction = widget.direction;
   late var _read = widget.read;
 
   void _chooseOrder(BookOrder order) {
-    setState(() => _order = order);
+    setState(() {
+      _order = order;
+      _direction = order.start;
+    });
     widget.onOrder(order);
+  }
+
+  void _chooseDirection(SortDirection direction) {
+    setState(() => _direction = direction);
+    widget.onDirection(direction);
   }
 
   void _chooseRead(ReadFilter read) {
@@ -223,20 +278,24 @@ class _BookOptionsState extends State<_BookOptions> {
   Widget build(BuildContext context) {
     return _Sheet(
       children: [
-        _Choices<BookOrder>(
-          titleKey: 'browse.sort_by',
-          values: BookOrder.values,
-          labelOf: (order) => context.t(switch (order) {
-            BookOrder.readingOrder => 'browse.sort_reading_order',
-            BookOrder.title => 'browse.sort_title',
-            BookOrder.added => 'browse.sort_added',
-          }),
-          chosen: _order,
-          onChosen: (order) {
-            if (order != null) {
-              _chooseOrder(order);
-            }
-          },
+        _Ordering(
+          orders: _Choices<BookOrder>(
+            titleKey: 'browse.sort_by',
+            values: BookOrder.values,
+            labelOf: (order) => context.t(switch (order) {
+              BookOrder.readingOrder => 'browse.sort_reading_order',
+              BookOrder.title => 'browse.sort_title',
+              BookOrder.added => 'browse.sort_added',
+            }),
+            chosen: _order,
+            onChosen: (order) {
+              if (order != null) {
+                _chooseOrder(order);
+              }
+            },
+          ),
+          direction: _direction,
+          onDirection: _chooseDirection,
         ),
         _ReadChoices(chosen: _read, onChosen: _chooseRead),
         _ClearFilters(
@@ -247,6 +306,45 @@ class _BookOptionsState extends State<_BookOptions> {
       ],
     );
   }
+}
+
+/// The [orders] to choose from, with the way the chosen one runs under them.
+class _Ordering extends StatelessWidget {
+  const _Ordering({
+    required this.orders,
+    required this.direction,
+    required this.onDirection,
+  });
+
+  final Widget orders;
+  final SortDirection direction;
+  final ValueChanged<SortDirection> onDirection;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: Spacing.small,
+    children: [
+      orders,
+      SegmentedButton<SortDirection>(
+        segments: [
+          ButtonSegment(
+            value: SortDirection.ascending,
+            icon: const Icon(Icons.arrow_upward),
+            label: Text(context.t('browse.sort_ascending')),
+          ),
+          ButtonSegment(
+            value: SortDirection.descending,
+            icon: const Icon(Icons.arrow_downward),
+            label: Text(context.t('browse.sort_descending')),
+          ),
+        ],
+        selected: {direction},
+        showSelectedIcon: false,
+        onSelectionChanged: (chosen) => onDirection(chosen.single),
+      ),
+    ],
+  );
 }
 
 /// A sheet's sections, one under the other, scrolling when they don't fit.

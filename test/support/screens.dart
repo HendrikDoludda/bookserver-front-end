@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bookserver/admin_app.dart';
@@ -44,12 +45,13 @@ Map<String, Object?> tokensJson({
 /// The server's answer for something that doesn't exist, such as a missing cover.
 http.Response notFound() => jsonAnswer({'error': 'not_found'}, 404);
 
-/// A book server: `/health` answers pong, every other request gets [answer]'s response.
+/// A book server serving the app's API version: every request but `GET /api/v1/server` gets
+/// [answer]'s response.
 FakeServer bookServer([
   Future<http.Response> Function(http.Request request)? answer,
 ]) => FakeServer((request) async {
-  if (request.url.path == '/health') {
-    return http.Response('pong', 200);
+  if (request.url.path == '/api/v1/server') {
+    return serverInfoAnswer();
   }
   if (answer == null) {
     return notFound();
@@ -123,7 +125,8 @@ Future<void> chooseInUserMenu(
 /// the session to [server]'s catalog, whose requests the test answers. The signed-in user counts
 /// as no admin, unless [followAccount]: then the app asks [server] for the account, as `main()`
 /// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
-/// [downloadsRoot] once the account is known; without it, downloads stay off.
+/// [downloadsRoot] once the account is known; without it, downloads stay off. The app asks
+/// [server] for its API versions, as `main()` does, only when [checkServer].
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -132,6 +135,7 @@ Future<SessionController> pumpApp(
   bool allowHttp = true,
   bool followCatalog = false,
   bool followAccount = false,
+  bool checkServer = false,
   PreferencesController? preferences,
   Directory? downloadsRoot,
 }) async {
@@ -142,6 +146,9 @@ Future<SessionController> pumpApp(
     platform: 'macos',
   );
   await session.load();
+  if (checkServer) {
+    unawaited(session.checkServer());
+  }
   final catalogs = CatalogController(
     builtIn: catalog,
     store: MemoryCatalogStore(),
@@ -192,7 +199,8 @@ Future<void> runFilesUntil(WidgetTester tester, bool Function() done) =>
     });
 
 /// Starts the web page as `admin_main.dart` does, at [origin], on [store]'s record — the tab's —
-/// and [server], which it asks for the account. A release build: http:// only to this device.
+/// and [server], which it asks for the account. A release build: http:// only to this device. It
+/// takes its server whatever API versions that serves, as the page does.
 /// The page shows [catalog] throughout.
 Future<SessionController> pumpAdminApp(
   WidgetTester tester, {
@@ -205,6 +213,7 @@ Future<SessionController> pumpAdminApp(
     store: store,
     client: server.client,
     allowHttp: false,
+    checksApiVersion: false,
     platform: 'web',
   );
   await session.load();

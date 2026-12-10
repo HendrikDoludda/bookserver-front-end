@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/locales_api.dart';
 import 'package:bookserver/data/session.dart';
@@ -306,6 +307,40 @@ void main() {
       expect(catalogs.catalog.language, 'de');
     });
 
+    test(
+      "a server that needs an update picks again, without the user's setting",
+      () async {
+        final session = SessionController(
+          store: signedInStore(),
+          client: FakeServer(
+            (request) async => switch (request.url.path) {
+              '/api/v1/server' => serverInfoAnswer(
+                current: apiVersion - 1,
+                oldest: apiVersion - 1,
+              ),
+              '/api/v1/account/settings' => jsonAnswer({'locale': 'de'}),
+              _ => notFound(),
+            },
+          ).client,
+          platform: 'macos',
+        );
+        await session.load();
+        final catalogs = await following(session);
+        await pumpEventQueue();
+        expect(catalogs.catalog.language, 'de');
+
+        await session.checkServer();
+        await pumpEventQueue();
+
+        expect(session.stage, isA<UpdateNeeded>());
+        expect(catalogs.catalog.language, 'en');
+        expect(
+          catalogs.catalog.text('login.title'),
+          'Sign in, from the server',
+        );
+      },
+    );
+
     test("signing out picks again, without the user's setting", () async {
       server.setting = 'de';
       final session = await sessionOn(signedInStore());
@@ -332,7 +367,7 @@ void main() {
 
       expect(catalogs.catalog.language, 'de');
       expect(server.paths, [
-        '/health',
+        '/api/v1/server',
         '/api/v1/locales',
         '/api/v1/locales/de/translations',
       ]);

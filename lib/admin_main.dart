@@ -18,6 +18,7 @@ Future<void> main() async {
   final session = SessionController(
     store: SecureSessionStore(),
     client: client,
+    checksApiVersion: false,
   );
   await session.load();
   final catalogs = CatalogController(

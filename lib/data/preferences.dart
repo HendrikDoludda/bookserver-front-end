@@ -9,15 +9,17 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text, the order its lists come in, whether pages show two side by side — outside the
-/// session record, so it outlasts signing out and changing servers.
+/// book's text, the order its lists come in and which way, whether pages show two side by side —
+/// outside the session record, so it outlasts signing out and changing servers.
 @immutable
 class Preferences {
   const Preferences({
     this.handedness = Handedness.right,
     this.fontPercent = 100,
     this.seriesOrder = SeriesOrder.name,
+    this._seriesDirection,
     this.bookOrder = BookOrder.readingOrder,
+    this._bookDirection,
     this.doublePages = false,
     this.bookStyle = true,
   }) : assert(
@@ -26,11 +28,18 @@ class Preferences {
              fontPercent % fontStep == 0,
        );
 
-  /// Reads what [toJson] wrote; a value it doesn't know is the default.
+  /// Reads what [toJson] wrote; a value it doesn't know is the default, and a direction it doesn't
+  /// know the way its order starts.
   factory Preferences.fromJson(Object? json) {
     if (json is! Map<String, Object?>) {
       throw const FormatException('Not preferences.');
     }
+    final directions = SortDirection.values.asNameMap();
+    final seriesOrder =
+        SeriesOrder.values.asNameMap()[json['seriesOrder']] ?? SeriesOrder.name;
+    final bookOrder =
+        BookOrder.values.asNameMap()[json['bookOrder']] ??
+        BookOrder.readingOrder;
     return Preferences(
       handedness: switch (json['handedness']) {
         'left' => Handedness.left,
@@ -44,12 +53,10 @@ class Preferences {
           percent,
         _ => 100,
       },
-      seriesOrder:
-          SeriesOrder.values.asNameMap()[json['seriesOrder']] ??
-          SeriesOrder.name,
-      bookOrder:
-          BookOrder.values.asNameMap()[json['bookOrder']] ??
-          BookOrder.readingOrder,
+      seriesOrder: seriesOrder,
+      seriesDirection: directions[json['seriesDirection']] ?? seriesOrder.start,
+      bookOrder: bookOrder,
+      bookDirection: directions[json['bookDirection']] ?? bookOrder.start,
       doublePages: json['doublePages'] == true,
       bookStyle: json['bookStyle'] != false,
     );
@@ -69,8 +76,18 @@ class Preferences {
   /// The order every library's series come in.
   final SeriesOrder seriesOrder;
 
+  final SortDirection? _seriesDirection;
+
+  /// Which way [seriesOrder] runs: the way it starts, unless set.
+  SortDirection get seriesDirection => _seriesDirection ?? seriesOrder.start;
+
   /// The order every series' books come in.
   final BookOrder bookOrder;
+
+  final SortDirection? _bookDirection;
+
+  /// Which way [bookOrder] runs: the way it starts, unless set.
+  SortDirection get bookDirection => _bookDirection ?? bookOrder.start;
 
   /// Whether pages that turn show two side by side, in a window wider than tall.
   final bool doublePages;
@@ -83,14 +100,18 @@ class Preferences {
     Handedness? handedness,
     int? fontPercent,
     SeriesOrder? seriesOrder,
+    SortDirection? seriesDirection,
     BookOrder? bookOrder,
+    SortDirection? bookDirection,
     bool? doublePages,
     bool? bookStyle,
   }) => Preferences(
     handedness: handedness ?? this.handedness,
     fontPercent: fontPercent ?? this.fontPercent,
     seriesOrder: seriesOrder ?? this.seriesOrder,
+    seriesDirection: seriesDirection ?? _seriesDirection,
     bookOrder: bookOrder ?? this.bookOrder,
+    bookDirection: bookDirection ?? _bookDirection,
     doublePages: doublePages ?? this.doublePages,
     bookStyle: bookStyle ?? this.bookStyle,
   );
@@ -99,7 +120,9 @@ class Preferences {
     'handedness': handedness.name,
     'fontPercent': fontPercent,
     'seriesOrder': seriesOrder.name,
+    'seriesDirection': seriesDirection.name,
     'bookOrder': bookOrder.name,
+    'bookDirection': bookDirection.name,
     'doublePages': doublePages,
     'bookStyle': bookStyle,
   };
@@ -110,7 +133,9 @@ class Preferences {
       other.handedness == handedness &&
       other.fontPercent == fontPercent &&
       other.seriesOrder == seriesOrder &&
+      other.seriesDirection == seriesDirection &&
       other.bookOrder == bookOrder &&
+      other.bookDirection == bookDirection &&
       other.doublePages == doublePages &&
       other.bookStyle == bookStyle;
 
@@ -119,7 +144,9 @@ class Preferences {
     handedness,
     fontPercent,
     seriesOrder,
+    seriesDirection,
     bookOrder,
+    bookDirection,
     doublePages,
     bookStyle,
   );
@@ -185,11 +212,21 @@ class PreferencesController extends ChangeNotifier {
   Future<void> setFontPercent(int percent) =>
       _change(_preferences.copyWith(fontPercent: percent));
 
-  Future<void> setSeriesOrder(SeriesOrder order) =>
-      _change(_preferences.copyWith(seriesOrder: order));
+  /// Sets the series' order, running the way it starts.
+  Future<void> setSeriesOrder(SeriesOrder order) => _change(
+    _preferences.copyWith(seriesOrder: order, seriesDirection: order.start),
+  );
 
-  Future<void> setBookOrder(BookOrder order) =>
-      _change(_preferences.copyWith(bookOrder: order));
+  Future<void> setSeriesDirection(SortDirection direction) =>
+      _change(_preferences.copyWith(seriesDirection: direction));
+
+  /// Sets the books' order, running the way it starts.
+  Future<void> setBookOrder(BookOrder order) => _change(
+    _preferences.copyWith(bookOrder: order, bookDirection: order.start),
+  );
+
+  Future<void> setBookDirection(SortDirection direction) =>
+      _change(_preferences.copyWith(bookDirection: direction));
 
   Future<void> setDoublePages(bool on) =>
       _change(_preferences.copyWith(doublePages: on));

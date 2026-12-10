@@ -74,6 +74,65 @@ void main() {
       }
     });
 
+    test('run an order the way it starts until told otherwise', () {
+      expect(const Preferences().seriesDirection, SortDirection.ascending);
+      expect(const Preferences().bookDirection, SortDirection.ascending);
+      expect(
+        const Preferences(seriesOrder: SeriesOrder.score).seriesDirection,
+        SortDirection.descending,
+      );
+      expect(
+        const Preferences(bookOrder: BookOrder.added).bookDirection,
+        SortDirection.descending,
+      );
+      expect(
+        const Preferences(seriesOrder: SeriesOrder.year),
+        const Preferences(
+          seriesOrder: SeriesOrder.year,
+          seriesDirection: SortDirection.descending,
+        ),
+      );
+    });
+
+    test('read back every direction they wrote', () {
+      for (final direction in SortDirection.values) {
+        final preferences = Preferences(
+          seriesOrder: SeriesOrder.books,
+          seriesDirection: direction,
+          bookOrder: BookOrder.title,
+          bookDirection: direction,
+        );
+        final read = Preferences.fromJson(preferences.toJson());
+        expect(read, preferences);
+        expect(read.seriesDirection, direction);
+        expect(read.bookDirection, direction);
+      }
+    });
+
+    test(
+      'read a direction they do not know, or none, as the way its order starts',
+      () {
+        for (final value in <Object?>['up', 'asc', 0, null]) {
+          final preferences = Preferences.fromJson({
+            'seriesOrder': 'added',
+            'seriesDirection': value,
+            'bookOrder': 'title',
+            'bookDirection': value,
+          });
+          expect(
+            preferences.seriesDirection,
+            SortDirection.descending,
+            reason: '$value',
+          );
+          expect(
+            preferences.bookDirection,
+            SortDirection.ascending,
+            reason: '$value',
+          );
+        }
+      },
+    );
+
     test('read an order they do not know, or none, as the default', () {
       for (final value in <Object?>['newest', 'reading_order', 1, null]) {
         final preferences = Preferences.fromJson({
@@ -261,6 +320,34 @@ void main() {
         expect(nextLaunch.preferences.bookOrder, BookOrder.title);
       },
     );
+
+    test('a direction shows at once and is kept; a new order starts the way it starts', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setSeriesDirection(SortDirection.descending);
+      await controller.setBookDirection(SortDirection.descending);
+
+      expect(controller.preferences.seriesDirection, SortDirection.descending);
+      expect(controller.preferences.bookDirection, SortDirection.descending);
+      expect(notified, 2);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.seriesDirection, SortDirection.descending);
+      expect(nextLaunch.preferences.bookDirection, SortDirection.descending);
+
+      await controller.setSeriesOrder(SeriesOrder.year);
+      await controller.setSeriesDirection(SortDirection.ascending);
+      await controller.setSeriesOrder(SeriesOrder.name);
+      await controller.setBookOrder(BookOrder.added);
+
+      expect(controller.preferences.seriesDirection, SortDirection.ascending);
+      expect(controller.preferences.bookDirection, SortDirection.descending);
+      await controller.setSeriesOrder(SeriesOrder.score);
+      expect(controller.preferences.seriesDirection, SortDirection.descending);
+    });
 
     test('two pages side by side show at once, are kept, and a launch after starts with them', () async {
       final store = MemoryPreferencesStore();

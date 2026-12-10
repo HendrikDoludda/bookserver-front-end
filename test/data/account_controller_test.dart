@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -138,6 +139,41 @@ void main() {
       expect(accountRequests(server), 2);
     },
   );
+
+  test('a server that needs an update leaves the user no admin, until it fits again', () async {
+    var tooOld = true;
+    final server = FakeServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/server' =>
+          tooOld
+              ? serverInfoAnswer(
+                  current: apiVersion - 1,
+                  oldest: apiVersion - 1,
+                )
+              : serverInfoAnswer(),
+        '/api/v1/account' => account('admin'),
+        _ => notFound(),
+      },
+    );
+    final session = await sessionOn(server, signedInStore());
+    final controller = following(session);
+    await pumpEventQueue();
+    expect(controller.status, AccountStatus.admin);
+
+    await session.checkServer();
+    await pumpEventQueue();
+
+    expect(controller.status, AccountStatus.asking);
+    expect(controller.account, isNull);
+    expect(accountRequests(server), 1);
+
+    tooOld = false;
+    await session.checkServer();
+    await pumpEventQueue();
+
+    expect(controller.status, AccountStatus.admin);
+    expect(accountRequests(server), 2);
+  });
 
   test('a failed ask leaves the user no admin', () async {
     for (final failure in [

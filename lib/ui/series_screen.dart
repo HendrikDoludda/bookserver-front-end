@@ -94,8 +94,8 @@ class _SeriesScreenState extends State<SeriesScreen> {
     return _firstIndex;
   }
 
-  /// [grid], with the A–Z bar beside it while the [series] come by name and each has its letter:
-  /// on the hand's side on a phone or tablet, on the right on a desktop.
+  /// [grid], with the A–Z bar beside it while the [series] come by name, either way, and each has
+  /// its letter: on the hand's side on a phone or tablet, on the right on a desktop.
   Widget _withLetters(Widget grid, List<Series> series) {
     final preferences = _preferences.preferences;
     if (preferences.seriesOrder != SeriesOrder.name ||
@@ -113,6 +113,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
         child: AToZBar(
           firstIndex: _firstIndexIn(series),
           onJump: _grid.jumpToIndex,
+          reversed: preferences.seriesDirection == SortDirection.descending,
         ),
       ),
     );
@@ -130,6 +131,11 @@ class _SeriesScreenState extends State<SeriesScreen> {
     _reloads.value++;
   }
 
+  void _direct(SortDirection direction) {
+    unawaited(_preferences.setSeriesDirection(direction));
+    _reloads.value++;
+  }
+
   void _filter(SeriesFilters filters) {
     setState(() => _filters = filters);
     _reloads.value++;
@@ -139,9 +145,12 @@ class _SeriesScreenState extends State<SeriesScreen> {
     context,
     session: widget.session,
     libraryId: widget.library.id,
+    libraryType: widget.library.type,
     order: _preferences.preferences.seriesOrder,
+    direction: _preferences.preferences.seriesDirection,
     filters: _filters,
     onOrder: _order,
+    onDirection: _direct,
     onFilters: _filter,
   );
 
@@ -192,6 +201,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           widget.library.id,
           sessionToken,
           order: _preferences.preferences.seriesOrder,
+          direction: _preferences.preferences.seriesDirection,
           filters: _filters,
         ),
       ),

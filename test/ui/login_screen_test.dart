@@ -151,6 +151,7 @@ void main() {
       (401, 'incorrect_credentials'): 'errors.incorrect_credentials',
       (429, 'too_many_attempts'): 'errors.too_many_attempts',
       (403, 'forbidden'): 'errors.forbidden',
+      (403, 'account_disabled'): 'errors.account_disabled',
       (400, 'a_key_this_app_does_not_know'): 'connection.unexpected_answer',
     };
     for (final MapEntry(key: (status, serverKey), value: textKey)

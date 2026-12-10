@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/server_address.dart';
@@ -30,14 +31,18 @@ void main() {
     store = MemorySessionStore();
   });
 
-  SessionController controller({bool allowHttp = true, http.Client? client}) =>
-      SessionController(
-        store: store,
-        client: client ?? server.client,
-        clock: () => now,
-        allowHttp: allowHttp,
-        platform: 'macos',
-      );
+  SessionController controller({
+    bool allowHttp = true,
+    bool checksApiVersion = true,
+    http.Client? client,
+  }) => SessionController(
+    store: store,
+    client: client ?? server.client,
+    clock: () => now,
+    allowHttp: allowHttp,
+    checksApiVersion: checksApiVersion,
+    platform: 'macos',
+  );
 
   /// Signed in as alice at 12:00, so the first session token runs out at 12:15.
   Future<SessionController> signedIn() async {
@@ -209,7 +214,7 @@ void main() {
       expect(store.connection?.deviceId, isNull);
       expect(
         server.requests.single.url.toString(),
-        'https://books.example.ts.net/health',
+        'https://books.example.ts.net/api/v1/server',
       );
     });
 
@@ -261,7 +266,7 @@ void main() {
       expect(store.connection?.server, local);
       expect(
         server.requests.single.url.toString(),
-        'http://localhost:8080/health',
+        'http://localhost:8080/api/v1/server',
       );
     });
 
@@ -290,6 +295,291 @@ void main() {
       expect(store.connection, isNull);
       expect(session.stage, isA<NeedsServer>());
     });
+
+    group('refuses a server whose API versions this app was not built for', () {
+      Future<void> expectRefused(AddressProblem problem) async {
+        final session = controller();
+
+        await expectLater(
+          session.useServer(_address),
+          throwsA(_addressProblem(problem)),
+        );
+
+        expect(store.connection, isNull);
+        expect(session.stage, isA<NeedsServer>());
+      }
+
+      test('a server too old for this app', () async {
+        server.current = apiVersion - 1;
+        server.oldest = apiVersion - 1;
+        await expectRefused(AddressProblem.serverTooOld);
+      });
+
+      test('a server that no longer serves this app', () async {
+        server.current = apiVersion + 2;
+        server.oldest = apiVersion + 1;
+        await expectRefused(AddressProblem.appTooOld);
+      });
+
+      test('a server from before the check', () async {
+        server.beforeVersions = true;
+        await expectRefused(AddressProblem.serverTooOld);
+        expect(
+          [for (final request in server.requests) request.url.path],
+          ['/api/v1/server', '/health'],
+        );
+      });
+    });
+
+    test(
+      'takes the oldest and the newest server that serve this app',
+      () async {
+        for (final (current, oldest) in [
+          (apiVersion, apiVersion - 1),
+          (apiVersion + 1, apiVersion),
+        ]) {
+          server.current = current;
+          server.oldest = oldest;
+          final session = controller();
+
+          await session.useServer(_address);
+
+          expect(session.stage, isA<LoggedOut>(), reason: '$current $oldest');
+        }
+      },
+    );
+
+    test('without the version check, takes any book server', () async {
+      for (final (current, beforeVersions) in [
+        (apiVersion - 1, false),
+        (apiVersion, true),
+      ]) {
+        server.current = current;
+        server.oldest = current;
+        server.beforeVersions = beforeVersions;
+        final session = controller(checksApiVersion: false);
+
+        await session.useServer(_address);
+
+        expect(session.stage, isA<LoggedOut>(), reason: '$current');
+      }
+    });
+
+    test('without the version check, still refuses what is none', () async {
+      final elsewhere = FakeServer(
+        (_) async => http.Response('Not found', 404),
+      );
+
+      await expectLater(
+        controller(
+          client: elsewhere.client,
+          checksApiVersion: false,
+        ).useServer(_address),
+        throwsA(_addressProblem(AddressProblem.notABookserver)),
+      );
+    });
+  });
+
+  group('checkServer', () {
+    SessionTokens firstTokens() => SessionTokens(
+      sessionToken: 'session-1',
+      sessionExpiresAt: now.add(const Duration(minutes: 15)),
+      refreshToken: 'refresh-1',
+      refreshExpiresAt: now.add(const Duration(days: 30)),
+      deviceId: _deviceId,
+    );
+
+    /// A controller loaded from a record of [_origin], signed in unless [signedIn] is false.
+    Future<SessionController> loaded({
+      bool signedIn = true,
+      bool checksApiVersion = true,
+      http.Client? client,
+    }) async {
+      store.connection = StoredConnection(
+        server: _origin,
+        deviceId: _deviceId,
+        tokens: signedIn ? firstTokens() : null,
+      );
+      final session = controller(
+        checksApiVersion: checksApiVersion,
+        client: client,
+      );
+      await session.load();
+      return session;
+    }
+
+    void serverTooOld() {
+      server.current = apiVersion - 1;
+      server.oldest = apiVersion - 1;
+    }
+
+    void serverFits() {
+      server.current = apiVersion;
+      server.oldest = apiVersion;
+    }
+
+    Matcher updateNeeded(AddressProblem problem) => isA<UpdateNeeded>()
+        .having((s) => s.server, 'server', _origin)
+        .having((s) => s.problem, 'problem', problem);
+
+    test('a server that serves this app changes nothing', () async {
+      final session = await loaded();
+      var told = 0;
+      session.addListener(() => told++);
+
+      await session.checkServer();
+
+      expect(session.stage, isA<LoggedIn>());
+      expect(told, 0);
+      final request = server.requests.single;
+      expect(request.url.path, '/api/v1/server');
+      expect(request.headers.containsKey('authorization'), isFalse);
+    });
+
+    test('a server too old needs an update in place of the signed-in app, keeping the session', () async {
+      serverTooOld();
+      final session = await loaded();
+      var told = 0;
+      session.addListener(() => told++);
+
+      await session.checkServer();
+
+      expect(session.stage, updateNeeded(AddressProblem.serverTooOld));
+      expect(told, 1);
+      expect(store.connection?.server, _origin);
+      expect(store.connection?.deviceId, _deviceId);
+      expect(store.connection?.tokens?.refreshToken, 'refresh-1');
+    });
+
+    test('an app too old needs an update in place of the login', () async {
+      server.current = apiVersion + 1;
+      server.oldest = apiVersion + 1;
+      final session = await loaded(signedIn: false);
+
+      await session.checkServer();
+
+      expect(session.stage, updateNeeded(AddressProblem.appTooOld));
+      expect(store.connection?.server, _origin);
+      expect(store.connection?.tokens, isNull);
+    });
+
+    test('a server from before the check is too old', () async {
+      server.beforeVersions = true;
+      final session = await loaded();
+
+      await session.checkServer();
+
+      expect(session.stage, updateNeeded(AddressProblem.serverTooOld));
+    });
+
+    test('once the server fits again, the stage the record says', () async {
+      serverTooOld();
+      final signedIn = await loaded();
+      await signedIn.checkServer();
+      expect(signedIn.stage, isA<UpdateNeeded>());
+
+      serverFits();
+      await signedIn.checkServer();
+
+      expect(
+        signedIn.stage,
+        isA<LoggedIn>().having((s) => s.server, 'server', _origin),
+      );
+      expect(store.connection?.tokens?.refreshToken, 'refresh-1');
+
+      serverTooOld();
+      final signedOut = await loaded(signedIn: false);
+      await signedOut.checkServer();
+      serverFits();
+      await signedOut.checkServer();
+
+      expect(
+        signedOut.stage,
+        isA<LoggedOut>()
+            .having((s) => s.server, 'server', _origin)
+            .having((s) => s.endedKey, 'endedKey', isNull),
+      );
+    });
+
+    test('a server out of reach changes nothing', () async {
+      server.offline = true;
+      final session = await loaded();
+
+      await session.checkServer();
+
+      expect(session.stage, isA<LoggedIn>());
+
+      server.offline = false;
+      serverTooOld();
+      await session.checkServer();
+      server.offline = true;
+      await session.checkServer();
+
+      expect(session.stage, updateNeeded(AddressProblem.serverTooOld));
+    });
+
+    test('anything else answering there changes nothing', () async {
+      final elsewhere = FakeServer(
+        (_) async => http.Response('Not found', 404),
+      );
+      final session = await loaded(client: elsewhere.client);
+
+      await session.checkServer();
+
+      expect(session.stage, isA<LoggedIn>());
+    });
+
+    test('asks nothing without a server', () async {
+      final session = controller();
+      await session.load();
+
+      await session.checkServer();
+
+      expect(session.stage, isA<NeedsServer>());
+      expect(server.requests, isEmpty);
+    });
+
+    test('asks nothing without the version check', () async {
+      serverTooOld();
+      final session = await loaded(checksApiVersion: false);
+
+      await session.checkServer();
+
+      expect(session.stage, isA<LoggedIn>());
+      expect(server.requests, isEmpty);
+    });
+
+    test('drops the answer for a server no longer kept', () async {
+      serverTooOld();
+      final session = await loaded();
+      server.serverInfoArrives = Completer();
+
+      final checking = session.checkServer();
+      await pumpEventQueue();
+      await session.forgetServer();
+      server.serverInfoArrives!.complete();
+      await checking;
+
+      expect(session.stage, isA<NeedsServer>());
+    });
+
+    test(
+      'a sign-in while the check is on its way still needs the update',
+      () async {
+        serverTooOld();
+        final session = await loaded(signedIn: false);
+        server.serverInfoArrives = Completer();
+
+        final checking = session.checkServer();
+        await pumpEventQueue();
+        await session.logIn('alice', 'correct horse battery');
+        expect(session.stage, isA<LoggedIn>());
+        server.serverInfoArrives!.complete();
+        await checking;
+
+        expect(session.stage, updateNeeded(AddressProblem.serverTooOld));
+      },
+    );
   });
 
   group('logIn', () {
@@ -859,6 +1149,15 @@ class _BookServer {
 
   bool offline = false;
   bool refuseSessionTokens = false;
+
+  /// The API versions `GET /api/v1/server` answers, unless [beforeVersions]: then it answers 404,
+  /// as a server from before that route does.
+  int current = apiVersion;
+  int oldest = apiVersion;
+  bool beforeVersions = false;
+
+  /// Holds the answer to `GET /api/v1/server`.
+  Completer<void>? serverInfoArrives;
   http.Response? loginAnswer;
   http.Response? signUpAnswer;
   Future<void> Function()? beforeLibraries;
@@ -884,6 +1183,11 @@ class _BookServer {
       throw const SocketException('Network is unreachable');
     }
     switch (request.url.path) {
+      case '/api/v1/server':
+        await serverInfoArrives?.future;
+        return beforeVersions
+            ? jsonAnswer({'error': 'not_found'}, 404)
+            : serverInfoAnswer(current: current, oldest: oldest);
       case '/health':
         return http.Response('pong', 200);
       case '/api/v1/auth/login':

@@ -26,9 +26,10 @@ import 'package:material_ui/material_ui.dart';
 
 /// A series' books, in the order the device keeps and through the filter chosen while the screen
 /// is open, with the [libraries] to switch to beside them, and above them the series' cover, its
-/// name and what is known about it, also when the filter leaves no books. Each book shows how far the user has read it; a long press marks it read or unread, and
+/// name, the users' own scores for it and what is known about it, also when the filter leaves no
+/// books. Each book shows how far the user has read it; a long press marks it read or unread, and
 /// lets an admin edit it. A bookmark in the top bar puts the series on the user's plan to read, or
-/// takes it off.
+/// takes it off; the user's score is set, changed and removed under the name.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -82,6 +83,16 @@ class _BooksScreenState extends State<BooksScreen> {
   /// bookmark as that change left it.
   var _planChanges = 0;
 
+  /// The users' scores for the series, as the latest load or change left them; null until a load
+  /// is in.
+  SeriesScores? _scores;
+
+  /// Whether a change to the user's score is on its way to the server.
+  var _scoring = false;
+
+  /// Counts the changes to the score made here, as [_planChanges] counts the plan's.
+  var _scoreChanges = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -99,6 +110,11 @@ class _BooksScreenState extends State<BooksScreen> {
     _reloads.value++;
   }
 
+  void _direct(SortDirection direction) {
+    unawaited(_preferences.setBookDirection(direction));
+    _reloads.value++;
+  }
+
   void _filter(ReadFilter read) {
     setState(() => _readFilter = read);
     _reloads.value++;
@@ -107,8 +123,10 @@ class _BooksScreenState extends State<BooksScreen> {
   void _showOptions() => showBookOptions(
     context,
     order: _preferences.preferences.bookOrder,
+    direction: _preferences.preferences.bookDirection,
     read: _readFilter,
     onOrder: _order,
+    onDirection: _direct,
     onRead: _filter,
   );
 
@@ -124,6 +142,7 @@ class _BooksScreenState extends State<BooksScreen> {
   Future<List<Book>> _load() async {
     final load = ++_loads;
     final planChanges = _planChanges;
+    final scoreChanges = _scoreChanges;
     final (series, books) = await widget.session.authorized((
       api,
       sessionToken,
@@ -135,6 +154,7 @@ class _BooksScreenState extends State<BooksScreen> {
           widget.series.id,
           sessionToken,
           order: _preferences.preferences.bookOrder,
+          direction: _preferences.preferences.bookDirection,
           read: _readFilter,
         ),
       );
@@ -144,6 +164,9 @@ class _BooksScreenState extends State<BooksScreen> {
         _details = series;
         if (planChanges == _planChanges) {
           _planned = series.planned;
+        }
+        if (scoreChanges == _scoreChanges) {
+          _scores = series.scores;
         }
       });
     }
@@ -181,6 +204,40 @@ class _BooksScreenState extends State<BooksScreen> {
     }
   }
 
+  /// Offers the scores 1 to 10, and Remove once the user gave one; stores the choice and shows the
+  /// scores the server then has. A change it refuses says so.
+  Future<void> _changeScore() async {
+    final mine = _scores?.mine;
+    final choice = await chooseScore(context, current: mine);
+    if (choice == null || choice.score == mine || !mounted) {
+      return;
+    }
+    // Taken before the wait: the screen may be gone by the time the change fails.
+    final messenger = ScaffoldMessenger.of(context);
+    final notSaved = context.t('browse.my_score_not_saved');
+    setState(() => _scoring = true);
+    try {
+      final scores = await widget.session.authorized(
+        (api, sessionToken) => BrowseApi(api)
+            .setMyScore(widget.series.id, sessionToken, score: choice.score),
+      );
+      if (mounted) {
+        setState(() {
+          _scores = scores;
+          _scoreChanges++;
+        });
+      }
+    } on Exception {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(notSaved)));
+    } finally {
+      if (mounted) {
+        setState(() => _scoring = false);
+      }
+    }
+  }
+
   Future<void> _read(Book book) async {
     await openBook(
       context,
@@ -200,6 +257,13 @@ class _BooksScreenState extends State<BooksScreen> {
       session: session,
       series: _details ?? widget.series,
       heading: context.t(booksHeadingKey(widget.library.type)),
+      scores: switch (_scores) {
+        final scores? => ScoresLine(
+          scores: scores,
+          onChange: _scoring ? null : _changeScore,
+        ),
+        null => null,
+      },
     );
     return ListScreen<Book>(
       title: widget.series.name,
@@ -287,19 +351,21 @@ String booksHeadingKey(LibraryType type) => switch (type) {
   LibraryType.others => 'browse.volumes',
 };
 
-/// The top of a series' screen: its cover beside its name and what is known about it — above
-/// them in a narrow window — then [heading] over a divider.
+/// The top of a series' screen: its cover beside its name, [scores] and what is known about it —
+/// above them in a narrow window — then [heading] over a divider.
 class SeriesHeader extends StatelessWidget {
   const SeriesHeader({
     super.key,
     required this.session,
     required this.series,
     required this.heading,
+    this.scores,
   });
 
   final SessionController session;
   final Series series;
   final String heading;
+  final Widget? scores;
 
   @override
   Widget build(BuildContext context) {
@@ -313,6 +379,7 @@ class SeriesHeader extends StatelessWidget {
       spacing: Spacing.small,
       children: [
         Text(series.name, style: theme.textTheme.titleLarge),
+        ?scores,
         ?SeriesDetails.of(series),
       ],
     );
@@ -345,6 +412,76 @@ class SeriesHeader extends StatelessWidget {
     );
   }
 }
+
+/// The users' own scores for a series: the signed-in user's as a button that changes it — or
+/// gives one — through [onChange], disabled while null, and beside it every user's averaged with
+/// how many scored, once anyone has. The online source's score shows apart, among the details.
+class ScoresLine extends StatelessWidget {
+  const ScoresLine({super.key, required this.scores, required this.onChange});
+
+  final SeriesScores scores;
+  final VoidCallback? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = scores.mine;
+    return Wrap(
+      spacing: Spacing.medium,
+      runSpacing: Spacing.small,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          onPressed: onChange,
+          icon: Icon(mine == null ? Icons.star_border : Icons.star),
+          label: Text(
+            mine == null
+                ? context.t('browse.my_score_add')
+                : context.t('browse.my_score', {'score': context.number(mine)}),
+          ),
+        ),
+        if (scores.average case final average?)
+          Text(
+            '${context.t('browse.average_score', {'average': context.number(average)})} · ${context.plural('browse.score_count', scores.count)}',
+          ),
+      ],
+    );
+  }
+}
+
+/// Offers the scores 1 to 10, [current] chosen, and Remove when there is one: a record holds the
+/// score picked, or null for Remove; the answer is null when the user picked nothing.
+Future<({int? score})?> chooseScore(
+  BuildContext context, {
+  required int? current,
+}) => showDialog<({int? score})>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(context.t('browse.my_score_choose')),
+    content: Wrap(
+      spacing: Spacing.small,
+      runSpacing: Spacing.small,
+      children: [
+        for (var score = 1; score <= 10; score++)
+          ChoiceChip(
+            label: Text(context.number(score)),
+            selected: score == current,
+            onSelected: (_) => Navigator.pop(context, (score: score)),
+          ),
+      ],
+    ),
+    actions: [
+      if (current != null)
+        TextButton(
+          onPressed: () => Navigator.pop(context, (score: null)),
+          child: Text(context.t('browse.my_score_remove')),
+        ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.t('manage.cancel')),
+      ),
+    ],
+  ),
+);
 
 const _descriptionLines = 4;
 

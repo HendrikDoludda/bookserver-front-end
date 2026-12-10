@@ -66,7 +66,12 @@ void main() {
     await tapAndSettle(tester, button('password_reset.send'));
   }
 
-  testWidgets('the button waits for an address', (tester) async {
+  Finder haveCodeButton() => find.widgetWithText(
+    OutlinedButton,
+    english.text('password_reset.have_code'),
+  );
+
+  testWidgets('both buttons wait for an address', (tester) async {
     await atForgotPassword(tester, resetServer());
 
     expect(
@@ -77,7 +82,60 @@ void main() {
       tester.widget<FilledButton>(button('password_reset.send')).onPressed,
       isNull,
     );
+    expect(tester.widget<OutlinedButton>(haveCodeButton()).onPressed, isNull);
   });
+
+  testWidgets(
+    '"I have a code" asks for no mail: it goes straight to the code, says it came from the admin, and resets',
+    (tester) async {
+      final server = resetServer();
+      await atForgotPassword(tester, server);
+
+      await tester.enterText(
+        field('password_reset.email'),
+        ' alice@example.com ',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, haveCodeButton());
+
+      expect(
+        server.requests.where(
+          (r) => r.url.path == '/api/v1/auth/password_reset',
+        ),
+        isEmpty,
+      );
+      expect(find.byType(ResetPasswordScreen), findsOneWidget);
+      expect(
+        find.text(english.text('password_reset.handed_explanation')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(english.text('password_reset.new_explanation')),
+        findsNothing,
+      );
+
+      await tester.enterText(field('password_reset.code'), 'K7M2QX9P');
+      await tester.enterText(
+        field('password_reset.new_password'),
+        'a new password 123',
+      );
+      await tester.enterText(
+        field('password_reset.new_password_repeat'),
+        'a new password 123',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, button('password_reset.submit'));
+
+      expect(lastBody(server, '/api/v1/auth/password_reset/confirm'), {
+        'email': 'alice@example.com',
+        'code': 'K7M2QX9P',
+        'new_password': 'a new password 123',
+        'new_password_repeat': 'a new password 123',
+      });
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.text(english.text('password_reset.done')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'a code to the address, a new password, and back to the login with the address filled in',
@@ -135,18 +193,28 @@ void main() {
     expect(find.text(english.text('password_reset.done')), findsNothing);
   });
 
-  testWidgets('a server without email says so', (tester) async {
-    await atForgotPassword(
-      tester,
-      resetServer(() => jsonAnswer({'error': 'email_not_configured'}, 503)),
-    );
+  testWidgets(
+    'a server without email says so, and points to a code from its admin',
+    (tester) async {
+      await atForgotPassword(
+        tester,
+        resetServer(() => jsonAnswer({'error': 'email_not_configured'}, 503)),
+      );
 
-    await sendCodeTo(tester, 'alice@example.com');
+      await sendCodeTo(tester, 'alice@example.com');
 
-    expect(
-      find.text(english.text('errors.email_not_configured')),
-      findsOneWidget,
-    );
-    expect(find.byType(ResetPasswordScreen), findsNothing);
-  });
+      expect(
+        find.text(english.text('password_reset.no_email')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(english.text('errors.email_not_configured')),
+        findsNothing,
+      );
+      expect(find.byType(ResetPasswordScreen), findsNothing);
+
+      await tapAndSettle(tester, haveCodeButton());
+      expect(find.byType(ResetPasswordScreen), findsOneWidget);
+    },
+  );
 }

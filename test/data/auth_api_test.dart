@@ -31,38 +31,128 @@ void main() {
         deviceId: deviceId,
       );
 
-  group('isBookserver', () {
-    test('is true when /health answers pong', () async {
-      for (final body in ['pong', 'pong\n']) {
-        final server = FakeServer((_) async => http.Response(body, 200));
-        expect(await apiFor(server).isBookserver(), isTrue, reason: body);
-        expect(server.requests.single.method, 'GET');
-        expect(server.requests.single.url.path, '/health');
-      }
+  group('serverInfo', () {
+    test('answers the API versions a book server serves', () async {
+      final server = FakeServer(
+        (_) async => serverInfoAnswer(current: 7, oldest: 3),
+      );
+
+      expect(
+        await apiFor(server).serverInfo(),
+        isA<Bookserver>()
+            .having((s) => s.current, 'current', 7)
+            .having((s) => s.oldest, 'oldest', 3),
+      );
+      final request = server.requests.single;
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/server');
+      expect(request.headers.containsKey('authorization'), isFalse);
     });
 
-    test('is false for any other answer', () async {
-      for (final answer in [
+    test("leaves out the release version a signed-in caller gets", () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({
+          'name': 'bookserver',
+          'api': {'current': 2, 'oldest': 1},
+          'version': '1.0.0',
+        }),
+      );
+
+      expect(await apiFor(server).serverInfo(), isA<Bookserver>());
+    });
+
+    test(
+      'a 404 there and pong on /health is a server from before it',
+      () async {
+        for (final pong in ['pong', 'pong\n']) {
+          final server = FakeServer(
+            (request) async => request.url.path == '/health'
+                ? http.Response(pong, 200)
+                : jsonAnswer({'error': 'not_found'}, 404),
+          );
+
+          expect(
+            await apiFor(server).serverInfo(),
+            isA<OldBookserver>(),
+            reason: pong,
+          );
+          expect(
+            [for (final request in server.requests) request.url.path],
+            ['/api/v1/server', '/health'],
+          );
+        }
+      },
+    );
+
+    test('a 404 there and no pong on /health is something else', () async {
+      for (final health in [
         http.Response('OK', 200),
-        http.Response('<html>', 404),
         jsonAnswer({'error': 'not_found'}, 404),
-        http.Response('', 301),
+        http.Response('<html>', 404),
       ]) {
-        final server = FakeServer((_) async => answer);
+        final server = FakeServer(
+          (request) async => request.url.path == '/health'
+              ? health
+              : jsonAnswer({'error': 'not_found'}, 404),
+        );
+
         expect(
-          await apiFor(server).isBookserver(),
-          isFalse,
-          reason: '${answer.statusCode} ${answer.body}',
+          await apiFor(server).serverInfo(),
+          isA<NotABookserver>(),
+          reason: '${health.statusCode} ${health.body}',
         );
       }
     });
+
+    test(
+      'any other answer is something else, without asking /health',
+      () async {
+        for (final answer in [
+          jsonAnswer({
+            'name': 'otherserver',
+            'api': {'current': 1, 'oldest': 1},
+          }),
+          jsonAnswer({'name': 'bookserver'}),
+          jsonAnswer({
+            'name': 'bookserver',
+            'api': {'current': '1', 'oldest': '1'},
+          }),
+          jsonAnswer(['bookserver']),
+          http.Response('<html>', 200),
+          http.Response('Not found', 404),
+          jsonAnswer({'error': 'internal_error'}, 500),
+          http.Response('', 301),
+        ]) {
+          final server = FakeServer((_) async => answer);
+
+          expect(
+            await apiFor(server).serverInfo(),
+            isA<NotABookserver>(),
+            reason: '${answer.statusCode} ${answer.body}',
+          );
+          expect(server.requests.single.url.path, '/api/v1/server');
+        }
+      },
+    );
 
     test('throws a ConnectionException when nothing answers', () async {
       final server = FakeServer(
         (_) async => throw const SocketException('Connection refused'),
       );
       await expectLater(
-        apiFor(server).isBookserver(),
+        apiFor(server).serverInfo(),
+        throwsA(isA<ConnectionException>()),
+      );
+    });
+
+    test('throws a ConnectionException when /health goes unanswered', () async {
+      final server = FakeServer(
+        (request) async => request.url.path == '/health'
+            ? throw const SocketException('Connection reset')
+            : jsonAnswer({'error': 'not_found'}, 404),
+      );
+      await expectLater(
+        apiFor(server).serverInfo(),
         throwsA(isA<ConnectionException>()),
       );
     });

@@ -12,6 +12,7 @@ import 'package:bookserver/ui/form_page.dart';
 import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/manage/manage_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/update_needed_screen.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -97,6 +98,10 @@ class _AdminAppState extends State<AdminApp> {
                 canChangeServer: false,
               ),
             LoggedIn() => _signedIn(),
+            UpdateNeeded(:final problem) => UpdateNeededScreen(
+              session: widget.session,
+              problem: problem,
+            ),
           },
         ),
       ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bookserver/app.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
     client: client,
   );
   await session.load();
+  unawaited(session.checkServer());
   final catalogs = CatalogController(
     builtIn: english,
     store: FileCatalogStore(),

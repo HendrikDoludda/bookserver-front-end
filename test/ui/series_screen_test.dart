@@ -431,6 +431,125 @@ void main() {
     ]);
   });
 
+  testWidgets('a library opens running the way the device keeps', (
+    tester,
+  ) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(
+          seriesOrder: SeriesOrder.score,
+          seriesDirection: SortDirection.ascending,
+        ),
+    );
+    await preferences.load();
+    final server = filteringServer((_) => series({4: 'alpha'}));
+    await openManga(tester, server, preferences: preferences);
+    await tester.pumpAndSettle();
+
+    expect(seriesQueries(server), [
+      {'sort': 'score', 'direction': 'asc'},
+    ]);
+  });
+
+  testWidgets('the sheet offers year, volumes and score; a new order starts its own way, and the toggle '
+      'turns it', (tester) async {
+    final store = MemoryPreferencesStore();
+    final server = filteringServer((_) => series({4: 'alpha'}));
+    await openManga(
+      tester,
+      server,
+      preferences: PreferencesController(store: store),
+    );
+    await tester.pumpAndSettle();
+    Set<SortDirection> shown() => tester
+        .widget<SegmentedButton<SortDirection>>(
+          find.byType(SegmentedButton<SortDirection>),
+        )
+        .selected;
+    Future<void> turn(String key) async {
+      final segment = find.text(english.text(key));
+      await tester.ensureVisible(segment);
+      await tester.pumpAndSettle();
+      await tester.tap(segment);
+      await tester.pumpAndSettle();
+    }
+
+    await openOptions(tester);
+    expect(shown(), {SortDirection.ascending});
+    expect(
+      find.widgetWithText(ChoiceChip, english.text('browse.issues')),
+      findsNothing,
+    );
+    await choose(tester, english.text('browse.sort_year'));
+    expect(shown(), {SortDirection.descending});
+    await turn('browse.sort_ascending');
+    await choose(tester, english.text('browse.volumes'));
+    await choose(tester, english.text('browse.sort_score'));
+    await turn('browse.sort_ascending');
+    await choose(tester, english.text('browse.sort_my_score'));
+    expect(shown(), {SortDirection.descending});
+    await turn('browse.sort_ascending');
+    await choose(tester, english.text('browse.sort_name'));
+    expect(shown(), {SortDirection.ascending});
+    await turn('browse.sort_descending');
+
+    expect(seriesQueries(server), [
+      <String, String>{},
+      {'sort': 'year'},
+      {'sort': 'year', 'direction': 'asc'},
+      {'sort': 'books'},
+      {'sort': 'score'},
+      {'sort': 'score', 'direction': 'asc'},
+      {'sort': 'my_score'},
+      {'sort': 'my_score', 'direction': 'asc'},
+      <String, String>{},
+      {'direction': 'desc'},
+    ]);
+    expect(store.preferences?.seriesOrder, SeriesOrder.name);
+    expect(store.preferences?.seriesDirection, SortDirection.descending);
+  });
+
+  testWidgets("a comics library's order by number of books is Issues", (
+    tester,
+  ) async {
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries' => jsonAnswer([
+          {
+            'id': 3,
+            'name': 'Comics',
+            'series_count': 1,
+            'library_type': 'comics',
+          },
+        ]),
+        '/api/v1/libraries/3/series' => series({4: 'alpha'}),
+        '/api/v1/libraries/3/tags' ||
+        '/api/v1/libraries/3/authors' => jsonAnswer([]),
+        _ => notFound(),
+      },
+    );
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: server,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(cardNamed('Comics'));
+    await tester.pumpAndSettle();
+
+    await openOptions(tester);
+
+    expect(
+      find.widgetWithText(ChoiceChip, english.text('browse.issues')),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(ChoiceChip, english.text('browse.volumes')),
+      findsNothing,
+    );
+  });
+
   testWidgets(
     "the sheet offers the library's tags and authors, and each choice filters at once",
     (tester) async {
@@ -546,9 +665,13 @@ void main() {
     );
     expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsNothing);
 
-    await tester.tap(
-      find.widgetWithText(TextButton, english.text('browse.reload')),
+    final reload = find.widgetWithText(
+      TextButton,
+      english.text('browse.reload'),
     );
+    await tester.ensureVisible(reload);
+    await tester.pumpAndSettle();
+    await tester.tap(reload);
     await tester.pumpAndSettle();
 
     expect(find.text(english.text('browse.filters_not_loaded')), findsNothing);
@@ -653,6 +776,35 @@ void main() {
     await closeOptions(tester);
 
     expect(find.byType(AToZBar), findsOneWidget);
+  });
+
+  testWidgets('names Z to A keep the A–Z bar, its letters reversed', (
+    tester,
+  ) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(
+          seriesDirection: SortDirection.descending,
+        ),
+    );
+    await preferences.load();
+    await openManga(
+      tester,
+      filteringServer((_) => letteredSeries(eightLetters)),
+      preferences: preferences,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<AToZBar>(find.byType(AToZBar)).reversed, isTrue);
+    expect(
+      tester.getTopLeft(find.text('Z')).dy,
+      lessThan(tester.getTopLeft(find.text('A')).dy),
+    );
+
+    await preferences.setSeriesDirection(SortDirection.ascending);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<AToZBar>(find.byType(AToZBar)).reversed, isFalse);
   });
 
   testWidgets('no A–Z bar from a server that sends no letters', (tester) async {

@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/app_frame.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
+import 'package:bookserver/ui/update_needed_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_server.dart';
@@ -177,6 +183,138 @@ void main() {
             .withTokens(SessionTokens.fromJson(tokensJson())),
       );
       expect(find.text(english.text('home.title')), findsOneWidget);
+    });
+  });
+
+  group("at start, a server that doesn't fit the app", () {
+    Finder text(String key) => find.text(english.text(key));
+    Finder tryAgain() =>
+        find.widgetWithText(FilledButton, english.text('server.try_again'));
+
+    /// Starts the app on a stored record of [testOrigin], signed in unless [signedIn] is false,
+    /// on a server that serves the API versions [versions] gives, as `main()` does.
+    Future<void> startOn(
+      WidgetTester tester,
+      (int, int)? Function() versions, {
+      bool signedIn = true,
+    }) async {
+      final stored = StoredConnection(server: testOrigin);
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: MemorySessionStore()
+          ..connection = signedIn
+              ? stored.withTokens(SessionTokens.fromJson(tokensJson()))
+              : stored,
+        server: FakeServer(
+          (request) async => switch ((request.url.path, versions())) {
+            ('/api/v1/server', (final current, final oldest)) =>
+              serverInfoAnswer(current: current, oldest: oldest),
+            ('/api/v1/server', null) => throw const SocketException(
+              'Network is unreachable',
+            ),
+            ('/api/v1/libraries', _) => jsonAnswer([
+              {'id': 3, 'name': 'Manga', 'series_count': 1},
+            ]),
+            _ => notFound(),
+          },
+        ),
+        checkServer: true,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'too old: says to update the server in place of the home screen',
+      (tester) async {
+        await startOn(tester, () => (apiVersion - 1, apiVersion - 1));
+
+        expect(find.byType(UpdateNeededScreen), findsOneWidget);
+        expect(text('server.update_server'), findsOneWidget);
+        expect(text('home.title'), findsNothing);
+        expect(find.byType(BackButton), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'one that no longer serves it: says to update the app in place of the login',
+      (tester) async {
+        await startOn(
+          tester,
+          () => (apiVersion + 1, apiVersion + 1),
+          signedIn: false,
+        );
+
+        expect(text('server.update_app'), findsOneWidget);
+        expect(text('login.username_or_email'), findsNothing);
+      },
+    );
+
+    testWidgets('Try again asks again, and goes on once the server fits', (
+      tester,
+    ) async {
+      var versions = (apiVersion - 1, apiVersion - 1);
+      await startOn(tester, () => versions);
+      expect(text('server.update_server'), findsOneWidget);
+
+      await tester.tap(tryAgain());
+      await tester.pumpAndSettle();
+      expect(text('server.update_server'), findsOneWidget);
+
+      versions = (apiVersion, apiVersion);
+      await tester.tap(tryAgain());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(UpdateNeededScreen), findsNothing);
+      expect(text('home.title'), findsOneWidget);
+      expect(cardNamed('Manga'), findsOneWidget);
+    });
+
+    testWidgets('Try again shows that it is busy', (tester) async {
+      final answer = Completer<http.Response>();
+      var held = false;
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: signedInStore(),
+        server: FakeServer((request) async {
+          if (request.url.path != '/api/v1/server') {
+            return notFound();
+          }
+          return held
+              ? answer.future
+              : serverInfoAnswer(
+                  current: apiVersion - 1,
+                  oldest: apiVersion - 1,
+                );
+        }),
+        checkServer: true,
+      );
+      await tester.pumpAndSettle();
+      held = true;
+
+      await tester.tap(tryAgain());
+      await tester.pump();
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.widget<FilledButton>(tryAgain()).onPressed, isNull);
+
+      answer.complete(
+        serverInfoAnswer(current: apiVersion - 1, oldest: apiVersion - 1),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(tester.widget<FilledButton>(tryAgain()).onPressed, isNotNull);
+    });
+
+    testWidgets('out of reach: the home screen, offline as before', (
+      tester,
+    ) async {
+      await startOn(tester, () => null);
+
+      expect(find.byType(UpdateNeededScreen), findsNothing);
+      expect(text('home.title'), findsOneWidget);
     });
   });
 

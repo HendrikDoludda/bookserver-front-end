@@ -7,10 +7,11 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Every account on the server, to make one an admin or a member, or to mark its email address
-/// as verified.
+/// Every account on the server, to make one an admin or a member, to mark its email address as
+/// verified, and to disable, delete or help another account that can't sign in.
 class ManageUsersScreen extends StatefulWidget {
   const ManageUsersScreen({
     super.key,
@@ -28,11 +29,28 @@ class ManageUsersScreen extends StatefulWidget {
   State<ManageUsersScreen> createState() => _ManageUsersScreenState();
 }
 
-enum _Change { makeAdmin, makeMember, markEmailVerified }
+enum _Action {
+  makeAdmin('manage.make_admin'),
+  makeMember('manage.make_member'),
+  markEmailVerified('manage.mark_email_verified'),
+  turnOffTwoFactor('manage.turn_off_two_factor'),
+  resetPassword('manage.reset_password'),
+  disable('manage.disable_user'),
+  enable('manage.enable_user'),
+  delete('manage.delete_user');
+
+  const _Action(this.textKey);
+
+  /// Its name in a row's menu.
+  final String textKey;
+}
 
 class _ManageUsersScreenState extends State<ManageUsersScreen> {
   /// Each account as a change answered it since the list loaded, by id, shown in place of its row.
   final _changed = <int, ManagedUser>{};
+
+  /// The accounts deleted since the list loaded, left out of it.
+  final _deleted = <int>{};
   var _changing = false;
 
   // Taken once: an account asked for again that fails is forgotten, and demoting yourself must
@@ -47,57 +65,140 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
   Future<List<ManagedUser>> _load() async {
     final changedBefore = Map.of(_changed);
+    final deletedBefore = Set.of(_deleted);
     final users = await widget.session.authorized(
       (api, token) => UsersApi(api).users(token),
     );
     // A change answered before this load started is in the list it answers; one answered while it
     // ran may not be.
     _changed.removeWhere((id, user) => identical(changedBefore[id], user));
+    _deleted.removeAll(deletedBefore);
     return users;
   }
 
-  Future<void> _change(ManagedUser user, _Change change) async {
-    final yourself = user.id == _yourId;
-    if (change == _Change.makeMember && yourself) {
-      final confirmed = await confirmDelete(
+  Future<void> _choose(ManagedUser user, _Action action) async {
+    if (!await _confirmed(user, action) || !mounted) {
+      return;
+    }
+    final id = user.id;
+    switch (action) {
+      case _Action.makeAdmin:
+        await _change(user, (users, t) => users.changeRole(t, id, admin: true));
+      case _Action.makeMember:
+        await _change(
+          user,
+          (users, t) => users.changeRole(t, id, admin: false),
+        );
+      case _Action.markEmailVerified:
+        await _change(user, (users, t) => users.markEmailVerified(t, id));
+      case _Action.turnOffTwoFactor:
+        await _change(user, (users, t) => users.turnOffTwoFactor(t, id));
+      case _Action.disable:
+        await _change(
+          user,
+          (users, t) => users.setDisabled(t, id, disabled: true),
+        );
+      case _Action.enable:
+        await _change(
+          user,
+          (users, t) => users.setDisabled(t, id, disabled: false),
+        );
+      case _Action.delete:
+        if (await _send((users, t) => users.delete(t, id)) != null && mounted) {
+          setState(() => _deleted.add(id));
+        }
+      case _Action.resetPassword:
+        if (await _send((users, t) => users.resetCode(t, id))
+            case (final code,)? when mounted) {
+          await showDialog<void>(
+            context: context,
+            // Only Done closes it: a tap beside it would lose a code shown only once.
+            barrierDismissible: false,
+            builder: (_) => _ResetCodeDialog(user: user, code: code),
+          );
+        }
+    }
+  }
+
+  /// Asks first where [action] can't be taken back, or locks you out of Manage.
+  Future<bool> _confirmed(ManagedUser user, _Action action) async {
+    final values = {'username': user.username};
+    return switch (action) {
+      _Action.makeMember when user.id == _yourId => confirmDelete(
         context,
         titleKey: 'manage.demote_yourself_question',
         explanationKey: 'manage.demote_yourself_explanation',
         confirmKey: 'manage.demote_yourself',
-      );
-      if (!confirmed || !mounted) {
-        return;
-      }
-    }
+      ),
+      _Action.disable => confirmDelete(
+        context,
+        titleKey: 'manage.disable_user_question',
+        explanationKey: 'manage.disable_user_explanation',
+        confirmKey: 'manage.disable_user_confirm',
+        values: values,
+      ),
+      _Action.delete => confirmDelete(
+        context,
+        titleKey: 'manage.delete_user_question',
+        explanationKey: 'manage.delete_user_explanation',
+        values: values,
+      ),
+      _Action.turnOffTwoFactor => confirmDelete(
+        context,
+        titleKey: 'manage.turn_off_two_factor_question',
+        explanationKey: 'manage.turn_off_two_factor_explanation',
+        confirmKey: 'manage.turn_off_two_factor_confirm',
+        values: values,
+      ),
+      _Action.makeAdmin ||
+      _Action.makeMember ||
+      _Action.markEmailVerified ||
+      _Action.resetPassword ||
+      _Action.enable => true,
+    };
+  }
+
+  /// Sends a change the server answers with the account as it is now, which replaces its row.
+  Future<void> _change(
+    ManagedUser user,
+    Future<ManagedUser> Function(UsersApi users, String token) request,
+  ) async {
     // Taken now: the screen may be closed by the time the change is answered.
-    final messenger = ScaffoldMessenger.of(context);
-    final catalog = CatalogScope.of(context);
     final navigator = Navigator.of(context);
-    setState(() => _changing = true);
-    try {
-      final changed = await widget.session.authorized((api, token) {
-        final users = UsersApi(api);
-        return switch (change) {
-          _Change.makeAdmin => users.changeRole(token, user.id, admin: true),
-          _Change.makeMember => users.changeRole(token, user.id, admin: false),
-          _Change.markEmailVerified => users.markEmailVerified(token, user.id),
-        };
-      });
+    if (await _send(request) case (final changed,)?) {
       if (mounted) {
         setState(() => _changed[changed.id] = changed);
       }
-      if (yourself && !changed.isAdmin) {
+      if (user.id == _yourId && !changed.isAdmin) {
         // Manage isn't theirs any more: the account's answer takes it from the menu, and on the web
         // page shows why.
         widget.account.reload();
         navigator.popUntil((route) => route.isFirst);
       }
+    }
+  }
+
+  /// Sends [request] while no other change can be made, and answers its result — in a record, so
+  /// that a request answering nothing is told from a refusal, which says why and answers null.
+  Future<(T,)?> _send<T>(
+    Future<T> Function(UsersApi users, String token) request,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    setState(() => _changing = true);
+    try {
+      return (
+        await widget.session.authorized(
+          (api, token) => request(UsersApi(api), token),
+        ),
+      );
     } on Exception catch (error) {
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
         );
+      return null;
     } finally {
       if (mounted) {
         setState(() => _changing = false);
@@ -115,7 +216,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       load: _load,
       builder: (context, users) => ListView(
         children: [
-          for (final user in users) _row(context, _changed[user.id] ?? user),
+          for (final user in users)
+            if (!_deleted.contains(user.id))
+              _row(context, _changed[user.id] ?? user),
         ],
       ),
     );
@@ -148,11 +251,21 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                     ? Icon(Icons.verified, color: colors.primary)
                     : Icon(Icons.error_outline, color: colors.error),
               ),
+              if (user.twoFactor)
+                Tooltip(
+                  message: context.t('manage.two_factor_on'),
+                  child: Icon(Icons.phonelink_lock, color: colors.primary),
+                ),
             ],
           ),
           Wrap(
             spacing: Spacing.medium,
             children: [
+              if (user.disabled)
+                Text(
+                  context.t('manage.user_disabled'),
+                  style: TextStyle(color: colors.error),
+                ),
               Text(
                 context.t(
                   user.isAdmin ? 'manage.role_admin' : 'manage.role_member',
@@ -173,27 +286,88 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
           ),
         ],
       ),
-      trailing: PopupMenuButton<_Change>(
+      trailing: PopupMenuButton<_Action>(
         enabled: !_changing,
-        onSelected: (change) => _change(user, change),
+        onSelected: (action) => _choose(user, action),
         itemBuilder: (context) => [
-          if (user.isAdmin)
+          for (final action in [
+            if (user.isAdmin) _Action.makeMember else _Action.makeAdmin,
+            if (!user.emailVerified) _Action.markEmailVerified,
+            // The server refuses these on your own account; your own settings have the last two.
+            if (!yourself) ...[
+              if (user.twoFactor) _Action.turnOffTwoFactor,
+              _Action.resetPassword,
+              if (user.disabled) _Action.enable else _Action.disable,
+              _Action.delete,
+            ],
+          ])
             PopupMenuItem(
-              value: _Change.makeMember,
-              child: Text(context.t('manage.make_member')),
-            )
-          else
-            PopupMenuItem(
-              value: _Change.makeAdmin,
-              child: Text(context.t('manage.make_admin')),
-            ),
-          if (!user.emailVerified)
-            PopupMenuItem(
-              value: _Change.markEmailVerified,
-              child: Text(context.t('manage.mark_email_verified')),
+              value: action,
+              child: Text(context.t(action.textKey)),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The reset code just made for [user], to read out or copy: the server shows it only this once.
+class _ResetCodeDialog extends StatefulWidget {
+  const _ResetCodeDialog({required this.user, required this.code});
+
+  final ManagedUser user;
+  final HandedResetCode code;
+
+  @override
+  State<_ResetCodeDialog> createState() => _ResetCodeDialogState();
+}
+
+class _ResetCodeDialogState extends State<_ResetCodeDialog> {
+  var _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code.code));
+    if (mounted) {
+      setState(() => _copied = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(
+        context.t('manage.reset_code_title', {
+          'username': widget.user.username,
+        }),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Spacing.medium,
+        children: [
+          SelectableText(
+            widget.code.code,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall?.merge(monospace),
+          ),
+          Text(
+            context.t('manage.reset_code_explanation', {
+              'username': widget.user.username,
+              'time': dateTimeText(context, widget.code.expiresAt),
+            }),
+          ),
+          if (_copied)
+            Text(context.t('two_factor.copied'), textAlign: TextAlign.center),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: _copy, child: Text(context.t('two_factor.copy'))),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('two_factor.done')),
+        ),
+      ],
     );
   }
 }

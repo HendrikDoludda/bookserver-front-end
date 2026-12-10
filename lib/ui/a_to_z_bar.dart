@@ -2,11 +2,16 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The letters a library's series are listed under, `#` first, one under the other: a tap on one,
-/// or a drag along the bar onto one, jumps to its first series. A letter without series is greyed
-/// out and does nothing.
+/// The letters a library's series are listed under, one under the other in the list's order — `#`
+/// first, or Z to A and `#` last when [reversed]: a tap on one, or a drag along the bar onto one,
+/// jumps to its first series. A letter without series is greyed out and does nothing.
 class AToZBar extends StatelessWidget {
-  const AToZBar({super.key, required this.firstIndex, required this.onJump});
+  const AToZBar({
+    super.key,
+    required this.firstIndex,
+    required this.onJump,
+    this.reversed = false,
+  });
 
   /// `#`, then A to Z.
   static final letters = [
@@ -20,18 +25,22 @@ class AToZBar extends StatelessWidget {
   /// Jumps to the series at an index.
   final ValueChanged<int> onJump;
 
+  /// Whether the series' names run Z to A.
+  final bool reversed;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final shown = reversed ? letters.reversed.toList() : letters;
     return LayoutBuilder(
       builder: (context, constraints) {
         // One detector for the whole bar, finding the letter from the position: a drag stays with
         // the detector it started on, so one per letter would never slide on to the next.
         void jumpAt(Offset position) {
-          final slot = (position.dy / constraints.maxHeight * letters.length)
+          final slot = (position.dy / constraints.maxHeight * shown.length)
               .floor()
-              .clamp(0, letters.length - 1);
-          if (firstIndex[letters[slot]] case final index?) {
+              .clamp(0, shown.length - 1);
+          if (firstIndex[shown[slot]] case final index?) {
             onJump(index);
           }
         }
@@ -46,7 +55,7 @@ class AToZBar extends StatelessWidget {
             width: Widths.letterBar,
             child: Column(
               children: [
-                for (final letter in letters)
+                for (final letter in shown)
                   Expanded(
                     child: _Letter(
                       letter: letter,

@@ -323,8 +323,9 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         _account.account?.id != userId) {
       return;
     }
-    _switchTo(owner);
-    await _onDisk(() async {
+    // Queued before the switch queues its read, so the account's name is on disk before its
+    // downloads count as ready: an offline start then never opens the account before it.
+    final written = _onDisk(() async {
       if (owner != _owner) {
         return;
       }
@@ -332,6 +333,8 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode({'user_id': userId}), flush: true);
     });
+    _switchTo(owner);
+    await written;
   }
 
   /// Shows the downloads of the account the device last heard the server name, when the server

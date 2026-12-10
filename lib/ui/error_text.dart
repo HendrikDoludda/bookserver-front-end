@@ -16,6 +16,9 @@ String errorTextKey(Exception error, Catalog catalog) {
       'server.insecure_address',
     AddressException(problem: AddressProblem.notABookserver) =>
       'server.not_a_bookserver',
+    AddressException(problem: AddressProblem.serverTooOld) =>
+      'server.update_server',
+    AddressException(problem: AddressProblem.appTooOld) => 'server.update_app',
     _ => 'connection.unexpected_answer',
   };
   return catalog.has(key) ? key : 'connection.unexpected_answer';

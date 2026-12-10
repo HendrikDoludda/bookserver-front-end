@@ -1,5 +1,12 @@
-/// Why a typed server address can't be used.
-enum AddressProblem { invalid, insecure, notABookserver }
+/// Why a server address can't be used: as typed, for what answers there, or for the API
+/// versions the server there serves.
+enum AddressProblem {
+  invalid,
+  insecure,
+  notABookserver,
+  serverTooOld,
+  appTooOld,
+}
 
 class AddressException implements Exception {
   const AddressException(this.problem);

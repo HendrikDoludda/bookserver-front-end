@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/manage_users_screen.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -404,6 +405,269 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(inRow('bob', english.text('manage.role_admin')), findsOneWidget);
+    },
+  );
+
+  /// The texts of the actions [title]'s menu offers, in order; the menu is closed again.
+  Future<List<String>> offered(WidgetTester tester, String title) async {
+    await tester.tap(menuOf(title));
+    await tester.pumpAndSettle();
+    final items = [
+      for (final item in tester.widgetList<PopupMenuItem<Object?>>(
+        find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+      ))
+        (item.child! as Text).data!,
+    ];
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    return items;
+  }
+
+  Finder question(String key, String username) =>
+      find.text(english.text(key, {'username': username}));
+
+  testWidgets('your own row offers nothing but its role; another offers the help and the removal too, '
+      'two-factor only while it is on', (tester) async {
+    final server = ManageServer(
+      users: [
+        userJson(1, 'alice', admin: true, twoFactor: true),
+        userJson(2, 'bob', twoFactor: true),
+        userJson(3, 'carol', emailVerified: false),
+      ],
+    );
+    await openUsers(tester, server);
+
+    expect(await offered(tester, you('alice')), [
+      english.text('manage.make_member'),
+    ]);
+    expect(await offered(tester, 'bob'), [
+      english.text('manage.make_admin'),
+      english.text('manage.turn_off_two_factor'),
+      english.text('manage.reset_password'),
+      english.text('manage.disable_user'),
+      english.text('manage.delete_user'),
+    ]);
+    expect(await offered(tester, 'carol'), [
+      english.text('manage.make_admin'),
+      english.text('manage.mark_email_verified'),
+      english.text('manage.reset_password'),
+      english.text('manage.disable_user'),
+      english.text('manage.delete_user'),
+    ]);
+    for (final (title, marked) in [
+      (you('alice'), true),
+      ('bob', true),
+      ('carol', false),
+    ]) {
+      expect(
+        find.descendant(
+          of: row(title),
+          matching: find.byTooltip(english.text('manage.two_factor_on')),
+        ),
+        marked ? findsOneWidget : findsNothing,
+        reason: title,
+      );
+    }
+  });
+
+  testWidgets('disabling asks first and Cancel sends nothing; then it marks the row, and Enable takes the '
+      'mark off without asking', (tester) async {
+    final server = ManageServer(
+      users: [userJson(1, 'alice', admin: true), userJson(2, 'bob')],
+    );
+    await openUsers(tester, server);
+
+    await choose(tester, 'bob', 'manage.disable_user');
+    expect(question('manage.disable_user_question', 'bob'), findsOneWidget);
+    expect(question('manage.disable_user_explanation', 'bob'), findsOneWidget);
+    await tester.tap(find.text(english.text('manage.cancel')));
+    await tester.pumpAndSettle();
+    expect(server.changes, isEmpty);
+    expect(inRow('bob', english.text('manage.user_disabled')), findsNothing);
+
+    await choose(tester, 'bob', 'manage.disable_user');
+    await tester.tap(find.text(english.text('manage.disable_user_confirm')));
+    await tester.pumpAndSettle();
+    expect(server.changes, ['PUT /api/v1/users/2/disabled']);
+    expect(inRow('bob', english.text('manage.user_disabled')), findsOneWidget);
+    expect(
+      await offered(tester, 'bob'),
+      contains(english.text('manage.enable_user')),
+    );
+
+    await choose(tester, 'bob', 'manage.enable_user');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(server.changes.last, 'DELETE /api/v1/users/2/disabled');
+    expect(inRow('bob', english.text('manage.user_disabled')), findsNothing);
+    expect(asked(server, '/api/v1/users'), 1);
+  });
+
+  testWidgets(
+    'deleting asks first, naming what goes, and the row goes without asking for the list again',
+    (tester) async {
+      final server = ManageServer(
+        users: [
+          userJson(1, 'alice', admin: true),
+          userJson(2, 'bob'),
+          userJson(3, 'carol'),
+        ],
+      );
+      await openUsers(tester, server);
+
+      await choose(tester, 'bob', 'manage.delete_user');
+      expect(question('manage.delete_user_question', 'bob'), findsOneWidget);
+      expect(question('manage.delete_user_explanation', 'bob'), findsOneWidget);
+      await tester.tap(find.text(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+      expect(server.changes, isEmpty);
+      expect(row('bob'), findsOneWidget);
+
+      await choose(tester, 'bob', 'manage.delete_user');
+      await tester.tap(find.text(english.text('manage.delete')));
+      await tester.pumpAndSettle();
+
+      expect(server.changes, ['DELETE /api/v1/users/2']);
+      expect(row('bob'), findsNothing);
+      expect(row('carol'), findsOneWidget);
+      expect(asked(server, '/api/v1/users'), 1);
+    },
+  );
+
+  testWidgets('a deleted account stays out of the list a reload answers, and a new account the server lists '
+      'under its id shows', (tester) async {
+    final server = ManageServer(
+      users: [userJson(1, 'alice', admin: true), userJson(2, 'bob')],
+    );
+    await openUsers(tester, server);
+    await choose(tester, 'bob', 'manage.delete_user');
+    await tester.tap(find.text(english.text('manage.delete')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(english.text('manage.reload')));
+    await tester.pumpAndSettle();
+    expect(row('bob'), findsNothing);
+
+    // SQLite may hand a deleted row's id to the next new one.
+    server.users.add(userJson(2, 'dave'));
+    await tester.tap(find.byTooltip(english.text('manage.reload')));
+    await tester.pumpAndSettle();
+    expect(row('dave'), findsOneWidget);
+  });
+
+  testWidgets('a delete the server refuses says why, and the row stays', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      users: [userJson(1, 'alice', admin: true), userJson(2, 'bob')],
+    )..refuse = (request) => request.method == 'DELETE' ? notFound() : null;
+    await openUsers(tester, server);
+
+    await choose(tester, 'bob', 'manage.delete_user');
+    await tester.tap(find.text(english.text('manage.delete')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('errors.not_found')), findsOneWidget);
+    expect(row('bob'), findsOneWidget);
+    expect(
+      tester.widget<PopupMenuButton<Object?>>(menuOf('bob')).enabled,
+      isTrue,
+    );
+  });
+
+  testWidgets('Reset password shows the code once, with when it stops working; Copy copies it, and only '
+      'Done closes it', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final server = ManageServer(
+      users: [userJson(1, 'alice', admin: true), userJson(2, 'bob')],
+    );
+    await openUsers(tester, server);
+
+    await choose(tester, 'bob', 'manage.reset_password');
+
+    expect(server.changes, ['POST /api/v1/users/2/password_reset_code']);
+    expect(question('manage.reset_code_title', 'bob'), findsOneWidget);
+    expect(find.text('K7M2QX9P'), findsOneWidget);
+    expect(
+      find.text(
+        english.text('manage.reset_code_explanation', {
+          'username': 'bob',
+          'time': 'Dec 11, 2026 2:30 PM',
+        }),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(english.text('two_factor.copy')));
+    await tester.pumpAndSettle();
+    expect(copied, 'K7M2QX9P');
+    expect(find.text(english.text('two_factor.copied')), findsOneWidget);
+
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(find.text('K7M2QX9P'), findsOneWidget);
+    await tester.tap(find.text(english.text('two_factor.done')));
+    await tester.pumpAndSettle();
+    expect(find.text('K7M2QX9P'), findsNothing);
+    expect(row('bob'), findsOneWidget);
+  });
+
+  testWidgets(
+    'turning two-factor off asks first, then takes the mark off and the action from the menu',
+    (tester) async {
+      final server = ManageServer(
+        users: [
+          userJson(1, 'alice', admin: true),
+          userJson(2, 'bob', twoFactor: true),
+        ],
+      );
+      await openUsers(tester, server);
+
+      await choose(tester, 'bob', 'manage.turn_off_two_factor');
+      expect(
+        question('manage.turn_off_two_factor_question', 'bob'),
+        findsOneWidget,
+      );
+      expect(
+        question('manage.turn_off_two_factor_explanation', 'bob'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+      expect(server.changes, isEmpty);
+
+      await choose(tester, 'bob', 'manage.turn_off_two_factor');
+      await tester.tap(
+        find.text(english.text('manage.turn_off_two_factor_confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(server.changes, ['DELETE /api/v1/users/2/two_factor']);
+      expect(
+        find.descendant(
+          of: row('bob'),
+          matching: find.byTooltip(english.text('manage.two_factor_on')),
+        ),
+        findsNothing,
+      );
+      expect(
+        await offered(tester, 'bob'),
+        isNot(contains(english.text('manage.turn_off_two_factor'))),
+      );
     },
   );
 }

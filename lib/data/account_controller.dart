@@ -68,7 +68,7 @@ class AccountController extends ChangeNotifier {
   void _follow() {
     final server = switch (_session.stage) {
       LoggedIn(:final server) => server,
-      NeedsServer() || LoggedOut() => null,
+      NeedsServer() || LoggedOut() || UpdateNeeded() => null,
     };
     if (server == _followed) {
       return;

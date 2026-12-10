@@ -26,6 +26,9 @@ void main() {
           'server.insecure_address',
       const AddressException(AddressProblem.notABookserver):
           'server.not_a_bookserver',
+      const AddressException(AddressProblem.serverTooOld):
+          'server.update_server',
+      const AddressException(AddressProblem.appTooOld): 'server.update_app',
     };
     cases.forEach((error, key) {
       expect(errorTextKey(error, english), key, reason: '$error');

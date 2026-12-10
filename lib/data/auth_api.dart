@@ -82,15 +82,55 @@ final class VerificationRequired extends SignUpResult {
   const VerificationRequired();
 }
 
-/// The server's health check and its `/api/v1/auth/…` session routes.
+/// What answers at a server address.
+sealed class ServerKind {
+  const ServerKind();
+}
+
+/// A book server, serving the API versions from [oldest] to [current].
+final class Bookserver extends ServerKind {
+  const Bookserver({required this.current, required this.oldest});
+
+  final int current;
+  final int oldest;
+}
+
+/// A book server from before servers named the API versions they serve.
+final class OldBookserver extends ServerKind {
+  const OldBookserver();
+}
+
+final class NotABookserver extends ServerKind {
+  const NotABookserver();
+}
+
+/// What answers at the server's address, and its `/api/v1/auth/…` session routes.
 class AuthApi {
   AuthApi(this._client);
 
   final ApiClient _client;
 
-  /// Whether a book server answers at the client's origin. No answer at all throws a
-  /// [ConnectionException].
-  Future<bool> isBookserver() async {
+  /// What answers at the client's origin. No answer at all throws a [ConnectionException].
+  Future<ServerKind> serverInfo() async {
+    try {
+      if (await _client.getJson('/api/v1/server') case {
+        'name': 'bookserver',
+        'api': {'current': int current, 'oldest': int oldest},
+      }) {
+        return Bookserver(current: current, oldest: oldest);
+      }
+    } on ApiException catch (error) {
+      // Servers from before this route answer 404 here, and pong on `/health` as ever.
+      if (error.status == 404 && await _answersPong()) {
+        return const OldBookserver();
+      }
+    } on FormatException {
+      // Not JSON, or a refusal without the server's error key: something else answers.
+    }
+    return const NotABookserver();
+  }
+
+  Future<bool> _answersPong() async {
     try {
       return (await _client.getText('/health')).trim() == 'pong';
     } on ApiException {

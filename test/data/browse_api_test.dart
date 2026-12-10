@@ -1074,6 +1074,86 @@ void main() {
     });
   });
 
+  test('the new orders and a direction go to the server by its names, a start direction left '
+      'out', () async {
+    final server = FakeServer((_) async => jsonAnswer([]));
+    final api = apiFor(server);
+
+    await api.seriesOf(3, 'session-1', order: SeriesOrder.year);
+    await api.seriesOf(
+      3,
+      'session-1',
+      order: SeriesOrder.books,
+      direction: SortDirection.ascending,
+    );
+    await api.seriesOf(
+      3,
+      'session-1',
+      order: SeriesOrder.score,
+      direction: SortDirection.descending,
+    );
+    await api.seriesOf(3, 'session-1', direction: SortDirection.descending);
+    await api.seriesOf(3, 'session-1', direction: SortDirection.ascending);
+    await api.seriesOf(3, 'session-1', order: SeriesOrder.myScore);
+    await api.seriesOf(
+      3,
+      'session-1',
+      order: SeriesOrder.myScore,
+      direction: SortDirection.ascending,
+    );
+    await api.booksOf(4, 'session-1', direction: SortDirection.descending);
+    await api.booksOf(
+      4,
+      'session-1',
+      order: BookOrder.added,
+      direction: SortDirection.ascending,
+    );
+    await api.booksOf(
+      4,
+      'session-1',
+      order: BookOrder.title,
+      direction: SortDirection.ascending,
+    );
+
+    expect(
+      [for (final request in server.requests) request.url.queryParameters],
+      [
+        {'sort': 'year'},
+        {'sort': 'books', 'direction': 'asc'},
+        {'sort': 'score'},
+        {'direction': 'desc'},
+        <String, String>{},
+        {'sort': 'my_score'},
+        {'sort': 'my_score', 'direction': 'asc'},
+        {'direction': 'desc'},
+        {'sort': 'added', 'direction': 'asc'},
+        {'sort': 'title'},
+      ],
+    );
+  });
+
+  test('each order starts the way the server starts it', () {
+    expect(
+      {for (final order in SeriesOrder.values) order: order.start},
+      {
+        SeriesOrder.name: SortDirection.ascending,
+        SeriesOrder.added: SortDirection.descending,
+        SeriesOrder.year: SortDirection.descending,
+        SeriesOrder.books: SortDirection.descending,
+        SeriesOrder.score: SortDirection.descending,
+        SeriesOrder.myScore: SortDirection.descending,
+      },
+    );
+    expect(
+      {for (final order in BookOrder.values) order: order.start},
+      {
+        BookOrder.readingOrder: SortDirection.ascending,
+        BookOrder.title: SortDirection.ascending,
+        BookOrder.added: SortDirection.descending,
+      },
+    );
+  });
+
   test("lists a library's tags and authors", () async {
     final server = FakeServer(
       (request) async => switch (request.url.path) {
@@ -1485,6 +1565,122 @@ void main() {
     expect(
       [for (final library in libraries) library.mode],
       [ReadingMode.rtl, null, null, null],
+    );
+  });
+
+  test(
+    "a series' own answer brings the users' scores; a list's series have none",
+    () async {
+      Future<Series> ownAnswer(Map<String, Object?> scores) => apiFor(
+        FakeServer(
+          (_) async => jsonAnswer({
+            'id': 4,
+            'name': 'Pluto',
+            'book_count': 3,
+            ...scores,
+          }),
+        ),
+      ).series(4, 'session-1');
+      (int?, double?, int)? read(Series series) => switch (series.scores) {
+        final scores? => (scores.mine, scores.average, scores.count),
+        null => null,
+      };
+
+      expect(
+        read(
+          await ownAnswer({
+            'my_score': 8,
+            'average_score': 7.5,
+            'score_count': 2,
+          }),
+        ),
+        (8, 7.5, 2),
+      );
+      expect(
+        read(
+          await ownAnswer({
+            'my_score': null,
+            'average_score': 8,
+            'score_count': 1,
+          }),
+        ),
+        (null, 8.0, 1),
+        reason: 'JSON may write 8.0 as 8',
+      );
+      expect(
+        read(
+          await ownAnswer({
+            'my_score': null,
+            'average_score': null,
+            'score_count': 0,
+          }),
+        ),
+        (null, null, 0),
+      );
+      final list = await apiFor(
+        FakeServer(
+          (_) async => jsonAnswer([
+            {'id': 4, 'name': 'Pluto', 'book_count': 3},
+          ]),
+        ),
+      ).seriesOf(3, 'session-1');
+      expect(list.single.scores, isNull);
+    },
+  );
+
+  test("setMyScore puts the user's score, deletes it for none, and answers the scores", () async {
+    final server = FakeServer(
+      (request) async => request.method == 'PUT'
+          ? jsonAnswer({'my_score': 9, 'average_score': 8.0, 'score_count': 2})
+          : jsonAnswer({
+              'my_score': null,
+              'average_score': 7.0,
+              'score_count': 1,
+            }),
+    );
+    final api = apiFor(server);
+
+    final set = await api.setMyScore(4, 'session-1', score: 9);
+    final removed = await api.setMyScore(4, 'session-1', score: null);
+
+    expect((set.mine, set.average, set.count), (9, 8.0, 2));
+    expect((removed.mine, removed.average, removed.count), (null, 7.0, 1));
+    expect(
+      [
+        for (final request in server.requests)
+          (request.method, request.url.path, request.body),
+      ],
+      [
+        ('PUT', '/api/v1/series/4/my_score', '{"score":9}'),
+        ('DELETE', '/api/v1/series/4/my_score', ''),
+      ],
+    );
+    for (final request in server.requests) {
+      expect(request.headers['authorization'], 'Bearer session-1');
+    }
+  });
+
+  test('an answer to a score that is no scores is a FormatException', () async {
+    final server = FakeServer((_) async => jsonAnswer({'my_score': 9}));
+
+    await expectLater(
+      apiFor(server).setMyScore(4, 'session-1', score: 9),
+      throwsFormatException,
+    );
+  });
+
+  test('a refused score throws its key', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'invalid_score'}, 400),
+    );
+
+    await expectLater(
+      apiFor(server).setMyScore(4, 'session-1', score: 11),
+      throwsA(
+        isA<ApiException>()
+            .having((error) => error.status, 'status', 400)
+            .having((error) => error.key, 'key', 'invalid_score'),
+      ),
     );
   });
 

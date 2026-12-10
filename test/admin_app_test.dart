@@ -1,3 +1,4 @@
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
@@ -59,7 +60,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(server.requests.single.url, testOrigin.replace(path: '/health'));
+      expect(
+        server.requests.single.url,
+        testOrigin.replace(path: '/api/v1/server'),
+      );
       expect(find.text(testOrigin.authority), findsOneWidget);
       expect(text('login.forgot_password'), findsOneWidget);
       expect(text('login.change_server'), findsNothing);
@@ -99,7 +103,7 @@ void main() {
 
     expect(
       server.requests.single.url,
-      Uri.parse('http://localhost:8080/health'),
+      Uri.parse('http://localhost:8080/api/v1/server'),
     );
     expect(find.text('localhost:8080'), findsOneWidget);
   });
@@ -131,8 +135,8 @@ void main() {
       if (!reachable) {
         throw http.ClientException('offline');
       }
-      return request.url.path == '/health'
-          ? http.Response('pong', 200)
+      return request.url.path == '/api/v1/server'
+          ? serverInfoAnswer()
           : notFound();
     });
     await pumpAdminApp(
@@ -150,6 +154,32 @@ void main() {
 
     expect(find.text(testOrigin.authority), findsOneWidget);
     expect(text('connection.unreachable'), findsNothing);
+  });
+
+  testWidgets('takes its own server whatever API versions that serves', (
+    tester,
+  ) async {
+    final server = FakeServer(
+      (request) async => request.url.path == '/api/v1/server'
+          ? serverInfoAnswer(current: apiVersion - 1, oldest: apiVersion - 1)
+          : notFound(),
+    );
+    final session = await pumpAdminApp(
+      tester,
+      catalog: english,
+      store: MemorySessionStore(),
+      server: server,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(testOrigin.authority), findsOneWidget);
+    expect(text('server.update_server'), findsNothing);
+
+    await session.checkServer();
+    await tester.pumpAndSettle();
+
+    expect(find.text(testOrigin.authority), findsOneWidget);
+    expect(server.requests, hasLength(1));
   });
 
   testWidgets('its title names the page', (tester) async {

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -482,6 +483,42 @@ void main() {
     await again.logOut(noticeKey: 'two_factor.off_done');
     await until(() => !accountFile().existsSync(), 'account.json gone');
     expect((signedInAgain.ready, kept()), (false, 1));
+  });
+
+  test('a server that needs an update hides the downloads, keeping them and the device\'s word for '
+      'the account, until it fits again', () async {
+    var tooOld = false;
+    final server = serverFor(
+      {7: detailsJson(7, series: null)},
+      answer: (request) async => request.url.path == '/api/v1/server'
+          ? serverInfoAnswer(
+              current: tooOld ? apiVersion - 1 : apiVersion,
+              oldest: tooOld ? apiVersion - 1 : apiVersion,
+            )
+          : null,
+    );
+    final (session, downloads) = await start(server);
+    await until(() => downloads.ready);
+    downloads.download([book(7)]);
+    await until(() => downloads.count == 1);
+
+    tooOld = true;
+    await session.checkServer();
+    expect(session.stage, isA<UpdateNeeded>());
+    await until(() => !downloads.ready, 'the downloads hidden');
+    // Long enough for the deletion a session's end starts, were one started.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(downloads.count, 0);
+    expect(jsonDecode(accountFile().readAsStringSync()), {'user_id': 3});
+    expect(
+      filesIn(accountFolder()).keys.where((path) => path.endsWith('book.json')),
+      hasLength(1),
+    );
+
+    tooOld = false;
+    await session.checkServer();
+    await until(() => downloads.ready, 'the downloads back');
+    expect(downloads.stored(7)?.book.title, 'Berserk 7');
   });
 
   test('a book asked for outside its series takes its series from its details, and stops with '

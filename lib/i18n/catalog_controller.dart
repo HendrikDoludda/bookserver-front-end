@@ -139,7 +139,7 @@ class CatalogController extends ChangeNotifier {
   /// The session's server, and whether someone is signed in to it.
   (Uri?, bool) get _where => switch (_session.stage) {
     NeedsServer() => (null, false),
-    LoggedOut(:final server) => (server, false),
+    LoggedOut(:final server) || UpdateNeeded(:final server) => (server, false),
     LoggedIn(:final server) => (server, true),
   };
 

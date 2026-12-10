@@ -994,6 +994,68 @@ void main() {
     ]);
   });
 
+  testWidgets('a series opens running the way the device keeps', (
+    tester,
+  ) async {
+    final preferences = PreferencesController(
+      store: MemoryPreferencesStore()
+        ..preferences = const Preferences(
+          bookOrder: BookOrder.added,
+          bookDirection: SortDirection.ascending,
+        ),
+    );
+    await preferences.load();
+    final server = alphaServer(() async => jsonAnswer([bookJson(1)]));
+
+    await openAlpha(tester, server, preferences: preferences);
+    await tester.pumpAndSettle();
+
+    expect(bookQueries(server), [
+      {'sort': 'added', 'direction': 'asc'},
+    ]);
+  });
+
+  testWidgets(
+    'the toggle turns the order, which the device keeps; a new order starts its own way',
+    (tester) async {
+      final store = MemoryPreferencesStore();
+      final server = alphaServer(
+        () async => jsonAnswer([bookJson(1, volume: 1)]),
+      );
+      await openAlpha(
+        tester,
+        server,
+        preferences: PreferencesController(store: store),
+      );
+      await tester.pumpAndSettle();
+      Set<SortDirection> shown() => tester
+          .widget<SegmentedButton<SortDirection>>(
+            find.byType(SegmentedButton<SortDirection>),
+          )
+          .selected;
+      Future<void> turn(String key) async {
+        await tester.tap(find.text(english.text(key)));
+        await tester.pumpAndSettle();
+      }
+
+      await chooseInSheet(tester, english.text('browse.sort_reading_order'));
+      expect(shown(), {SortDirection.ascending});
+      await turn('browse.sort_descending');
+      await chooseInSheet(tester, english.text('browse.sort_added'));
+      expect(shown(), {SortDirection.descending});
+      await turn('browse.sort_ascending');
+
+      expect(bookQueries(server), [
+        <String, String>{},
+        {'direction': 'desc'},
+        {'sort': 'added'},
+        {'sort': 'added', 'direction': 'asc'},
+      ]);
+      expect(store.preferences?.bookOrder, BookOrder.added);
+      expect(store.preferences?.bookDirection, SortDirection.ascending);
+    },
+  );
+
   testWidgets(
     'a filter that leaves no books says so, and Clear filters shows them all again',
     (tester) async {
@@ -1393,6 +1455,248 @@ void main() {
     },
   );
 
+  group('scores', () {
+    /// A server with the library "Manga" (id 3) and its series "alpha" (id 4), which has no books,
+    /// a score of 87 from its online source, and the users' scores [scores] holds. A change to the
+    /// signed-in user's is stored there and answered with the scores then, once [change] completes
+    /// when given — unless [refuse], which answers every change with a 500. Alpha's own answer
+    /// waits for [details] when given.
+    FakeServer scoreServer(
+      _Scores scores, {
+      bool refuse = false,
+      Completer<void>? details,
+      Completer<void>? change,
+    }) => bookServer(
+      (request) async => switch ((request.method, request.url.path)) {
+        ('GET', '/api/v1/libraries') => jsonAnswer([
+          {'id': 3, 'name': 'Manga', 'series_count': 1},
+        ]),
+        ('GET', '/api/v1/libraries/3/series') => jsonAnswer([
+          {'id': 4, 'name': 'alpha', 'book_count': 0},
+        ]),
+        ('GET', '/api/v1/series/4') =>
+          await (details?.future ?? Future.value()).then(
+            (_) => jsonAnswer({
+              'id': 4,
+              'name': 'alpha',
+              'book_count': 0,
+              'score': 87,
+              ...scores.json,
+            }),
+          ),
+        ('GET', '/api/v1/series/4/books') => jsonAnswer([]),
+        ('PUT' || 'DELETE', '/api/v1/series/4/my_score') when refuse =>
+          jsonAnswer({'error': 'internal_error'}, 500),
+        ('PUT' || 'DELETE', '/api/v1/series/4/my_score') =>
+          await (change?.future ?? Future.value()).then((_) {
+            scores.mine = switch (request.method) {
+              'PUT' => (jsonDecode(request.body) as Map)['score'] as int,
+              _ => null,
+            };
+            return jsonAnswer(scores.json);
+          }),
+        _ => notFound(),
+      },
+    );
+
+    /// The button with the user's score, or with Give a score, found by its [text].
+    OutlinedButton scoreButton(WidgetTester tester, String text) =>
+        tester.widget<OutlinedButton>(
+          find.ancestor(
+            of: find.text(text),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is OutlinedButton,
+            ),
+          ),
+        );
+
+    String mine(int score) =>
+        english.text('browse.my_score', {'score': '$score'});
+
+    String average(String average, int count) =>
+        '${english.text('browse.average_score', {'average': average})} · '
+        '${english.plural('browse.score_count', count)}';
+
+    Finder chip(int score) => find.widgetWithText(ChoiceChip, '$score');
+
+    testWidgets('an unscored series offers a score; the one picked shows once the server has it, with the '
+        "users' average apart from the online source's score", (tester) async {
+      final scores = _Scores(others: [7]);
+      final change = Completer<void>();
+      final server = scoreServer(scores, change: change);
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      final add = english.text('browse.my_score_add');
+      expect(scoreButton(tester, add).onPressed, isNotNull);
+      expect(find.text(average('7', 1)), findsOneWidget);
+      expect(
+        find.text(english.text('browse.score', {'score': '87'})),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text(add));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('browse.my_score_choose')), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNWidgets(10));
+      expect([
+        for (final one in tester.widgetList<ChoiceChip>(
+          find.byType(ChoiceChip),
+        ))
+          one.selected,
+      ], everyElement(isFalse));
+      expect(
+        find.text(english.text('browse.my_score_remove')),
+        findsNothing,
+        reason: 'nothing to remove yet',
+      );
+
+      await tester.tap(chip(8));
+      await tester.pumpAndSettle();
+      expect(
+        scoreButton(tester, add).onPressed,
+        isNull,
+        reason: 'waits for the server',
+      );
+
+      change.complete();
+      await tester.pumpAndSettle();
+      expect(scoreButton(tester, mine(8)).onPressed, isNotNull);
+      expect(find.text(average('7.5', 2)), findsOneWidget);
+      expect(scores.mine, 8);
+      expect(changes(server), ['PUT /api/v1/series/4/my_score']);
+      expect(
+        server.requests.where((r) => r.url.path == '/api/v1/series/4/books'),
+        hasLength(1),
+        reason: 'the books stay as they are',
+      );
+    });
+
+    testWidgets('a scored series shows its score chosen; Remove takes it off, while Cancel and the same '
+        'score change nothing', (tester) async {
+      final scores = _Scores(mine: 7, others: [8]);
+      final server = scoreServer(scores);
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+      expect(find.text(average('7.5', 2)), findsOneWidget);
+
+      await tester.tap(find.text(mine(7)));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(chip(7)).selected, isTrue);
+      expect(tester.widget<ChoiceChip>(chip(8)).selected, isFalse);
+      await tester.tap(find.text(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(mine(7)));
+      await tester.pumpAndSettle();
+      await tester.tap(chip(7));
+      await tester.pumpAndSettle();
+      expect(changes(server), isEmpty);
+
+      await tester.tap(find.text(mine(7)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('browse.my_score_remove')));
+      await tester.pumpAndSettle();
+
+      expect(
+        scoreButton(tester, english.text('browse.my_score_add')).onPressed,
+        isNotNull,
+      );
+      expect(find.text(average('8', 1)), findsOneWidget);
+      expect(scores.mine, isNull);
+      expect(changes(server), ['DELETE /api/v1/series/4/my_score']);
+    });
+
+    testWidgets('once the last score goes, no average shows', (tester) async {
+      final server = scoreServer(_Scores(mine: 4));
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+      expect(find.text(average('4', 1)), findsOneWidget);
+
+      await tester.tap(find.text(mine(4)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('browse.my_score_remove')));
+      await tester.pumpAndSettle();
+
+      expect(
+        [
+          for (final text in tester.widgetList<Text>(
+            find.descendant(
+              of: find.byType(ScoresLine),
+              matching: find.byType(Text),
+            ),
+          ))
+            text.data,
+        ],
+        [english.text('browse.my_score_add')],
+      );
+    });
+
+    testWidgets('a change the server refuses says so, and the score stays', (
+      tester,
+    ) async {
+      final server = scoreServer(_Scores(mine: 7), refuse: true);
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(mine(7)));
+      await tester.pumpAndSettle();
+      await tester.tap(chip(9));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('browse.my_score_not_saved')),
+        findsOneWidget,
+      );
+      expect(
+        scoreButton(tester, mine(7)).onPressed,
+        isNotNull,
+        reason: 'ready to try again',
+      );
+      expect(changes(server), ['PUT /api/v1/series/4/my_score']);
+    });
+
+    testWidgets("the scores wait for the series' own answer", (tester) async {
+      final details = Completer<void>();
+      await openAlpha(tester, scoreServer(_Scores(mine: 7), details: details));
+      await finishTransition(tester);
+
+      expect(find.byType(ScoresLine), findsNothing);
+
+      details.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(mine(7)), findsOneWidget);
+    });
+
+    testWidgets(
+      "the users' average is written as the language writes numbers",
+      (tester) async {
+        final german = Catalog.fromJson(
+          {
+            'browse': {
+              'average_score': 'Schnitt aller Benutzer {average}/10',
+              'score_count.one': '{count} Wertung',
+              'score_count.other': '{count} Wertungen',
+            },
+          },
+          language: 'de',
+          fallback: english,
+        );
+        await openAlpha(
+          tester,
+          scoreServer(_Scores(mine: 7, others: [8])),
+          catalog: german,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Schnitt aller Benutzer 7,5/10 · 2 Wertungen'),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
   group('downloads', () {
     /// Starts signed in as a member, the downloads kept in [root], and opens Berserk from Manga.
     Future<DownloadsController> openBerserk(
@@ -1684,6 +1988,27 @@ void main() {
       );
     });
   });
+}
+
+/// The users' scores for a series, as the fake server holds them: the signed-in user's, and the
+/// other users'.
+class _Scores {
+  _Scores({this.mine, this.others = const []});
+
+  int? mine;
+  final List<int> others;
+
+  /// The scores as the server answers them, the average to one decimal.
+  Map<String, Object?> get json {
+    final all = [?mine, ...others];
+    return {
+      'my_score': mine,
+      'average_score': all.isEmpty
+          ? null
+          : (all.reduce((a, b) => a + b) * 10 / all.length).round() / 10,
+      'score_count': all.length,
+    };
+  }
 }
 
 /// Whether the series is on the plan, as the fake server holds it; null for a server without plans.

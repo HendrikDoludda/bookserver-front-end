@@ -53,6 +53,7 @@ class Series {
     this.librarySensitive = false,
     this.libraryIds = const [],
     this.planned,
+    this.scores,
   });
 
   final int id;
@@ -105,6 +106,23 @@ class Series {
 
   /// Whether it is on the signed-in user's plan to read; null from a server without plans.
   final bool? planned;
+
+  /// The users' own scores for it. Only a series' own answer carries them.
+  final SeriesScores? scores;
+}
+
+/// The users' own scores for a series: the signed-in user's, and every user's averaged.
+class SeriesScores {
+  const SeriesScores({this.mine, this.average, this.count = 0});
+
+  /// 1 to 10; null until the signed-in user scores the series.
+  final int? mine;
+
+  /// To one decimal; null while nobody scored the series.
+  final double? average;
+
+  /// How many users scored the series.
+  final int count;
 }
 
 /// What a search found: series, then books, each best first.
@@ -143,35 +161,67 @@ enum HandField {
       values.where((field) => field.serverName == name).firstOrNull;
 }
 
-/// The order a library's series come in.
-enum SeriesOrder {
-  /// By name, A to Z, after the names starting with a digit, a sign or another script.
-  name('name'),
+/// Which way an order runs.
+enum SortDirection {
+  /// From the front: A to Z, the oldest, the fewest, the lowest first.
+  ascending('asc'),
 
-  /// The series whose newest book was added last first.
-  added('added');
+  /// From the back: Z to A, the newest, the most, the highest first.
+  descending('desc');
 
-  const SeriesOrder(this.serverName);
+  const SortDirection(this.serverName);
 
   /// What the server calls it.
   final String serverName;
 }
 
-/// The order a series' books come in.
-enum BookOrder {
-  /// By volume, then chapter.
-  readingOrder('reading_order'),
+/// The order a library's series come in.
+enum SeriesOrder {
+  /// By name: the names starting with a digit, a sign or another script, then A to Z.
+  name('name', SortDirection.ascending),
 
-  /// By title, A to Z; the books of one title in reading order.
-  title('title'),
+  /// By when its newest book was added; the series without books last either way.
+  added('added', SortDirection.descending),
 
-  /// The book added last first.
-  added('added');
+  /// By its first year of release; the series without one last either way.
+  year('year', SortDirection.descending),
 
-  const BookOrder(this.serverName);
+  /// By its number of books.
+  books('books', SortDirection.descending),
+
+  /// By the score from its online source's users; the series without one last either way.
+  score('score', SortDirection.descending),
+
+  /// By the signed-in user's own score; the series they didn't score last either way.
+  myScore('my_score', SortDirection.descending);
+
+  const SeriesOrder(this.serverName, this.start);
 
   /// What the server calls it.
   final String serverName;
+
+  /// The way it runs once picked, as the server runs it without a direction.
+  final SortDirection start;
+}
+
+/// The order a series' books come in.
+enum BookOrder {
+  /// By volume, then chapter.
+  readingOrder('reading_order', SortDirection.ascending),
+
+  /// By title; the books of one title in reading order either way.
+  title('title', SortDirection.ascending),
+
+  /// By when the book was added.
+  added('added', SortDirection.descending);
+
+  const BookOrder(this.serverName, this.start);
+
+  /// What the server calls it.
+  final String serverName;
+
+  /// The way it runs once picked, as the server runs it without a direction.
+  final SortDirection start;
 }
 
 /// Which books or series a list shows, by whether the signed-in user finished them.
@@ -507,8 +557,30 @@ Series seriesFrom(Object? entry) => switch (entry) {
       {'planned': bool planned} => planned,
       _ => null,
     },
+    scores: switch (entry) {
+      {'score_count': int _} => scoresFrom(entry),
+      _ => null,
+    },
   ),
   _ => throw const FormatException('Not a series.'),
+};
+
+/// A series' scores as its own answer and a change to the signed-in user's score carry them; a
+/// [FormatException] for anything else.
+SeriesScores scoresFrom(Object? json) => switch (json) {
+  {'score_count': int count} => SeriesScores(
+    mine: switch (json) {
+      {'my_score': int mine} => mine,
+      _ => null,
+    },
+    // JSON doesn't tell 8.0 from 8.
+    average: switch (json) {
+      {'average_score': num average} => average.toDouble(),
+      _ => null,
+    },
+    count: count,
+  ),
+  _ => throw const FormatException('Not the scores of a series.'),
 };
 
 /// A book as the server lists one — or as its own answer has it, with its `id` added; a
@@ -710,15 +782,19 @@ class BrowseApi {
     },
   );
 
-  /// The series of library [libraryId] that the [filters] leave, in [order].
+  /// The series of library [libraryId] that the [filters] leave, in [order], running [direction]'s
+  /// way — without one, the way the order starts.
   Future<List<Series>> seriesOf(
     int libraryId,
     String sessionToken, {
     SeriesOrder order = SeriesOrder.name,
+    SortDirection? direction,
     SeriesFilters filters = SeriesFilters.none,
   }) => _list(
     _withQuery('/api/v1/libraries/$libraryId/series', {
       if (order != SeriesOrder.name) 'sort': order.serverName,
+      if (direction != null && direction != order.start)
+        'direction': direction.serverName,
       'finished': ?_finished(filters.read),
       'tag': ?filters.tag,
       'author': ?filters.author,
@@ -737,15 +813,19 @@ class BrowseApi {
   Future<Object?> seriesAnswer(int seriesId, String sessionToken) =>
       _client.getJson('/api/v1/series/$seriesId', bearer: sessionToken);
 
-  /// The books of series [seriesId] that [read] leaves, in [order].
+  /// The books of series [seriesId] that [read] leaves, in [order], running [direction]'s way —
+  /// without one, the way the order starts.
   Future<List<Book>> booksOf(
     int seriesId,
     String sessionToken, {
     BookOrder order = BookOrder.readingOrder,
+    SortDirection? direction,
     ReadFilter read = ReadFilter.all,
   }) => _list(
     _withQuery('/api/v1/series/$seriesId/books', {
       if (order != BookOrder.readingOrder) 'sort': order.serverName,
+      if (direction != null && direction != order.start)
+        'direction': direction.serverName,
       'finished': ?_finished(read),
     }),
     sessionToken,
@@ -833,6 +913,26 @@ class BrowseApi {
     } else {
       await _client.deleteJson(path, bearer: sessionToken);
     }
+  }
+
+  /// Gives the series [seriesId] the signed-in user's [score], 1 to 10, or takes theirs off when it
+  /// is null, either fine when it already is; answers the series' scores as the server then has
+  /// them.
+  Future<SeriesScores> setMyScore(
+    int seriesId,
+    String sessionToken, {
+    required int? score,
+  }) async {
+    final path = '/api/v1/series/$seriesId/my_score';
+    return scoresFrom(
+      score == null
+          ? await _client.deleteJson(path, bearer: sessionToken)
+          : await _client.putJson(
+              path,
+              body: {'score': score},
+              bearer: sessionToken,
+            ),
+    );
   }
 
   /// The series of the book [bookId], the mode the signed-in user reads it in, their progress in

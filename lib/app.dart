@@ -9,6 +9,7 @@ import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/server_screen.dart';
+import 'package:bookserver/ui/update_needed_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The root: the device's [preferences], the catalog [catalogs] holds and the theme above every
@@ -88,6 +89,10 @@ class _BookserverAppState extends State<BookserverApp> {
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+            ),
+            UpdateNeeded(:final problem) => UpdateNeededScreen(
+              session: widget.session,
+              problem: problem,
             ),
           },
         ),

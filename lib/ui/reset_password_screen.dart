@@ -5,16 +5,20 @@ import 'package:bookserver/ui/form_page.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Sets a new password for [email] with the mailed code, and pops with [email] once it's changed.
+/// Sets a new password for [email] with a reset code, and pops with [email] once it's changed.
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({
     super.key,
     required this.session,
     required this.email,
+    this.handed = false,
   });
 
   final SessionController session;
   final String email;
+
+  /// Whether the code came from an admin rather than by mail; only the explanation differs.
+  final bool handed;
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
@@ -81,7 +85,13 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           context.t('password_reset.new_title'),
           style: theme.textTheme.headlineSmall,
         ),
-        Text(context.t('password_reset.new_explanation')),
+        Text(
+          context.t(
+            widget.handed
+                ? 'password_reset.handed_explanation'
+                : 'password_reset.new_explanation',
+          ),
+        ),
         AutofillGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

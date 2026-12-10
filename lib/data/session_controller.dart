@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/server_address.dart';
 import 'package:bookserver/data/session.dart';
@@ -35,6 +36,15 @@ final class LoggedIn extends SessionStage {
   final Uri server;
 }
 
+/// The kept server doesn't serve the API version this app was built for; [problem] says which of
+/// the two needs an update. The stored record stays as it is.
+final class UpdateNeeded extends SessionStage {
+  const UpdateNeeded(this.server, this.problem);
+
+  final Uri server;
+  final AddressProblem problem;
+}
+
 /// No session is left for a call; the app is back at the login screen.
 class SessionEndedException implements Exception {
   const SessionEndedException();
@@ -51,6 +61,7 @@ class SessionController extends ChangeNotifier {
     required this._client,
     this._clock = DateTime.now,
     this._allowHttp = kDebugMode,
+    this._checksApiVersion = true,
     String? platform,
   }) : _platform = platform ?? (kIsWeb ? 'web' : Platform.operatingSystem);
 
@@ -63,6 +74,9 @@ class SessionController extends ChangeNotifier {
   final http.Client _client;
   final DateTime Function() _clock;
   final bool _allowHttp;
+
+  /// Off for the web page: its server serves it, built from the same release.
+  final bool _checksApiVersion;
   final String _platform;
 
   StoredConnection? _connection;
@@ -85,23 +99,57 @@ class SessionController extends ChangeNotifier {
       connection = null;
     }
     _connection = connection;
-    _show(switch (connection) {
-      null => const NeedsServer(),
-      StoredConnection(:final server, tokens: null) => LoggedOut(server),
-      StoredConnection(:final server) => LoggedIn(server),
-    });
+    _show(_stageOf(connection));
+  }
+
+  /// Asks the kept server whether it serves the API version this app was built for. While it
+  /// doesn't, the stage is [UpdateNeeded] in place of the login or the signed-in app; once it does
+  /// again, the stage the record says. A server out of reach, or anything else answering, changes
+  /// nothing.
+  Future<void> checkServer() async {
+    final asked = _connection;
+    if (asked == null || !_checksApiVersion) {
+      return;
+    }
+    final AddressProblem? problem;
+    try {
+      problem = await _problemWith(asked.server);
+    } on ConnectionException {
+      return;
+    }
+    final connection = _connection;
+    if (connection == null || connection.server != asked.server) {
+      return;
+    }
+    if (problem == null) {
+      if (_stage is UpdateNeeded) {
+        _show(_stageOf(connection));
+      }
+    } else if (problem != AddressProblem.notABookserver) {
+      _show(UpdateNeeded(connection.server, problem));
+    }
   }
 
   /// Checks the typed address and keeps it in place of any earlier server. Throws an
-  /// [AddressException] when it isn't a book server's address, a [ConnectionException] when
-  /// nothing answers.
+  /// [AddressException] when it isn't a book server's address or the server there doesn't serve
+  /// this app's API version, a [ConnectionException] when nothing answers.
   Future<void> useServer(String typed) async {
     final server = parseServerAddress(typed, allowHttp: _allowHttp);
-    if (!await _auth(server).isBookserver()) {
-      throw const AddressException(AddressProblem.notABookserver);
+    if (await _problemWith(server) case final problem?) {
+      throw AddressException(problem);
     }
     await _save(StoredConnection(server: server));
     _show(LoggedOut(server));
+  }
+
+  /// Why this app can't use [server], or null when it can. Nothing answering throws a
+  /// [ConnectionException].
+  Future<AddressProblem?> _problemWith(Uri server) async {
+    final kind = await _auth(server).serverInfo();
+    if (!_checksApiVersion) {
+      return kind is NotABookserver ? AddressProblem.notABookserver : null;
+    }
+    return serverProblem(kind);
   }
 
   Future<LoginResult> logIn(String usernameOrEmail, String password) async {
@@ -349,6 +397,12 @@ class SessionController extends ChangeNotifier {
     _connection = connection;
     await _store.write(connection);
   }
+
+  SessionStage _stageOf(StoredConnection? connection) => switch (connection) {
+    null => const NeedsServer(),
+    StoredConnection(:final server, tokens: null) => LoggedOut(server),
+    StoredConnection(:final server) => LoggedIn(server),
+  };
 
   void _show(SessionStage stage) {
     _stage = stage;

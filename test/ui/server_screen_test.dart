@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -53,12 +54,12 @@ void main() {
   testWidgets('shows that it is busy while it checks the address', (
     tester,
   ) async {
-    final health = Completer<http.Response>();
+    final answer = Completer<http.Response>();
     await pumpApp(
       tester,
       catalog: english,
       store: MemorySessionStore(),
-      server: FakeServer((_) => health.future),
+      server: FakeServer((_) => answer.future),
     );
 
     await tester.enterText(addressField(), testAddress);
@@ -69,7 +70,7 @@ void main() {
     expect(tester.widget<FilledButton>(connectButton()).onPressed, isNull);
     expect(tester.widget<TextField>(addressField()).enabled, isFalse);
 
-    health.complete(http.Response('pong', 200));
+    answer.complete(serverInfoAnswer());
     await tester.pumpAndSettle();
 
     expect(loginScreen(), findsOneWidget);
@@ -129,6 +130,43 @@ void main() {
         ),
       );
       expectRefusal(tester, 'connection.unreachable');
+    });
+
+    testWidgets('a server too old for this app', (tester) async {
+      await tryAddress(
+        tester,
+        testAddress,
+        server: FakeServer(
+          (_) async =>
+              serverInfoAnswer(current: apiVersion - 1, oldest: apiVersion - 1),
+        ),
+      );
+      expectRefusal(tester, 'server.update_server');
+    });
+
+    testWidgets('a server from before the version check', (tester) async {
+      await tryAddress(
+        tester,
+        testAddress,
+        server: FakeServer(
+          (request) async => request.url.path == '/health'
+              ? http.Response('pong', 200)
+              : notFound(),
+        ),
+      );
+      expectRefusal(tester, 'server.update_server');
+    });
+
+    testWidgets('a server that no longer serves this app', (tester) async {
+      await tryAddress(
+        tester,
+        testAddress,
+        server: FakeServer(
+          (_) async =>
+              serverInfoAnswer(current: apiVersion + 1, oldest: apiVersion + 1),
+        ),
+      );
+      expectRefusal(tester, 'server.update_app');
     });
   });
 }

@@ -25,7 +25,8 @@ import 'screens.dart';
 /// email calls answer 404.
 /// The accounts are [users], the signed-in one being id 1 — alice, an admin, unless [users] says
 /// otherwise; a change to an account changes its row as the server would, refusing to make the
-/// last admin a member. The scan status is [scanStatus]; asking for a scan while one runs or waits
+/// last enabled admin a member and the actions on your own account; a reset code is
+/// [resetCode]. The scan status is [scanStatus]; asking for a scan while one runs or waits
 /// is refused, else it waits, as the server's would.
 class ManageServer {
   ManageServer({
@@ -131,6 +132,12 @@ class ManageServer {
   /// The accounts as `GET /api/v1/users` sends them.
   final List<Map<String, Object?>> users;
 
+  /// What `POST /api/v1/users/{id}/password_reset_code` answers.
+  Map<String, Object?> resetCode = {
+    'code': 'K7M2QX9P',
+    'expires_at': unixSeconds(DateTime(2026, 12, 11, 14, 30)),
+  };
+
   /// What `GET /api/v1/scan/status` answers; a test changes it as a scan moves on.
   Map<String, Object?> scanStatus;
 
@@ -168,6 +175,26 @@ class ManageServer {
       ('GET', ['account']) => jsonAnswer(_user('1') ?? yourAccount),
       ('GET', ['users']) => jsonAnswer(users),
       ('PATCH', ['users', final id]) => _changeUser(id, body),
+      ('PUT', ['users', final id, 'disabled']) => _onOther(id, (user) {
+        user['disabled'] = true;
+        return jsonAnswer(user);
+      }),
+      ('DELETE', ['users', final id, 'disabled']) => _onOther(id, (user) {
+        user['disabled'] = false;
+        return jsonAnswer(user);
+      }),
+      ('DELETE', ['users', final id]) => _onOther(id, (user) {
+        users.remove(user);
+        return http.Response('', 204);
+      }),
+      ('POST', ['users', final id, 'password_reset_code']) => _onOther(
+        id,
+        (_) => jsonAnswer(resetCode),
+      ),
+      ('DELETE', ['users', final id, 'two_factor']) => _onOther(id, (user) {
+        user['two_factor'] = false;
+        return jsonAnswer(user);
+      }),
       ('GET', ['scan', 'status']) => jsonAnswer(scanStatus),
       ('POST', ['scan']) => _requestScan('all'),
       ('POST', ['directories', final id, 'scan']) => switch (directories
@@ -310,8 +337,13 @@ class ManageServer {
     }
     switch (body) {
       case {'role': final String role} when body.length == 1:
-        final admins = users.where((one) => one['role'] == 'admin').length;
-        if (user['role'] == 'admin' && role != 'admin' && admins == 1) {
+        final admins = users
+            .where((one) => one['role'] == 'admin' && one['disabled'] != true)
+            .length;
+        if (user['role'] == 'admin' &&
+            user['disabled'] != true &&
+            role != 'admin' &&
+            admins == 1) {
           return jsonAnswer({'error': 'last_admin'}, 409);
         }
         user['role'] = role;
@@ -322,6 +354,16 @@ class ManageServer {
     }
     return jsonAnswer(user);
   }
+
+  /// What [answer] makes of the account [id], unless it is unknown or your own.
+  http.Response _onOther(
+    String id,
+    http.Response Function(Map<String, Object?> user) answer,
+  ) => switch (_user(id)) {
+    null => notFound(),
+    _ when id == '1' => jsonAnswer({'error': 'own_account'}, 409),
+    final user => answer(user),
+  };
 
   http.Response _requestScan(Object scope) {
     if (scanStatus['current'] != null || scanStatus['pending'] != null) {
@@ -803,6 +845,8 @@ const yourAccount = <String, Object?>{
   'role': 'admin',
   'created_at': 1700000000,
   'last_login': null,
+  'disabled': false,
+  'two_factor': false,
 };
 
 /// [time] as the server sends one: whole seconds since 1970.
@@ -816,6 +860,8 @@ Map<String, Object?> userJson(
   bool emailVerified = true,
   DateTime? created,
   DateTime? lastSignIn,
+  bool disabled = false,
+  bool twoFactor = false,
 }) => {
   'id': id,
   'username': username,
@@ -824,6 +870,8 @@ Map<String, Object?> userJson(
   'role': admin ? 'admin' : 'member',
   'created_at': unixSeconds(created ?? DateTime(2026, 1, 2)),
   'last_login': lastSignIn == null ? null : unixSeconds(lastSignIn),
+  'disabled': disabled,
+  'two_factor': twoFactor,
 };
 
 /// The status as `GET /api/v1/scan/status` sends it.

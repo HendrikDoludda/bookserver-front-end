@@ -1,12 +1,15 @@
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/form_page.dart';
 import 'package:bookserver/ui/reset_password_screen.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Asks the server to mail a password-reset code. Pops with the email address once the password
-/// is changed on the next screen, so the login screen can say so.
+/// Asks the server to mail a password-reset code, or goes on with one an admin handed over. Pops
+/// with the email address once the password is changed on the next screen, so the login screen
+/// can say so.
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key, required this.session});
 
@@ -29,6 +32,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   bool get _canSend => !_busy && _email.text.trim().isNotEmpty;
 
+  Future<void> _haveCode() async {
+    if (_canSend) {
+      await _openReset(_email.text.trim(), handed: true);
+    }
+  }
+
   Future<void> _send() async {
     if (!_canSend) {
       return;
@@ -44,7 +53,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _errorKey = errorTextKey(error, CatalogScope.of(context));
+          _errorKey = switch (error) {
+            ApiException(key: 'email_not_configured') =>
+              'password_reset.no_email',
+            _ => errorTextKey(error, CatalogScope.of(context)),
+          };
         });
       }
       return;
@@ -53,10 +66,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
     setState(() => _busy = false);
+    await _openReset(email, handed: false);
+  }
+
+  Future<void> _openReset(String email, {required bool handed}) async {
     final changed = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) =>
-            ResetPasswordScreen(session: widget.session, email: email),
+        builder: (_) => ResetPasswordScreen(
+          session: widget.session,
+          email: email,
+          handed: handed,
+        ),
       ),
     );
     if (changed != null && mounted) {
@@ -96,9 +116,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
         ListenableBuilder(
           listenable: _email,
-          builder: (context, _) => FilledButton(
-            onPressed: _canSend ? _send : null,
-            child: Text(context.t('password_reset.send')),
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Spacing.small,
+            children: [
+              FilledButton(
+                onPressed: _canSend ? _send : null,
+                child: Text(context.t('password_reset.send')),
+              ),
+              OutlinedButton(
+                onPressed: _canSend ? _haveCode : null,
+                child: Text(context.t('password_reset.have_code')),
+              ),
+            ],
           ),
         ),
         if (_busy) const LinearProgressIndicator(),

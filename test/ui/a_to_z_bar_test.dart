@@ -17,8 +17,9 @@ void main() {
   /// it jumps to, in order.
   Future<List<int>> showBar(
     WidgetTester tester,
-    Map<String, int> firstIndex,
-  ) async {
+    Map<String, int> firstIndex, {
+    bool reversed = false,
+  }) async {
     final jumps = <int>[];
     await pumpScreen(
       tester,
@@ -28,7 +29,11 @@ void main() {
           alignment: Alignment.topRight,
           child: SizedBox(
             height: 540,
-            child: AToZBar(firstIndex: firstIndex, onJump: jumps.add),
+            child: AToZBar(
+              firstIndex: firstIndex,
+              onJump: jumps.add,
+              reversed: reversed,
+            ),
           ),
         ),
       ),
@@ -110,6 +115,44 @@ void main() {
       await gesture.up();
 
       expect(distinct(jumps), [20, 0]);
+    },
+  );
+
+  testWidgets('reversed, lists Z to A and # last, top to bottom', (
+    tester,
+  ) async {
+    await showBar(tester, {'#': 9, 'A': 7, 'Z': 0}, reversed: true);
+
+    final tops = [
+      for (final letter in AToZBar.letters)
+        (letter, tester.getTopLeft(find.text(letter)).dy),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    expect(
+      [for (final (letter, _) in tops) letter],
+      [...'ZYXWVUTSRQPONMLKJIHGFEDCBA'.split(''), '#'],
+    );
+  });
+
+  testWidgets(
+    'reversed, a drag from the top passes the letters from Z down to #',
+    (tester) async {
+      final jumps = await showBar(tester, {
+        '#': 20,
+        'A': 12,
+        'M': 2,
+        'Z': 0,
+      }, reversed: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Z')),
+      );
+      for (var step = 0; step < 60; step++) {
+        await gesture.moveBy(const Offset(0, 10));
+      }
+      await gesture.up();
+      await tester.tap(find.text('M'));
+
+      expect(distinct(jumps), [0, 2, 12, 20, 2]);
     },
   );
 

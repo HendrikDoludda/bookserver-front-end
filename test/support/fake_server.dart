@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bookserver/data/api_version.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -46,6 +47,16 @@ class ReceivingFakeServer {
     return answer(request, body);
   });
 }
+
+/// The answer to `GET /api/v1/server` of a book server serving the API versions from [oldest] to
+/// [current]: by default only the one the app was built for.
+http.Response serverInfoAnswer({
+  int current = apiVersion,
+  int oldest = apiVersion,
+}) => jsonAnswer({
+  'name': 'bookserver',
+  'api': {'current': current, 'oldest': oldest},
+});
 
 /// A JSON answer as the server sends one: `application/json` without a charset.
 http.Response jsonAnswer(Object? body, [int status = 200]) => http.Response(
