@@ -5,13 +5,15 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/manage/code_shown_once_dialog.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/manage/invites_screen.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Every account on the server, to make one an admin or a member, to mark its email address as
-/// verified, and to disable, delete or help another account that can't sign in.
+/// verified, and to disable, delete or help another account that can't sign in; and the way to
+/// [InvitesScreen], for who may create one.
 class ManageUsersScreen extends StatefulWidget {
   const ManageUsersScreen({
     super.key,
@@ -110,11 +112,16 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       case _Action.resetPassword:
         if (await _send((users, t) => users.resetCode(t, id))
             case (final code,)? when mounted) {
-          await showDialog<void>(
-            context: context,
-            // Only Done closes it: a tap beside it would lose a code shown only once.
-            barrierDismissible: false,
-            builder: (_) => _ResetCodeDialog(user: user, code: code),
+          await showCodeShownOnce(
+            context,
+            title: context.t('manage.reset_code_title', {
+              'username': user.username,
+            }),
+            code: code.code,
+            explanation: context.t('manage.reset_code_explanation', {
+              'username': user.username,
+              'time': dateTimeText(context, code.expiresAt),
+            }),
           );
         }
     }
@@ -210,6 +217,17 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
   Widget build(BuildContext context) {
     return ListScreen<ManagedUser>(
       title: context.t('manage.users'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.person_add_alt),
+          tooltip: context.t('manage.invites'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => InvitesScreen(session: widget.session),
+            ),
+          ),
+        ),
+      ],
       // The admin looking at the list is in it, so an empty one makes no sense.
       emptyKey: 'connection.unexpected_answer',
       reloadKey: 'manage.reload',
@@ -307,67 +325,6 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
             ),
         ],
       ),
-    );
-  }
-}
-
-/// The reset code just made for [user], to read out or copy: the server shows it only this once.
-class _ResetCodeDialog extends StatefulWidget {
-  const _ResetCodeDialog({required this.user, required this.code});
-
-  final ManagedUser user;
-  final HandedResetCode code;
-
-  @override
-  State<_ResetCodeDialog> createState() => _ResetCodeDialogState();
-}
-
-class _ResetCodeDialogState extends State<_ResetCodeDialog> {
-  var _copied = false;
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.code.code));
-    if (mounted) {
-      setState(() => _copied = true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: Text(
-        context.t('manage.reset_code_title', {
-          'username': widget.user.username,
-        }),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: Spacing.medium,
-        children: [
-          SelectableText(
-            widget.code.code,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall?.merge(monospace),
-          ),
-          Text(
-            context.t('manage.reset_code_explanation', {
-              'username': widget.user.username,
-              'time': dateTimeText(context, widget.code.expiresAt),
-            }),
-          ),
-          if (_copied)
-            Text(context.t('two_factor.copied'), textAlign: TextAlign.center),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: _copy, child: Text(context.t('two_factor.copy'))),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('two_factor.done')),
-        ),
-      ],
     );
   }
 }

@@ -161,7 +161,8 @@ class AuthApi {
   }
 
   /// Creates an account. [setupCode] is needed only for the server's first account, and
-  /// [locale] becomes the account's language setting.
+  /// [inviteCode] once there is one, unless an admin opened sign-up to everyone; [locale] becomes
+  /// the account's language setting.
   Future<SignUpResult> signUp({
     required String email,
     required String username,
@@ -171,6 +172,7 @@ class AuthApi {
     required String platform,
     String? deviceId,
     String? setupCode,
+    String? inviteCode,
     String? locale,
   }) async {
     final json = await _client.postJson(
@@ -184,6 +186,7 @@ class AuthApi {
         'platform': platform,
         'device_id': ?deviceId,
         'setup_code': ?setupCode,
+        'invite_code': ?inviteCode,
         'locale': ?locale,
       },
     );

@@ -32,14 +32,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _password = TextEditingController();
   final _repeat = TextEditingController();
   final _setupCode = TextEditingController();
+  final _inviteCode = TextEditingController();
   late final _typed = Listenable.merge([
     _email,
     _username,
     _password,
     _repeat,
     _setupCode,
+    _inviteCode,
   ]);
   var _askForSetupCode = false;
+  var _askForInvite = false;
   var _busy = false;
   String? _errorKey;
 
@@ -50,6 +53,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _password.dispose();
     _repeat.dispose();
     _setupCode.dispose();
+    _inviteCode.dispose();
     super.dispose();
   }
 
@@ -59,7 +63,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
       _username.text.trim().isNotEmpty &&
       _password.text.isNotEmpty &&
       _repeat.text.isNotEmpty &&
-      (!_askForSetupCode || _setupCode.text.trim().isNotEmpty);
+      (!_askForSetupCode || _setupCode.text.trim().isNotEmpty) &&
+      (!_askForInvite || _inviteCode.text.trim().isNotEmpty);
 
   Future<void> _submit() async {
     if (!_canSubmit) {
@@ -76,6 +81,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         password: _password.text,
         passwordRepeat: _repeat.text,
         setupCode: _askForSetupCode ? _setupCode.text.trim() : null,
+        inviteCode: _askForInvite ? _inviteCode.text.trim() : null,
         locale: widget.catalogs.serverLanguage,
       );
       if (result is VerificationRequired && mounted) {
@@ -94,8 +100,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
     } on Exception catch (error) {
       if (mounted) {
         setState(() {
-          if (error case ApiException(key: 'invalid_setup_code')) {
-            _askForSetupCode = true;
+          switch (error) {
+            case ApiException(key: 'invalid_setup_code'):
+              _askForSetupCode = true;
+            case ApiException(key: 'invite_required'):
+              _askForInvite = true;
           }
           _errorKey = errorTextKey(error, CatalogScope.of(context));
         });
@@ -163,7 +172,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
-                textInputAction: _askForSetupCode
+                textInputAction: _askForSetupCode || _askForInvite
                     ? TextInputAction.next
                     : TextInputAction.done,
                 autofillHints: const [AutofillHints.newPassword],
@@ -190,6 +199,19 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
           ),
         ],
+        if (_askForInvite)
+          TextField(
+            controller: _inviteCode,
+            enabled: !_busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: context.t('sign_up.invite_code'),
+            ),
+          ),
         if (errorKey != null)
           Text(
             context.t(errorKey),

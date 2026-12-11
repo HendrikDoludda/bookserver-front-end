@@ -334,6 +334,7 @@ void main() {
     Future<SignUpResult> signUpAlice(
       AuthApi api, {
       String? setupCode,
+      String? inviteCode,
       String? locale,
     }) => api.signUp(
       email: 'alice@example.com',
@@ -343,6 +344,7 @@ void main() {
       deviceName: 'macOS',
       platform: 'macos',
       setupCode: setupCode,
+      inviteCode: inviteCode,
       locale: locale,
     );
 
@@ -377,6 +379,18 @@ void main() {
       final body = jsonDecode(server.requests.single.body);
       expect(body['setup_code'], 'ABCD2345');
       expect(body['locale'], 'de');
+    });
+
+    test('sends the invite code when given', () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({'verification_required': true}, 202),
+      );
+
+      await signUpAlice(apiFor(server), inviteCode: 'ABCDEFGHJKMNPQRS');
+
+      final body = jsonDecode(server.requests.single.body) as Map;
+      expect(body['invite_code'], 'ABCDEFGHJKMNPQRS');
+      expect(body.containsKey('setup_code'), isFalse);
     });
 
     test('an account ready at once comes with its session', () async {

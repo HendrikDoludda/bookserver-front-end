@@ -110,6 +110,7 @@ void main() {
     expect(find.text(english.text('sign_up.username_rule')), findsOneWidget);
     expect(find.text(english.text('sign_up.password_rule')), findsOneWidget);
     expect(field('sign_up.setup_code'), findsNothing);
+    expect(field('sign_up.invite_code'), findsNothing);
   });
 
   testWidgets('the button waits for all four fields', (tester) async {
@@ -137,6 +138,7 @@ void main() {
     expect(body['password'], 'correct horse battery');
     expect(body['password_repeat'], 'correct horse battery');
     expect(body.containsKey('setup_code'), isFalse);
+    expect(body.containsKey('invite_code'), isFalse);
     expect(
       body.containsKey('locale'),
       isFalse,
@@ -208,6 +210,71 @@ void main() {
     expect(lastBody(server, '/api/v1/auth/register')['setup_code'], 'ABCD2345');
     expect(find.text(english.text('home.title')), findsOneWidget);
   });
+
+  testWidgets(
+    'asks for an invite code once the server wants one, and sends it trimmed',
+    (tester) async {
+      final server = accountServer(
+        (request) => switch (jsonDecode(request.body)['invite_code']) {
+          null => jsonAnswer({'error': 'invite_required'}, 403),
+          'ABCDEFGHJKMNPQRS' => signedUp(request),
+          _ => jsonAnswer({'error': 'invalid_invite'}, 403),
+        },
+      );
+      await atSignUp(tester, server);
+      await fillIn(tester);
+
+      await submit(tester);
+
+      expect(field('sign_up.invite_code'), findsOneWidget);
+      expect(field('sign_up.setup_code'), findsNothing);
+      expect(find.text(english.text('errors.invite_required')), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(submitButton()).onPressed,
+        isNull,
+        reason: 'until the code is typed',
+      );
+
+      await tester.enterText(
+        field('sign_up.invite_code'),
+        ' ABCDEFGHJKMNPQRS ',
+      );
+      await tester.pump();
+      await submit(tester);
+
+      final body = lastBody(server, '/api/v1/auth/register');
+      expect(body['invite_code'], 'ABCDEFGHJKMNPQRS');
+      expect(body.containsKey('setup_code'), isFalse);
+      expect(find.text(english.text('home.title')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a wrong, used or expired invite code keeps the field and says why',
+    (tester) async {
+      final server = accountServer(
+        (request) => jsonDecode(request.body)['invite_code'] == null
+            ? jsonAnswer({'error': 'invite_required'}, 403)
+            : jsonAnswer({'error': 'invalid_invite'}, 403),
+      );
+      await atSignUp(tester, server);
+      await fillIn(tester);
+      await submit(tester);
+
+      await tester.enterText(field('sign_up.invite_code'), 'WRONGCODE');
+      await tester.pump();
+      await submit(tester);
+
+      expect(find.text(english.text('errors.invalid_invite')), findsOneWidget);
+      expect(find.text(english.text('errors.invite_required')), findsNothing);
+      expect(field('sign_up.invite_code'), findsOneWidget);
+      expect(find.byType(SignUpScreen), findsOneWidget);
+      expect(
+        lastBody(server, '/api/v1/auth/register')['invite_code'],
+        'WRONGCODE',
+      );
+    },
+  );
 
   testWidgets('says why the server refused', (tester) async {
     await atSignUp(

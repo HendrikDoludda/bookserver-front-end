@@ -195,6 +195,7 @@ class SessionController extends ChangeNotifier {
     required String password,
     required String passwordRepeat,
     String? setupCode,
+    String? inviteCode,
     String? locale,
   }) async {
     final connection =
@@ -208,6 +209,7 @@ class SessionController extends ChangeNotifier {
       platform: _platform,
       deviceId: connection.deviceId,
       setupCode: setupCode,
+      inviteCode: inviteCode,
       locale: locale,
     );
     if (result case SignedUp(:final tokens)) {

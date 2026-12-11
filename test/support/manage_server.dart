@@ -26,8 +26,10 @@ import 'screens.dart';
 /// The accounts are [users], the signed-in one being id 1 — alice, an admin, unless [users] says
 /// otherwise; a change to an account changes its row as the server would, refusing to make the
 /// last enabled admin a member and the actions on your own account; a reset code is
-/// [resetCode]. The scan status is [scanStatus]; asking for a scan while one runs or waits
-/// is refused, else it waits, as the server's would.
+/// [resetCode]. The open invites are [invites], newest first; a new one answers [newInviteCode]
+/// and joins them as alice's, and withdrawing one they lack is refused with `invite_not_found`.
+/// Whether anyone may sign up without one is [signUpOpen]. The scan status is [scanStatus];
+/// asking for a scan while one runs or waits is refused, else it waits, as the server's would.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -47,10 +49,15 @@ class ManageServer {
     this.knowsEmail = true,
     this.knowsSensitive = true,
     List<Map<String, Object?>> users = const [yourAccount],
+    List<Map<String, Object?>> invites = const [],
+    this.signUpOpen = false,
     Map<String, Object?>? scanStatus,
   }) : scanStatus = scanStatus ?? scanStatusJson(),
        users = [
          for (final one in users) {...one},
+       ],
+       invites = [
+         for (final one in invites) {...one},
        ],
        providers = [
          for (final one in providers) {...one},
@@ -138,6 +145,17 @@ class ManageServer {
     'expires_at': unixSeconds(DateTime(2026, 12, 11, 14, 30)),
   };
 
+  /// The invites as `GET /api/v1/invites` sends them.
+  final List<Map<String, Object?>> invites;
+
+  /// The code `POST /api/v1/invites` answers.
+  String newInviteCode = 'ABCDEFGHJKMNPQRS';
+
+  /// Whether anyone may sign up without an invite; setting it changes this.
+  bool signUpOpen;
+
+  var _nextInviteId = 300;
+
   /// What `GET /api/v1/scan/status` answers; a test changes it as a scan moves on.
   Map<String, Object?> scanStatus;
 
@@ -195,6 +213,16 @@ class ManageServer {
         user['two_factor'] = false;
         return jsonAnswer(user);
       }),
+      ('GET', ['invites']) => jsonAnswer(invites),
+      ('POST', ['invites']) => _createInvite(),
+      ('DELETE', ['invites', final id]) => _withdrawInvite(id),
+      ('GET', ['settings', 'sign_up']) => jsonAnswer({'open': signUpOpen}),
+      ('PUT', ['settings', 'sign_up']) => switch (body) {
+        {'open': final bool open} when body.length == 1 => jsonAnswer({
+          'open': signUpOpen = open,
+        }),
+        _ => jsonAnswer({'error': 'invalid_request'}, 400),
+      },
       ('GET', ['scan', 'status']) => jsonAnswer(scanStatus),
       ('POST', ['scan']) => _requestScan('all'),
       ('POST', ['directories', final id, 'scan']) => switch (directories
@@ -365,6 +393,27 @@ class ManageServer {
     _ when id == '1' => jsonAnswer({'error': 'own_account'}, 409),
     final user => answer(user),
   };
+
+  http.Response _createInvite() {
+    final invite = inviteJson(
+      _nextInviteId++,
+      created: DateTime(2026, 12, 11, 9),
+    );
+    invites.insert(0, invite);
+    return jsonAnswer({
+      'id': invite['id'],
+      'code': newInviteCode,
+      'expires_at': invite['expires_at'],
+    }, 201);
+  }
+
+  http.Response _withdrawInvite(String id) {
+    final before = invites.length;
+    invites.removeWhere((one) => '${one['id']}' == id);
+    return invites.length < before
+        ? http.Response('', 204)
+        : jsonAnswer({'error': 'invite_not_found'}, 404);
+  }
 
   http.Response _requestScan(Object scope) {
     if (scanStatus['current'] != null || scanStatus['pending'] != null) {
@@ -874,6 +923,22 @@ Map<String, Object?> userJson(
   'disabled': disabled,
   'two_factor': twoFactor,
 };
+
+/// An open invite as `GET /api/v1/invites` sends it, made by [createdBy] on [created] and good
+/// for 7 days from then.
+Map<String, Object?> inviteJson(
+  int id, {
+  String createdBy = 'alice',
+  DateTime? created,
+}) {
+  final made = created ?? DateTime(2026, 12, 1, 10);
+  return {
+    'id': id,
+    'created_by': createdBy,
+    'created_at': unixSeconds(made),
+    'expires_at': unixSeconds(made.add(const Duration(days: 7))),
+  };
+}
 
 /// The status as `GET /api/v1/scan/status` sends it.
 Map<String, Object?> scanStatusJson({

@@ -10,7 +10,7 @@ const apiVersion = kDebugMode
     ? int.fromEnvironment('API_VERSION', defaultValue: _builtFor)
     : _builtFor;
 
-const _builtFor = 7;
+const _builtFor = 8;
 
 /// What keeps an app built for API version [app] from using [server]; null when nothing does.
 AddressProblem? serverProblem(ServerKind server, {int app = apiVersion}) =>
