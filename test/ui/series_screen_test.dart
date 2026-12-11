@@ -311,6 +311,7 @@ void main() {
           'book_count': 0,
         }),
         '/api/v1/series/5/books' => jsonAnswer([]),
+        '/api/v1/series/5/checkpoints' => jsonAnswer([]),
         _ => notFound(),
       },
     );
@@ -325,6 +326,7 @@ void main() {
     expect(requestedPaths(server).skip(2), [
       '/api/v1/series/5',
       '/api/v1/series/5/books',
+      '/api/v1/series/5/checkpoints',
     ]);
   });
 
@@ -372,6 +374,7 @@ void main() {
           'book_count': 0,
         }),
         '/api/v1/series/4/books' => jsonAnswer([]),
+        '/api/v1/series/4/checkpoints' => jsonAnswer([]),
         _ => notFound(),
       },
     );

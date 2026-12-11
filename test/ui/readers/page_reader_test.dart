@@ -73,7 +73,8 @@ void main() {
   /// with [book] and answers page n with [page]; without [page], no page exists. A mode saved for
   /// series 3 goes to [save], which takes it by default. The book's chapters come from [chapters] —
   /// without it, 404, as from a server older than chapters — book 7's next book from [next], else
-  /// 404, and the account is an [admin]'s.
+  /// 404, and the account is an [admin]'s. Series 3's checkpoints come from [checkpoints], else
+  /// there are none, and a new one in book 7 is taken.
   FakeServer readerServer(
     Future<http.Response> Function() pages, {
     Future<http.Response> Function(int number)? page,
@@ -81,9 +82,26 @@ void main() {
     Future<http.Response> Function(http.Request request)? save,
     Future<http.Response> Function()? chapters,
     Future<http.Response> Function()? next,
+    Future<http.Response> Function()? checkpoints,
     bool admin = false,
   }) => bookServer((request) {
     final path = request.url.path;
+    if (path == '/api/v1/series/3/checkpoints') {
+      return checkpoints?.call() ?? Future.value(jsonAnswer([]));
+    }
+    if (path == '/api/v1/books/7/checkpoints' && request.method == 'POST') {
+      // As the server answers an admin's new checkpoint.
+      return Future.value(
+        jsonAnswer({
+          'id': 60,
+          'book_id': 7,
+          'total': null,
+          'description': null,
+          'parent_id': null,
+          ...jsonDecode(request.body) as Map<String, Object?>,
+        }, 201),
+      );
+    }
     if (path == '/api/v1/libraries') {
       return Future.value(jsonAnswer([]));
     }
@@ -144,6 +162,7 @@ void main() {
     Book opened = book,
     PreferencesController? preferences,
     bool followAccount = false,
+    StartAt? startAt,
   }) async {
     final session = await pumpApp(
       tester,
@@ -160,6 +179,7 @@ void main() {
       session,
       opened,
       account: tester.widget<HomeScreen>(home).account,
+      startAt: startAt,
     );
     await finishTransition(tester);
   }
@@ -831,6 +851,31 @@ void main() {
   });
 
   testWidgets(
+    "a book opened at a checkpoint's page opens there, and saves its place from there once it moves",
+    (tester) async {
+      final server = readerServer(
+        () async => pageList(4),
+        book: () async =>
+            details(progress: {'position': 3, 'total': 4, 'finished': false}),
+      );
+
+      await openReader(tester, server, startAt: (position: 1, total: null));
+
+      expect(find.text(pageOf(2, 4)), findsOneWidget);
+      expect(turner(tester).initialIndex, 1);
+      await tester.pump(const Duration(seconds: 3));
+      expect(progressSaves(server), isEmpty, reason: 'opening is no move');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await finishTurn(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(progressSaves(server), [
+        {'position': 2, 'total': 4},
+      ]);
+    },
+  );
+
+  testWidgets(
     'a page is saved once it rests, and the last page at once as the end',
     (tester) async {
       final server = readerServer(() async => pageList(3));
@@ -1296,5 +1341,135 @@ void main() {
     expect(added.url.path, '/api/v1/books/7/chapters');
     expect(jsonDecode(added.body), {'name': 'The Fall', 'page': 2});
     expect(find.widgetWithText(ListTile, 'The Fall'), findsOneWidget);
+  });
+
+  group('checkpoints', () {
+    Finder add() => find.byTooltip(english.text('browse.checkpoint_add'));
+
+    /// A checkpoint of series 3 as the server lists one, named "Arc [id]".
+    Map<String, Object?> checkpointJson(int id, {int? parent}) => {
+      'id': id,
+      'book_id': 6,
+      'position': 0,
+      'total': null,
+      'name': 'Arc $id',
+      'description': null,
+      'parent_id': parent,
+    };
+
+    testWidgets("an admin adds a checkpoint at the page on screen from the reader's controls, under one of "
+        "the series' arcs, and is told so", (tester) async {
+      final server = readerServer(
+        () async => pageList(4),
+        book: () async =>
+            details(progress: {'position': 2, 'total': 4, 'finished': false}),
+        checkpoints: () async =>
+            jsonAnswer([checkpointJson(1), checkpointJson(2, parent: 1)]),
+        admin: true,
+      );
+      await openReader(tester, server, followAccount: true);
+
+      await tester.tap(add());
+      await finishTurn(tester);
+      expect(
+        find.text(english.text('browse.checkpoint_at_page', {'page': 3})),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(TextField, english.text('browse.checkpoint_page')),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, english.text('browse.checkpoint_name')),
+        'The Eclipse',
+      );
+      await tester.tap(find.byType(DropdownButtonFormField<int?>));
+      await finishTurn(tester);
+      expect(
+        {
+          for (final item in tester.widgetList<DropdownMenuItem<int?>>(
+            find.byType(DropdownMenuItem<int?>),
+          ))
+            item.value,
+        },
+        {null, 1},
+        reason: "the series' arcs, no sub-arc",
+      );
+      await tester.tap(find.text('Arc 1').last);
+      await finishTurn(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await finishTurn(tester);
+
+      final added = server.requests.singleWhere(
+        (request) => request.method == 'POST',
+      );
+      expect(added.url.path, '/api/v1/books/7/checkpoints');
+      expect(jsonDecode(added.body), {
+        'name': 'The Eclipse',
+        'position': 2,
+        'parent_id': 1,
+      });
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.text(english.text('browse.checkpoint_added')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a member gets no Add checkpoint', (tester) async {
+      await openReader(
+        tester,
+        readerServer(() async => pageList(3)),
+        followAccount: true,
+      );
+      expect(add(), findsNothing);
+      expect(
+        contents,
+        findsNothing,
+        reason: 'nor contents, in a comic without any',
+      );
+    });
+
+    testWidgets(
+      'an admin reading a book outside any series gets no Add checkpoint',
+      (tester) async {
+        await openReader(
+          tester,
+          readerServer(
+            () async => pageList(3),
+            book: () async => details(series: null),
+            admin: true,
+          ),
+          followAccount: true,
+        );
+        expect(add(), findsNothing);
+        expect(contents, findsOneWidget, reason: 'the bar is shown');
+      },
+    );
+
+    testWidgets(
+      "series' checkpoints that don't load say why, and no dialog opens",
+      (tester) async {
+        await openReader(
+          tester,
+          readerServer(
+            () async => pageList(3),
+            checkpoints: () async =>
+                jsonAnswer({'error': 'internal_error'}, 500),
+            admin: true,
+          ),
+          followAccount: true,
+        );
+
+        await tester.tap(add());
+        await finishTurn(tester);
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text(english.text('errors.internal_error')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

@@ -12,6 +12,7 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
+import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,7 @@ void main() {
         jsonAnswer({'id': 4, 'name': 'alpha', 'book_count': 1}),
       ),
       '/api/v1/series/4/books' => answer(),
+      '/api/v1/series/4/checkpoints' => Future.value(jsonAnswer([])),
       '/api/v1/books/7' when details != null => details(),
       final path when mark != null && path.endsWith('/progress') => mark(
         request,
@@ -111,12 +113,13 @@ void main() {
       find.descendant(of: cardNamed(name), matching: finder);
 
   /// Starts the app signed in, on the device's [preferences], opens the library "Manga" and taps
-  /// its series "alpha".
+  /// its series "alpha"; the app asks whether the user is an admin when it [followAccount]s.
   Future<void> openAlpha(
     WidgetTester tester,
     FakeServer server, {
     Catalog? catalog,
     PreferencesController? preferences,
+    bool followAccount = false,
   }) async {
     await pumpApp(
       tester,
@@ -124,6 +127,7 @@ void main() {
       store: signedInStore(),
       server: server,
       preferences: preferences,
+      followAccount: followAccount,
     );
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
@@ -783,6 +787,7 @@ void main() {
       '/api/v1/series/4/books' => jsonAnswer(
         booksFor?.call(request.url.queryParameters) ?? books,
       ),
+      '/api/v1/series/4/checkpoints' => jsonAnswer([]),
       _ => notFound(),
     },
   );
@@ -1076,6 +1081,7 @@ void main() {
             request.url.queryParameters.containsKey('finished')
                 ? jsonAnswer([])
                 : jsonAnswer([bookJson(1, volume: 1)]),
+          '/api/v1/series/4/checkpoints' => jsonAnswer([]),
           _ => notFound(),
         },
       );
@@ -1304,6 +1310,7 @@ void main() {
               ? http.Response('', 503)
               : jsonAnswer({'id': 4, 'name': 'alpha', 'book_count': 1}),
         '/api/v1/series/4/books' => jsonAnswer([bookJson(1, volume: 1)]),
+        '/api/v1/series/4/checkpoints' => jsonAnswer([]),
         _ => notFound(),
       },
     );
@@ -1347,6 +1354,7 @@ void main() {
           }),
         ),
       ('GET', '/api/v1/series/4/books') => jsonAnswer([]),
+      ('GET', '/api/v1/series/4/checkpoints') => jsonAnswer([]),
       ('PUT' || 'DELETE', '/api/v1/series/4/planned') when refuse => jsonAnswer(
         {'error': 'internal_error'},
         500,
@@ -1485,6 +1493,7 @@ void main() {
             }),
           ),
         ('GET', '/api/v1/series/4/books') => jsonAnswer([]),
+        ('GET', '/api/v1/series/4/checkpoints') => jsonAnswer([]),
         ('PUT' || 'DELETE', '/api/v1/series/4/my_score') when refuse =>
           jsonAnswer({'error': 'internal_error'}, 500),
         ('PUT' || 'DELETE', '/api/v1/series/4/my_score') =>
@@ -1987,6 +1996,772 @@ void main() {
         contains(english.text('browse.download')),
       );
     });
+  });
+
+  group('checkpoints', () {
+    /// A checkpoint exactly as `GET /api/v1/series/{id}/checkpoints` sends one, named "Arc [id]".
+    Map<String, Object?> checkpointJson(
+      int id, {
+      required int book,
+      required int position,
+      int? total,
+      String? description,
+      int? parent,
+    }) => {
+      'id': id,
+      'book_id': book,
+      'position': position,
+      'total': total,
+      'name': 'Arc $id',
+      'description': description,
+      'parent_id': parent,
+    };
+
+    /// Alpha's volume 1, book 7, a CBZ of three pages the user left on its first, and volume 2,
+    /// book 8, a flowing EPUB.
+    final volumes = [
+      bookJson(7, volume: 1),
+      bookJson(8, volume: 2, format: 'epub'),
+    ];
+
+    /// A server whose series alpha holds [books] — and through a read filter, [filtered] — with
+    /// the checkpoints [checkpoints] gives at each load; the account is an [admin]'s. It takes a
+    /// new checkpoint, a change and a removal, unless [refusal] answers it first.
+    FakeServer timelineServer(
+      List<Map<String, Object?>> Function() checkpoints, {
+      List<Map<String, Object?>>? books,
+      List<Map<String, Object?>> filtered = const [],
+      bool admin = false,
+      http.Response? Function(http.Request request)? refusal,
+    }) => bookServer(
+      (request) async => switch (request.url.path) {
+        _ when request.method != 'GET' && refusal?.call(request) != null =>
+          refusal!(request)!,
+        final path
+            when request.method == 'POST' && path.endsWith('/checkpoints') =>
+          jsonAnswer({
+            'id': 50,
+            'book_id': int.parse(request.url.pathSegments[3]),
+            'total': null,
+            'description': null,
+            'parent_id': null,
+            ...jsonDecode(request.body) as Map<String, Object?>,
+          }, 201),
+        final path
+            when request.method == 'PATCH' &&
+                path.startsWith('/api/v1/checkpoints/') =>
+          jsonAnswer({
+            'id': int.parse(request.url.pathSegments.last),
+            'book_id': 7,
+            'position': 0,
+            'total': null,
+            ...jsonDecode(request.body) as Map<String, Object?>,
+          }),
+        final path
+            when request.method == 'DELETE' &&
+                path.startsWith('/api/v1/checkpoints/') =>
+          http.Response('', 204),
+        '/api/v1/account' => jsonAnswer({
+          'id': 1,
+          'username': 'alice',
+          'email': 'alice@example.com',
+          'email_verified': true,
+          'role': admin ? 'admin' : 'member',
+          'created_at': 1700000000,
+          'last_login': null,
+        }),
+        '/api/v1/libraries' => jsonAnswer([
+          {'id': 3, 'name': 'Manga', 'series_count': 1},
+        ]),
+        '/api/v1/libraries/3/series' => jsonAnswer([
+          {'id': 4, 'name': 'alpha', 'book_count': 2},
+        ]),
+        '/api/v1/series/4' => jsonAnswer({
+          'id': 4,
+          'name': 'alpha',
+          'book_count': 2,
+        }),
+        '/api/v1/series/4/books' => jsonAnswer(
+          request.url.queryParameters.containsKey('finished')
+              ? filtered
+              : books ?? volumes,
+        ),
+        '/api/v1/series/4/checkpoints' => jsonAnswer(checkpoints()),
+        '/api/v1/books/7' => jsonAnswer({
+          'id': 7,
+          'title': 'Alpha',
+          'format': 'cbz',
+          'series': 4,
+          'reading_mode': 'ltr',
+          'progress': {'position': 0, 'total': 3, 'finished': false},
+        }),
+        '/api/v1/books/7/pages' => jsonAnswer([
+          for (var number = 1; number <= 3; number++)
+            {'number': number, 'width': 1200, 'height': 1800},
+        ]),
+        _ => notFound(),
+      },
+    );
+
+    /// A window tall enough for the header and every checkpoint under it.
+    void tallWindow(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1000, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    Finder tab(String key) => find.widgetWithText(Tab, english.text(key));
+
+    Future<void> showCheckpoints(WidgetTester tester) async {
+      await tester.tap(tab('browse.checkpoints'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> reload(WidgetTester tester) async {
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh));
+      await tester.pumpAndSettle();
+    }
+
+    Finder onTile(String name, Finder finder) => find.descendant(
+      of: find.widgetWithText(ListTile, name),
+      matching: finder,
+    );
+
+    String place(int volumeNumber, int page) => english.text(
+      'browse.checkpoint_place',
+      {'volume': volume(volumeNumber), 'page': page},
+    );
+
+    testWidgets("a member gets the tabs once the series has a checkpoint, and loses them once it has none, "
+        "back on the books", (tester) async {
+      tallWindow(tester);
+      var checkpoints = <Map<String, Object?>>[];
+      await openAlpha(tester, timelineServer(() => checkpoints));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TabBar), findsNothing);
+      expect(
+        inHeader(find.text(english.text('browse.volumes'))),
+        findsOneWidget,
+      );
+      expect(inHeader(find.byType(Divider)), findsOneWidget);
+
+      checkpoints = [checkpointJson(1, book: 7, position: 0)];
+      await reload(tester);
+      expect(inHeader(find.byType(TabBar)), findsOneWidget);
+      expect(tab('browse.volumes'), findsOneWidget);
+      expect(inHeader(find.byType(Divider)), findsNothing);
+      await showCheckpoints(tester);
+      expect(find.text('Arc 1'), findsOneWidget);
+      expect(cardNamed(volume(1)), findsNothing);
+
+      checkpoints = [];
+      await reload(tester);
+      expect(find.byType(TabBar), findsNothing);
+      expect(cardNamed(volume(1)), findsOneWidget);
+
+      checkpoints = [checkpointJson(1, book: 7, position: 0)];
+      await reload(tester);
+      expect(
+        cardNamed(volume(1)),
+        findsOneWidget,
+        reason: 'tabs shown again start on the books',
+      );
+    });
+
+    testWidgets('the Checkpoints tab lists them in story order, each sub-arc indented beneath its arc, with '
+        "its volume, page — none for a flowing EPUB's — and description; the books' tab shows them "
+        'again', (tester) async {
+      tallWindow(tester);
+      // As the server lists them: by volume, then by place.
+      final listed = [
+        checkpointJson(1, book: 7, position: 1, description: 'It begins.'),
+        checkpointJson(3, book: 7, position: 2, parent: 2),
+        checkpointJson(2, book: 8, position: 40, total: 900),
+        checkpointJson(4, book: 8, position: 600, total: 900, parent: 1),
+      ];
+      await openAlpha(tester, timelineServer(() => listed));
+      await tester.pumpAndSettle();
+
+      await showCheckpoints(tester);
+
+      final tops = [
+        for (final name in ['Arc 1', 'Arc 4', 'Arc 2', 'Arc 3'])
+          tester.getTopLeft(find.text(name)).dy,
+      ];
+      expect(tops, [...tops]..sort(), reason: 'in story order');
+      final arc = find.byIcon(Icons.flag_outlined);
+      final sub = find.byIcon(Icons.subdirectory_arrow_right);
+      expect(arc, findsNWidgets(2));
+      expect(sub, findsNWidgets(2));
+      double startOf(String name, Finder icon) =>
+          tester.getTopLeft(onTile(name, icon)).dx;
+      expect(startOf('Arc 4', sub), greaterThan(startOf('Arc 1', arc)));
+      expect(startOf('Arc 3', sub), startOf('Arc 4', sub));
+      expect(startOf('Arc 2', arc), startOf('Arc 1', arc));
+
+      expect(onTile('Arc 1', find.text(place(1, 2))), findsOneWidget);
+      expect(onTile('Arc 1', find.text('It begins.')), findsOneWidget);
+      expect(onTile('Arc 3', find.text(place(1, 3))), findsOneWidget);
+      expect(onTile('Arc 2', find.text(volume(2))), findsOneWidget);
+      expect(onTile('Arc 4', find.text(volume(2))), findsOneWidget);
+      expect(cardNamed(volume(1)), findsNothing);
+
+      await tester.tap(tab('browse.volumes'));
+      await tester.pumpAndSettle();
+      expect(cardNamed(volume(1)), findsOneWidget);
+      expect(cardNamed(volume(2)), findsOneWidget);
+      expect(find.text('Arc 1'), findsNothing);
+    });
+
+    testWidgets(
+      'an admin gets the tabs also without checkpoints, and the tab says there are none',
+      (tester) async {
+        await openAlpha(
+          tester,
+          timelineServer(() => [], admin: true),
+          followAccount: true,
+        );
+        await tester.pumpAndSettle();
+
+        expect(inHeader(find.byType(TabBar)), findsOneWidget);
+        await showCheckpoints(tester);
+        expect(
+          find.text(english.text('browse.checkpoints_none')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "a tap on a checkpoint opens its volume at its page, and the books load again once it closes",
+      (tester) async {
+        tallWindow(tester);
+        final server = timelineServer(
+          () => [checkpointJson(1, book: 7, position: 2)],
+        );
+        await openAlpha(tester, server);
+        await tester.pumpAndSettle();
+        await showCheckpoints(tester);
+        final loads = bookLoads(server);
+
+        await tester.tap(find.text('Arc 1'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PageReader), findsOneWidget);
+        expect(
+          tester.widget<PageTurner>(find.byType(PageTurner)).initialIndex,
+          2,
+        );
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(bookLoads(server), loads + 1);
+        expect(find.text('Arc 1'), findsOneWidget, reason: 'still on the tab');
+      },
+    );
+
+    testWidgets("a filter that leaves out a checkpoint's volume leaves it in the tab, every book asked for "
+        'once more for it', (tester) async {
+      tallWindow(tester);
+      final server = timelineServer(
+        () => [
+          checkpointJson(1, book: 7, position: 0),
+          checkpointJson(2, book: 8, position: 4, total: 90),
+        ],
+        filtered: [bookJson(8, volume: 2, format: 'epub')],
+      );
+      await openAlpha(tester, server);
+      await tester.pumpAndSettle();
+      expect(bookQueries(server), [isEmpty], reason: 'unfiltered: one list');
+
+      await chooseInSheet(tester, english.text('browse.show_finished'));
+      await tester.tapAt(const Offset(500, 20));
+      await tester.pumpAndSettle();
+      expect(bookQueries(server).skip(1), [
+        {'finished': 'true'},
+        isEmpty,
+      ]);
+      expect(cardNamed(volume(1)), findsNothing);
+
+      await showCheckpoints(tester);
+      expect(onTile('Arc 1', find.text(place(1, 1))), findsOneWidget);
+      expect(onTile('Arc 2', find.text(volume(2))), findsOneWidget);
+    });
+
+    testWidgets("with a filter that leaves no books, the books' tab says so and the Checkpoints tab still "
+        'lists them', (tester) async {
+      tallWindow(tester);
+      await openAlpha(
+        tester,
+        timelineServer(() => [checkpointJson(1, book: 7, position: 0)]),
+      );
+      await tester.pumpAndSettle();
+
+      await chooseInSheet(tester, english.text('browse.show_finished'));
+      await tester.tapAt(const Offset(500, 20));
+      await tester.pumpAndSettle();
+      final notice = find.text(english.text('browse.books_none_match'));
+      expect(notice, findsOneWidget);
+      expect(inHeader(find.byType(TabBar)), findsOneWidget);
+
+      await showCheckpoints(tester);
+      expect(notice, findsNothing);
+      expect(find.text('Arc 1'), findsOneWidget);
+
+      await tester.tap(tab('browse.volumes'));
+      await tester.pumpAndSettle();
+      expect(notice, findsOneWidget);
+    });
+
+    testWidgets(
+      'a filter asks for no more books while the series has no checkpoints',
+      (tester) async {
+        final server = timelineServer(
+          () => [],
+          filtered: [bookJson(8, volume: 2)],
+        );
+        await openAlpha(tester, server);
+        await tester.pumpAndSettle();
+
+        await chooseInSheet(tester, english.text('browse.show_finished'));
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+
+        expect(bookQueries(server), [
+          isEmpty,
+          {'finished': 'true'},
+        ]);
+      },
+    );
+
+    /// The changes to checkpoints [server] got, in order: method, path, and the body if any.
+    List<Object?> checkpointChanges(FakeServer server) => [
+      for (final request in server.requests)
+        if (request.method != 'GET' && request.url.path.contains('checkpoints'))
+          [
+            request.method,
+            request.url.path,
+            if (request.body.isNotEmpty) jsonDecode(request.body),
+          ],
+    ];
+
+    int checkpointLoads(FakeServer server) => server.requests
+        .where((request) => request.url.path == '/api/v1/series/4/checkpoints')
+        .length;
+
+    /// Opens alpha signed in as an admin, its [books] holding [checkpoints], on the Checkpoints
+    /// tab; [refusal] answers changes first, as [timelineServer]'s does.
+    Future<FakeServer> openAsAdmin(
+      WidgetTester tester,
+      List<Map<String, Object?>> checkpoints, {
+      List<Map<String, Object?>>? books,
+      http.Response? Function(http.Request request)? refusal,
+    }) async {
+      tallWindow(tester);
+      final server = timelineServer(
+        () => checkpoints,
+        books: books,
+        admin: true,
+        refusal: refusal,
+      );
+      await openAlpha(tester, server, followAccount: true);
+      await tester.pumpAndSettle();
+      await showCheckpoints(tester);
+      return server;
+    }
+
+    Finder field(String key) =>
+        find.widgetWithText(TextField, english.text(key));
+
+    Finder dialogText(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+
+    Future<void> choose(WidgetTester tester, String key, String item) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.ancestor(
+            of: find.text(english.text(key)),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is DropdownButtonFormField,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Alpha's volume 1, three pages; volume 2, a flowing EPUB; and volume 3, a fixed-layout EPUB
+    /// of 20 pages.
+    final paged = [
+      {...bookJson(7, volume: 1), 'page_count': 3},
+      bookJson(8, volume: 2, format: 'epub'),
+      {...bookJson(9, volume: 3, format: 'epub'), 'page_count': 20},
+    ];
+
+    testWidgets('an admin adds a checkpoint in the tab — in a volume with pages, at a page, under an arc — and '
+        'the tab loads them again', (tester) async {
+      final server = await openAsAdmin(tester, [
+        checkpointJson(1, book: 7, position: 0),
+      ], books: paged);
+      final loads = checkpointLoads(server);
+
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('browse.checkpoint_add')),
+      );
+      await tester.pumpAndSettle();
+      expect(dialogText(english.text('browse.checkpoint_add')), findsOneWidget);
+      expect(dialogText(volume(1)), findsOneWidget, reason: 'the first');
+      expect(field('browse.checkpoint_page'), findsOneWidget);
+      await tester.tap(dialogText(volume(1)));
+      await tester.pumpAndSettle();
+      expect(find.text(volume(2)), findsNothing, reason: 'a flowing EPUB');
+      await tester.tap(find.text(volume(3)).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(field('browse.checkpoint_page'), '5');
+      await tester.enterText(field('browse.checkpoint_name'), '  The Eclipse ');
+      await tester.enterText(
+        field('browse.checkpoint_description'),
+        ' It ends. ',
+      );
+      await choose(tester, 'browse.checkpoint_arc', 'Arc 1');
+      await save(tester);
+
+      expect(checkpointChanges(server), [
+        [
+          'POST',
+          '/api/v1/books/9/checkpoints',
+          {
+            'name': 'The Eclipse',
+            'description': 'It ends.',
+            'position': 4,
+            'parent_id': 1,
+          },
+        ],
+      ]);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(checkpointLoads(server), loads + 1);
+    });
+
+    testWidgets(
+      "the dialog says what it can't save under its field, and sends nothing",
+      (tester) async {
+        final server = await openAsAdmin(tester, [], books: paged);
+        await tester.tap(
+          find.widgetWithText(
+            TextButton,
+            english.text('browse.checkpoint_add'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(field('browse.checkpoint_page'), '0');
+        await tester.enterText(field('browse.checkpoint_name'), '   ');
+        await tester.enterText(
+          field('browse.checkpoint_description'),
+          'x' * 301,
+        );
+        await save(tester);
+        expect(
+          dialogText(english.text('errors.invalid_checkpoint_position')),
+          findsOneWidget,
+        );
+        expect(dialogText(english.text('errors.invalid_name')), findsOneWidget);
+        expect(
+          dialogText(english.text('errors.invalid_checkpoint_description')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(field('browse.checkpoint_page'), '4');
+        await tester.enterText(field('browse.checkpoint_name'), 'x' * 201);
+        await tester.enterText(field('browse.checkpoint_description'), '');
+        await save(tester);
+        expect(
+          dialogText(english.text('errors.invalid_checkpoint_position')),
+          findsOneWidget,
+          reason: 'volume 1 has three pages',
+        );
+        expect(dialogText(english.text('errors.invalid_name')), findsOneWidget);
+        expect(checkpointChanges(server), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'a refusal says why and keeps the dialog open with what was typed',
+      (tester) async {
+        await openAsAdmin(
+          tester,
+          [],
+          books: paged,
+          refusal: (_) =>
+              jsonAnswer({'error': 'invalid_checkpoint_parent'}, 400),
+        );
+        await tester.tap(
+          find.widgetWithText(
+            TextButton,
+            english.text('browse.checkpoint_add'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(field('browse.checkpoint_name'), 'The Eclipse');
+        await save(tester);
+
+        expect(
+          dialogText(english.text('errors.invalid_checkpoint_parent')),
+          findsOneWidget,
+        );
+        expect(dialogText('The Eclipse'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'without a volume with pages, Add says to add one while reading a flowing EPUB',
+      (tester) async {
+        await openAsAdmin(
+          tester,
+          [],
+          books: [bookJson(8, volume: 2, format: 'epub')],
+        );
+
+        await tester.tap(
+          find.widgetWithText(
+            TextButton,
+            english.text('browse.checkpoint_add'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text(english.text('browse.checkpoint_add_in_reader')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Edit changes a checkpoint's name, description, arc and — in a volume with pages — page; an "
+      'arc with sub-arcs stays one, and one in a flowing EPUB keeps its place',
+      (tester) async {
+        final server = await openAsAdmin(tester, [
+          checkpointJson(1, book: 7, position: 0),
+          checkpointJson(2, book: 7, position: 2, description: 'It begins.'),
+          checkpointJson(3, book: 8, position: 40, total: 900, parent: 1),
+        ], books: paged);
+        Future<void> edit(String name) async {
+          await tester.tap(
+            onTile(
+              name,
+              find.byTooltip(english.text('browse.checkpoint_edit')),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        DropdownButtonFormField<int?> arcChoice() =>
+            tester.widget<DropdownButtonFormField<int?>>(
+              find.byType(DropdownButtonFormField<int?>),
+            );
+
+        /// The arcs the open arc choice offers, each once.
+        Set<int?> arcsOffered() => {
+          for (final item in tester.widgetList<DropdownMenuItem<int?>>(
+            find.byType(DropdownMenuItem<int?>),
+          ))
+            item.value,
+        };
+
+        await edit('Arc 1');
+        expect(arcChoice().onChanged, isNull);
+        expect(
+          dialogText(english.text('browse.checkpoint_arc_kept')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.widgetWithText(TextButton, english.text('manage.cancel')),
+        );
+        await tester.pumpAndSettle();
+
+        await edit('Arc 2');
+        expect(
+          tester
+              .widget<TextField>(field('browse.checkpoint_page'))
+              .controller!
+              .text,
+          '3',
+        );
+        expect(dialogText('It begins.'), findsOneWidget);
+        expect(arcChoice().onChanged, isNotNull);
+        await tester.enterText(field('browse.checkpoint_page'), '2');
+        await tester.enterText(field('browse.checkpoint_name'), 'Golden Age');
+        await tester.enterText(field('browse.checkpoint_description'), '');
+        await tester.tap(find.byType(DropdownButtonFormField<int?>));
+        await tester.pumpAndSettle();
+        expect(arcsOffered(), {null, 1}, reason: 'no sub-arc, and not itself');
+        await tester.tap(find.text('Arc 1').last);
+        await tester.pumpAndSettle();
+        await save(tester);
+
+        await edit('Arc 3');
+        expect(field('browse.checkpoint_page'), findsNothing);
+        await tester.enterText(
+          field('browse.checkpoint_description'),
+          'It ends.',
+        );
+        await choose(
+          tester,
+          'browse.checkpoint_arc',
+          english.text('browse.checkpoint_arc_none'),
+        );
+        await save(tester);
+
+        expect(checkpointChanges(server), [
+          [
+            'PATCH',
+            '/api/v1/checkpoints/2',
+            {
+              'name': 'Golden Age',
+              'description': null,
+              'parent_id': 1,
+              'position': 1,
+            },
+          ],
+          [
+            'PATCH',
+            '/api/v1/checkpoints/3',
+            {'name': 'Arc 3', 'description': 'It ends.', 'parent_id': null},
+          ],
+        ]);
+      },
+    );
+
+    testWidgets('removing an arc asks first, naming the sub-arcs that go with it; a sub-arc goes at once, and '
+        'the tab loads them again', (tester) async {
+      final server = await openAsAdmin(tester, [
+        checkpointJson(1, book: 7, position: 0),
+        checkpointJson(2, book: 7, position: 1),
+        checkpointJson(3, book: 7, position: 2, parent: 1),
+        checkpointJson(4, book: 8, position: 4, total: 90, parent: 1),
+      ]);
+      Future<void> remove(String name) async {
+        await tester.tap(
+          onTile(name, find.byTooltip(english.text('manage.remove'))),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final question = english.text('browse.checkpoint_remove_question', {
+        'name': 'Arc 1',
+      });
+      final subArcs = english.text('browse.checkpoint_remove_sub_arcs', {
+        'names': 'Arc 3, Arc 4',
+      });
+      await remove('Arc 1');
+      expect(dialogText(question), findsOneWidget);
+      expect(dialogText(subArcs), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('manage.cancel')),
+      );
+      await tester.pumpAndSettle();
+      expect(checkpointChanges(server), isEmpty);
+
+      final loads = checkpointLoads(server);
+      await remove('Arc 1');
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('manage.remove')),
+      );
+      await tester.pumpAndSettle();
+      expect(checkpointChanges(server), [
+        ['DELETE', '/api/v1/checkpoints/1'],
+      ]);
+      expect(checkpointLoads(server), loads + 1);
+
+      await remove('Arc 3');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(checkpointChanges(server).last, [
+        'DELETE',
+        '/api/v1/checkpoints/3',
+      ]);
+
+      await remove('Arc 2');
+      expect(
+        dialogText(
+          english.text('browse.checkpoint_remove_question', {'name': 'Arc 2'}),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Arc 3, Arc 4'), findsNothing);
+    });
+
+    testWidgets('a removal the server refuses says why', (tester) async {
+      await openAsAdmin(tester, [
+        checkpointJson(1, book: 7, position: 0),
+        checkpointJson(2, book: 7, position: 1, parent: 1),
+      ], refusal: (_) => jsonAnswer({'error': 'internal_error'}, 500));
+
+      await tester.tap(
+        onTile('Arc 2', find.byTooltip(english.text('manage.remove'))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(english.text('errors.internal_error')), findsOneWidget);
+      expect(find.text('Arc 2'), findsOneWidget);
+    });
+
+    testWidgets('a member gets no Add, Edit or Remove', (tester) async {
+      tallWindow(tester);
+      await openAlpha(
+        tester,
+        timelineServer(() => [checkpointJson(1, book: 7, position: 0)]),
+        followAccount: true,
+      );
+      await tester.pumpAndSettle();
+      await showCheckpoints(tester);
+
+      expect(find.text('Arc 1'), findsOneWidget);
+      expect(find.text(english.text('browse.checkpoint_add')), findsNothing);
+      expect(
+        find.byTooltip(english.text('browse.checkpoint_edit')),
+        findsNothing,
+      );
+      expect(find.byTooltip(english.text('manage.remove')), findsNothing);
+    });
+
+    testWidgets(
+      "an admin's filter asks for every book once more, to add a checkpoint to any of them",
+      (tester) async {
+        final server = timelineServer(
+          () => [],
+          admin: true,
+          filtered: [bookJson(8, volume: 2)],
+        );
+        await openAlpha(tester, server, followAccount: true);
+        await tester.pumpAndSettle();
+
+        await chooseInSheet(tester, english.text('browse.show_finished'));
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+
+        expect(bookQueries(server), [
+          isEmpty,
+          {'finished': 'true'},
+          isEmpty,
+        ]);
+      },
+    );
   });
 }
 

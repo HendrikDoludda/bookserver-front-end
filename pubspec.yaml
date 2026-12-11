@@ -51,6 +51,7 @@ dependencies:
   # 0.9 needs cross_file 0.4, which file_picker 13 doesn't allow; 0.8.4 is the first 0.8 that
   # builds with android.builtInKotlin=false.
   desktop_drop: ^0.8.4
+  device_info_plus: ^13.3.0
 
 dev_dependencies:
   flutter_test:

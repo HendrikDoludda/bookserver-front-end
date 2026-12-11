@@ -224,6 +224,8 @@ void main() {
     FakeServer server,
     Finder shown, {
     PreferencesController? preferences,
+    StartAt? startAt,
+    bool followAccount = false,
   }) async {
     final session = await pumpApp(
       tester,
@@ -231,14 +233,22 @@ void main() {
       store: signedInStore(),
       server: server,
       preferences: preferences,
+      followAccount: followAccount,
     );
     await tester.pumpAndSettle();
+    final home = find.byType(HomeScreen);
     await runUntil(
       tester,
       shown,
       // Done once the reader closes, which no test here waits for.
       first: () async => unawaited(
-        openBook(tester.element(find.byType(HomeScreen)), session, book),
+        openBook(
+          tester.element(home),
+          session,
+          book,
+          account: tester.widget<HomeScreen>(home).account,
+          startAt: startAt,
+        ),
       ),
     );
   }
@@ -964,7 +974,8 @@ void main() {
 
   /// A server whose book 7 is [bytes], with the user's [progress] in it, and that takes every
   /// progress save. With [inSeries], book 7 is volume 1 of series 3, and book 8, volume 2, comes
-  /// after it; without, nothing does.
+  /// after it; without, nothing does. The account is an [admin]'s; the series has no checkpoints,
+  /// and a new one in book 7 is taken.
   FakeServer progressServer(
     List<int> bytes, {
     Map<String, Object?> progress = const {
@@ -973,9 +984,30 @@ void main() {
       'finished': false,
     },
     bool inSeries = false,
+    bool admin = false,
   }) => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([]),
+      '/api/v1/account' => jsonAnswer({
+        'id': 1,
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'email_verified': true,
+        'role': admin ? 'admin' : 'member',
+        'created_at': 1700000000,
+        'last_login': null,
+      }),
+      '/api/v1/series/3/checkpoints' => jsonAnswer([]),
+      '/api/v1/books/7/checkpoints' when request.method == 'POST' => jsonAnswer(
+        {
+          'id': 60,
+          'book_id': 7,
+          'description': null,
+          'parent_id': null,
+          ...jsonDecode(request.body) as Map<String, Object?>,
+        },
+        201,
+      ),
       '/api/v1/books/7/file' => file(bytes),
       '/api/v1/books/7' => jsonAnswer({
         'id': 7,
@@ -1035,6 +1067,72 @@ void main() {
     expect(blockList(tester).topItem, 42);
     await tester.pump(const Duration(seconds: 3));
     expect(progressSaves(server), isEmpty, reason: 'opening is no move');
+  });
+
+  testWidgets(
+    "a flowing book opened at a checkpoint opens at its block, moved in proportion when counted "
+    "out of another total, and leaves the user's place until a move",
+    (tester) async {
+      final server = progressServer(
+        longBook,
+        progress: {'position': 150, 'total': longBookBlocks, 'finished': false},
+      );
+
+      await openReader(
+        tester,
+        server,
+        find.textContaining('Chapter 1, paragraph', findRichText: true),
+        startAt: (position: 21, total: 92),
+      );
+
+      expect(blockList(tester).topItem, 21 * longBookBlocks ~/ 92);
+      await tester.pump(const Duration(seconds: 3));
+      expect(progressSaves(server), isEmpty, reason: 'opening is no move');
+    },
+  );
+
+  testWidgets("an admin adds a checkpoint to a flowing book at the block at the top, with the book's block "
+      'count', (tester) async {
+    final server = progressServer(
+      longBook,
+      progress: {'position': 42, 'total': longBookBlocks, 'finished': false},
+      inSeries: true,
+      admin: true,
+    );
+    await openReader(
+      tester,
+      server,
+      find.textContaining('Chapter 1, paragraph', findRichText: true),
+      followAccount: true,
+    );
+    blockList(tester).showItem(60);
+    await tester.pumpAndSettle();
+    final top = blockList(tester).topItem;
+
+    await tester.tap(find.byTooltip(english.text('browse.checkpoint_add')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(english.text('browse.checkpoint_at_text')),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, english.text('browse.checkpoint_name')),
+      'The Party',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    final added = server.requests.singleWhere(
+      (request) =>
+          request.method == 'POST' &&
+          request.url.path == '/api/v1/books/7/checkpoints',
+    );
+    expect(top, 60, reason: 'moved from where it opened');
+    expect(jsonDecode(added.body), {
+      'name': 'The Party',
+      'position': 60,
+      'total': longBookBlocks,
+    });
   });
 
   testWidgets(

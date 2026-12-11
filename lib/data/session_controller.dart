@@ -62,6 +62,7 @@ class SessionController extends ChangeNotifier {
     this._clock = DateTime.now,
     this._allowHttp = kDebugMode,
     this._checksApiVersion = true,
+    this._readDeviceName = _noDeviceName,
     String? platform,
   }) : _platform = platform ?? (kIsWeb ? 'web' : Platform.operatingSystem);
 
@@ -78,6 +79,10 @@ class SessionController extends ChangeNotifier {
   /// Off for the web page: its server serves it, built from the same release.
   final bool _checksApiVersion;
   final String _platform;
+
+  /// The device's own name, sent at sign-in so the user's list of devices tells them apart; null,
+  /// a failure or a blank name keeps the system's name.
+  final Future<String?> Function() _readDeviceName;
 
   StoredConnection? _connection;
   SessionStage _stage = const NeedsServer();
@@ -158,7 +163,7 @@ class SessionController extends ChangeNotifier {
     final result = await _auth(connection.server).logIn(
       usernameOrEmail: usernameOrEmail,
       password: password,
-      deviceName: _deviceName,
+      deviceName: await _deviceName(),
       platform: _platform,
       deviceId: connection.deviceId,
     );
@@ -199,7 +204,7 @@ class SessionController extends ChangeNotifier {
       username: username,
       password: password,
       passwordRepeat: passwordRepeat,
-      deviceName: _deviceName,
+      deviceName: await _deviceName(),
       platform: _platform,
       deviceId: connection.deviceId,
       setupCode: setupCode,
@@ -223,7 +228,7 @@ class SessionController extends ChangeNotifier {
       usernameOrEmail: usernameOrEmail,
       password: password,
       code: code,
-      deviceName: _deviceName,
+      deviceName: await _deviceName(),
       platform: _platform,
       deviceId: connection.deviceId,
     );
@@ -420,16 +425,28 @@ class SessionController extends ChangeNotifier {
 
   AuthApi _auth(Uri server) => AuthApi(ApiClient(_client, server));
 
-  String get _deviceName => switch (_platform) {
-    'ios' => 'iOS',
-    'android' => 'Android',
-    'macos' => 'macOS',
-    'windows' => 'Windows',
-    'linux' => 'Linux',
-    'web' => 'Web',
-    _ => _platform,
-  };
+  Future<String> _deviceName() async {
+    try {
+      if (await _readDeviceName() case final name?
+          when name.trim().isNotEmpty) {
+        return name.trim();
+      }
+    } on Exception {
+      // The system's name below.
+    }
+    return switch (_platform) {
+      'ios' => 'iOS',
+      'android' => 'Android',
+      'macos' => 'macOS',
+      'windows' => 'Windows',
+      'linux' => 'Linux',
+      'web' => 'Web',
+      _ => _platform,
+    };
+  }
 }
+
+Future<String?> _noDeviceName() async => null;
 
 class _Signal extends ChangeNotifier {
   void tell() => notifyListeners();

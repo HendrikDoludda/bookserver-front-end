@@ -620,6 +620,44 @@ void main() {
       expect(body['platform'], 'web');
     });
 
+    test("sends the device's own name, trimmed, at login", () async {
+      final session = SessionController(
+        store: store,
+        client: server.client,
+        clock: () => now,
+        platform: 'macos',
+        readDeviceName: () async => "  Alice's MacBook Pro ",
+      );
+      await session.useServer(_address);
+
+      await session.logIn('alice', 'correct horse battery');
+
+      final body = jsonDecode(server.requests.last.body);
+      expect(body['device_name'], "Alice's MacBook Pro");
+      expect(body['platform'], 'macos');
+    });
+
+    test('keeps the system\'s name for no name, a blank one, or one that fails to read', () async {
+      for (final read in <Future<String?> Function()>[
+        () async => null,
+        () async => '   ',
+        () async => throw const FileSystemException('no device info'),
+      ]) {
+        final session = SessionController(
+          store: MemorySessionStore(),
+          client: server.client,
+          clock: () => now,
+          platform: 'macos',
+          readDeviceName: read,
+        );
+        await session.useServer(_address);
+
+        await session.logIn('alice', 'correct horse battery');
+
+        expect(jsonDecode(server.requests.last.body)['device_name'], 'macOS');
+      }
+    });
+
     test('sends back the device id at the next login', () async {
       final session = await signedIn();
       await session.logOut();

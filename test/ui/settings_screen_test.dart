@@ -5,6 +5,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/account/change_email_screen.dart';
 import 'package:bookserver/ui/account/change_password_screen.dart';
 import 'package:bookserver/ui/account/change_username_screen.dart';
+import 'package:bookserver/ui/account/devices_screen.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/qr_code.dart';
 import 'package:bookserver/ui/recovery_codes_screen.dart';
@@ -212,6 +213,7 @@ void main() {
         ('account.username', ChangeUsernameScreen),
         ('account.email', ChangeEmailScreen),
         ('account.password', ChangePasswordScreen),
+        ('account.devices', DevicesScreen),
       ]) {
         await tester.tap(row(key));
         await tester.pumpAndSettle();

@@ -1,6 +1,7 @@
 import 'package:bookserver/admin_app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/catalog_store.dart';
+import 'package:bookserver/data/device_name.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
     store: SecureSessionStore(),
     client: client,
     checksApiVersion: false,
+    readDeviceName: readDeviceName,
   );
   await session.load();
   final catalogs = CatalogController(

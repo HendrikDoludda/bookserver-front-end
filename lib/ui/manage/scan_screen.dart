@@ -7,12 +7,15 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/format_name.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/size_text.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The server's scans of its added folders: the one that runs, the one that waits, and how the
-/// last one ended with its problems by folder; Scan all starts one. While a scan runs or waits, the
+/// The server's scans of its added folders: the one that runs, with the book it reads, the one that
+/// waits, and how the last one ended — its problems by folder, then where its time went; Scan all
+/// starts one. While a scan runs or waits, the
 /// status is asked for again every 2 seconds.
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key, required this.session});
@@ -253,11 +256,14 @@ class _RunningCard extends StatelessWidget {
         LinearProgressIndicator(
           value: walking || scan.found == 0 ? null : scan.handled / scan.found,
         ),
+        if (scan.book case final book?)
+          Text(context.t('manage.scan_book', {'book': book})),
         Text(
           context.t('manage.scan_started_at', {
             'time': dateTimeText(context, scan.startedAt),
           }),
         ),
+        Text(context.t('manage.scan_elapsed', {'time': _clock(scan.elapsed)})),
         _Counts([
           ('manage.scan_found', scan.found),
           ('manage.scan_added', scan.added),
@@ -320,6 +326,11 @@ class _LastCard extends StatelessWidget {
             'time': dateTimeText(context, scan.finishedAt),
           }),
         ),
+        Text(
+          context.t('manage.scan_took', {
+            'time': _clock(scan.finishedAt.difference(scan.startedAt)),
+          }),
+        ),
         _Counts([
           ('manage.scan_added', scan.added),
           ('manage.scan_updated', scan.updated),
@@ -348,10 +359,82 @@ class _LastCard extends StatelessWidget {
               }),
             ),
         ],
+        if (scan.measures case final measures?) _Measures(measures: measures),
       ],
     );
   }
 }
+
+/// Where a finished scan's time went: each step's time, the bytes it hashed, its slowest books.
+class _Measures extends StatelessWidget {
+  const _Measures({required this.measures});
+
+  final ScanMeasures measures;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Spacing.small,
+      children: [
+        Text(context.t('manage.scan_steps'), style: text.titleSmall),
+        _Figures([
+          ('manage.scan_step_walk', _seconds(context, measures.walk)),
+          ('manage.scan_step_hash', _seconds(context, measures.hash)),
+          ('manage.scan_step_details', _seconds(context, measures.details)),
+          ('manage.scan_step_store', _seconds(context, measures.store)),
+        ]),
+        Text(
+          context.t('manage.scan_bytes_hashed', {
+            'size': sizeText(context, measures.bytesHashed),
+          }),
+        ),
+        if (measures.slowest.isNotEmpty) ...[
+          Text(context.t('manage.scan_slowest'), style: text.titleSmall),
+          for (final book in measures.slowest)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: Spacing.medium),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(book.path),
+                  Text(
+                    [
+                      ?formatName(context, book.format),
+                      if (book.size case final size?) sizeText(context, size),
+                      _seconds(context, book.took),
+                    ].join(' · '),
+                    style: text.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// [duration] as a clock writes it: 4:05, and 1:02:03 from an hour on.
+String _clock(Duration duration) {
+  final total = duration.inSeconds;
+  final (hours, minutes, seconds) = (
+    total ~/ 3600,
+    total ~/ 60 % 60,
+    total % 60,
+  );
+  String twoDigits(int number) => number.toString().padLeft(2, '0');
+  return hours > 0
+      ? '$hours:${twoDigits(minutes)}:${twoDigits(seconds)}'
+      : '$minutes:${twoDigits(seconds)}';
+}
+
+/// [duration] in seconds, to a tenth.
+String _seconds(BuildContext context, Duration duration) => context.t(
+  'manage.scan_seconds',
+  {'seconds': context.number((duration.inMilliseconds / 100).round() / 10)},
+);
 
 /// A problem under its folder: its path inside the folder — none for the folder itself — over
 /// what went wrong.
@@ -419,19 +502,32 @@ class _Counts extends StatelessWidget {
   final List<(String, int)> counts;
 
   @override
+  Widget build(BuildContext context) => _Figures([
+    for (final (labelKey, count) in counts) (labelKey, context.number(count)),
+  ]);
+}
+
+/// Figures, each its label over its value.
+class _Figures extends StatelessWidget {
+  const _Figures(this.figures);
+
+  /// Each figure's label key and value.
+  final List<(String, String)> figures;
+
+  @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Wrap(
       spacing: Spacing.large,
       runSpacing: Spacing.small,
       children: [
-        for (final (labelKey, count) in counts)
+        for (final (labelKey, value) in figures)
           Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(context.t(labelKey), style: text.labelMedium),
-              Text(context.number(count), style: text.titleMedium),
+              Text(value, style: text.titleMedium),
             ],
           ),
       ],

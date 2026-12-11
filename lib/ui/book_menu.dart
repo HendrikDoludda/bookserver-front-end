@@ -5,6 +5,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/card_menu.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/format_name.dart';
 import 'package:bookserver/ui/manage/book_form_screen.dart';
 import 'package:bookserver/ui/size_text.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -207,7 +208,7 @@ class _FileInfo extends StatelessWidget {
     final theme = Theme.of(context);
     final lines = <(String, String)>[
       if (details.fileName case final name?) ('browse.info_file', name),
-      if (_formatName(context, details.format) case final format?)
+      if (formatName(context, details.format) case final format?)
         ('browse.info_format', format),
       if (details.fileSize case final size?)
         ('browse.info_size', sizeText(context, size)),
@@ -255,16 +256,6 @@ class _FileInfo extends StatelessWidget {
     );
   }
 }
-
-/// [format]'s name as the catalog writes it; null for one this version of the app doesn't know.
-String? _formatName(BuildContext context, BookFormat format) =>
-    switch (format) {
-      BookFormat.pdf => context.t('browse.format_pdf'),
-      BookFormat.epub => context.t('browse.format_epub'),
-      BookFormat.cbz => context.t('browse.format_cbz'),
-      BookFormat.imageComic => context.t('browse.format_image_comic'),
-      BookFormat.unsupported => null,
-    };
 
 /// A book's length: its pages, else a flowing EPUB's words; null while the server counted neither.
 String? _length(BuildContext context, BookDetails details) => switch (details) {

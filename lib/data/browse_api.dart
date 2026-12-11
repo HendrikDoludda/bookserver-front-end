@@ -295,6 +295,20 @@ class Progress {
   }
 }
 
+/// A place to open a book at in place of the user's own, such as a checkpoint's: [position] of
+/// [total] — a flowing EPUB's blocks — or, without a total, the page [position].
+typedef StartAt = ({int position, int? total});
+
+/// Where a reader that counts [total] places opens a book: at [start] when given — moved in
+/// proportion when it was counted out of another total — else where [progress] says
+/// ([Progress.openAt]).
+int openingOf(Progress progress, StartAt? start, int total) => switch (start) {
+  null => progress.openAt(total),
+  (:final position, total: final counted) => Progress(
+    place: (position: position, total: counted ?? total),
+  ).openAt(total),
+};
+
 /// What kind of file a book is, which decides the reader that opens it.
 enum BookFormat {
   pdf,
@@ -327,6 +341,7 @@ class Book {
     this.author,
     this.tags = const [],
     this.fileSize,
+    this.pageCount,
   });
 
   final int id;
@@ -336,6 +351,14 @@ class Book {
 
   /// In bytes; null when the server couldn't tell, and from a server too old to send it.
   final int? fileSize;
+
+  /// Its pages: a PDF's, a comic's, a fixed-layout EPUB's; null for a flowing EPUB, and while the
+  /// server hasn't counted them.
+  final int? pageCount;
+
+  /// Whether its places are pages rather than a flowing EPUB's blocks, as the server tells them
+  /// apart: an EPUB is flowing while it has no pages counted.
+  bool get hasPages => format != BookFormat.epub || pageCount != null;
 
   /// The title its file or its online source gives it; null while neither does, and from a server
   /// too old to send one.
@@ -484,6 +507,44 @@ Chapter chapterFrom(Object? json) => switch (json) {
   _ => throw const FormatException('Not a chapter.'),
 };
 
+/// A place an admin marked in a book where an arc of its series starts, or a sub-arc of the arc
+/// [parentId]: [position] from 0 of [total] — a flowing EPUB's blocks when it was marked — or, without
+/// a total, the page [position].
+typedef Checkpoint = ({
+  int id,
+  int bookId,
+  int position,
+  int? total,
+  String name,
+  String? description,
+  int? parentId,
+});
+
+/// A checkpoint as the server sends one; a [FormatException] for anything else, a place outside
+/// its total among it.
+Checkpoint checkpointFrom(Object? json) => switch (json) {
+  {
+    'id': int id,
+    'book_id': int bookId,
+    'position': int position,
+    'total': int? total,
+    'name': String name,
+    'description': String? description,
+    'parent_id': int? parentId,
+  }
+      when position >= 0 && (total == null || position < total) =>
+    (
+      id: id,
+      bookId: bookId,
+      position: position,
+      total: total,
+      name: name,
+      description: description,
+      parentId: parentId,
+    ),
+  _ => throw const FormatException('Not a checkpoint.'),
+};
+
 /// A series as the server sends one, in a list or as its own answer; a [FormatException] for
 /// anything else.
 Series seriesFrom(Object? entry) => switch (entry) {
@@ -617,6 +678,7 @@ Book bookFrom(Object? entry) => switch (entry) {
         _ => const [],
       },
       fileSize: _countAt(entry, 'file_size'),
+      pageCount: _countAt(entry, 'page_count'),
     ),
   _ => throw const FormatException('Not a book.'),
 };
@@ -841,6 +903,15 @@ class BrowseApi {
     );
     return json == null ? null : bookFrom(json);
   }
+
+  /// The checkpoints in series [seriesId]'s volumes, in the order [booksOf] lists them by default,
+  /// each volume's by place.
+  Future<List<Checkpoint>> checkpointsOf(int seriesId, String sessionToken) =>
+      _list(
+        '/api/v1/series/$seriesId/checkpoints',
+        sessionToken,
+        checkpointFrom,
+      );
 
   /// The tags of library [libraryId]'s books, each once, to filter its series by.
   Future<List<String>> libraryTags(int libraryId, String sessionToken) =>

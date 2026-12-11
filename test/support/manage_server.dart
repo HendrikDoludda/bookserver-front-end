@@ -246,6 +246,7 @@ class ManageServer {
       ('GET', ['series', final id, 'books']) => jsonAnswer(
         books[int.parse(id)] ?? const [],
       ),
+      ('GET', ['series', _, 'checkpoints']) => jsonAnswer([]),
       ('GET', ['series', final id, 'metadata', 'candidates']) => _found(
         id,
         request.url.queryParameters['query'],
@@ -901,6 +902,8 @@ Map<String, Object?> runningScanJson({
   int unchanged = 0,
   int moved = 0,
   int failed = 0,
+  String? book,
+  int elapsedSeconds = 0,
 }) => {
   'scope': scope,
   'triggers': triggers,
@@ -912,6 +915,8 @@ Map<String, Object?> runningScanJson({
   'unchanged': unchanged,
   'moved': moved,
   'failed': failed,
+  'book': book,
+  'elapsed_seconds': elapsedSeconds,
 };
 
 /// The scan that waits, as the status sends it.
@@ -921,7 +926,7 @@ Map<String, Object?> pendingScanJson({
 }) => {'scope': scope, 'triggers': triggers};
 
 /// The last scan that ended, as the status sends it: its [failures] all of them unless
-/// [failureCount] counts more.
+/// [failureCount] counts more; without [measures], as a scan that stopped early.
 Map<String, Object?> finishedScanJson({
   Object scope = 'all',
   List<String> triggers = const ['request'],
@@ -935,6 +940,7 @@ Map<String, Object?> finishedScanJson({
   int removed = 0,
   int? failureCount,
   List<Map<String, Object?>> failures = const [],
+  Map<String, Object?>? measures,
 }) => {
   'scope': scope,
   'triggers': triggers,
@@ -948,6 +954,39 @@ Map<String, Object?> finishedScanJson({
   'removed': removed,
   'failure_count': failureCount ?? failures.length,
   'failures': failures,
+  'measures': measures,
+};
+
+/// Where a scan's time went, as the status sends it.
+Map<String, Object?> scanMeasuresJson({
+  int walkMs = 0,
+  int hashMs = 0,
+  int detailsMs = 0,
+  int storeMs = 0,
+  int bytesHashed = 0,
+  List<Map<String, Object?>> slowest = const [],
+}) => {
+  'walk_ms': walkMs,
+  'hash_ms': hashMs,
+  'details_ms': detailsMs,
+  'store_ms': storeMs,
+  'bytes_hashed': bytesHashed,
+  'slowest': slowest,
+};
+
+/// One of a scan's slowest books, as the status sends it.
+Map<String, Object?> slowBookJson(
+  String relativePath, {
+  int directoryId = 1,
+  String format = 'cbz',
+  int? size,
+  int ms = 0,
+}) => {
+  'directory_id': directoryId,
+  'relative_path': relativePath,
+  'format': format,
+  'size': size,
+  'ms': ms,
 };
 
 /// A problem of the last scan, as the status sends it.

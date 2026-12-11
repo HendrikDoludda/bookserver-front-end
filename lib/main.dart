@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/catalog_store.dart';
+import 'package:bookserver/data/device_name.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   final session = SessionController(
     store: SecureSessionStore(),
     client: client,
+    readDeviceName: readDeviceName,
   );
   await session.load();
   unawaited(session.checkServer());

@@ -12,13 +12,15 @@ import 'package:material_ui/material_ui.dart';
 /// reader offers at the end opens in the same screen, in place of the one before, so this is done
 /// once the last book read closes. [account] tells the readers whether the user is an admin;
 /// without it they count as none. [downloads] holds the books read from the device; without it
-/// every book is read from the server.
+/// every book is read from the server. [startAt] opens the first book there in place of the user's
+/// own place.
 Future<void> openBook(
   BuildContext context,
   SessionController session,
   Book book, {
   AccountController? account,
   DownloadsController? downloads,
+  StartAt? startAt,
 }) async {
   if (book.format == BookFormat.unsupported) {
     _sayUnsupported(context);
@@ -31,6 +33,7 @@ Future<void> openBook(
         book: book,
         account: account,
         downloads: downloads,
+        startAt: startAt,
       ),
     ),
   );
@@ -49,12 +52,14 @@ class _ReadingScreen extends StatefulWidget {
     required this.book,
     this.account,
     this.downloads,
+    this.startAt,
   });
 
   final SessionController session;
   final Book book;
   final AccountController? account;
   final DownloadsController? downloads;
+  final StartAt? startAt;
 
   @override
   State<_ReadingScreen> createState() => _ReadingScreenState();
@@ -63,12 +68,18 @@ class _ReadingScreen extends StatefulWidget {
 class _ReadingScreenState extends State<_ReadingScreen> {
   late var _book = widget.book;
 
+  /// The first book's place to open at; a next book opens at the user's own.
+  late var _startAt = widget.startAt;
+
   void _openNext(Book next) {
     if (next.format == BookFormat.unsupported) {
       _sayUnsupported(context);
       return;
     }
-    setState(() => _book = next);
+    setState(() {
+      _book = next;
+      _startAt = null;
+    });
   }
 
   @override
@@ -84,6 +95,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         account: widget.account,
         downloads: widget.downloads,
         onNext: _openNext,
+        startAt: _startAt,
       ),
       BookFormat.pdf => PdfReader(
         key: key,
@@ -92,6 +104,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         account: widget.account,
         downloads: widget.downloads,
         onNext: _openNext,
+        startAt: _startAt,
       ),
       BookFormat.epub => EpubReader(
         key: key,
@@ -100,6 +113,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         account: widget.account,
         downloads: widget.downloads,
         onNext: _openNext,
+        startAt: _startAt,
       ),
       // Never shown: neither openBook nor a Next lets such a book in.
       BookFormat.unsupported => const SizedBox.shrink(),

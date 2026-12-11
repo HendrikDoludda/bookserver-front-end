@@ -18,6 +18,7 @@ class ListScreen<T> extends StatefulWidget {
     required this.reloadKey,
     this.emptyAction,
     this.emptyHeader,
+    this.buildEmpty = false,
     this.reloadInAppBar = true,
     this.actions = const [],
     this.sidebar,
@@ -42,6 +43,10 @@ class ListScreen<T> extends StatefulWidget {
   /// What stays above that text, as [builder] puts it above a list's entries — what is known
   /// about the series whose books the list holds.
   final Widget? emptyHeader;
+
+  /// Whether an empty list goes to [builder] as well, in place of the empty list's text — while
+  /// the screen shows something else than the list, say.
+  final bool buildEmpty;
 
   /// The text of the Reload buttons.
   final String reloadKey;
@@ -215,6 +220,10 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
     );
     return switch ((_items, widget.emptyHeader)) {
       (null, _) => const SizedBox.shrink(),
+      (final items?, _) when widget.buildEmpty => widget.builder(
+        context,
+        items,
+      ),
       ([], final header?) => _headed(context, header, empty),
       ([], null) => empty,
       (final items?, _) => widget.builder(context, items),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/scan_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,7 @@ void main() {
     Object? scope = 'all',
     String phase = 'reading',
     List<Object?> triggers = const ['request', 'watcher'],
+    String? book = 'Manga/Berserk v01.cbz',
   }) => {
     'scope': scope,
     'triggers': triggers,
@@ -27,10 +29,40 @@ void main() {
     'unchanged': 10,
     'moved': 1,
     'failed': 4,
+    'book': book,
+    'elapsed_seconds': 754,
+  };
+
+  /// A completed scan's measures exactly as the server sends them.
+  const measures = {
+    'walk_ms': 1200,
+    'hash_ms': 845000,
+    'details_ms': 120400,
+    'store_ms': 9000,
+    'bytes_hashed': 312000000000,
+    'slowest': [
+      {
+        'directory_id': 2,
+        'relative_path': 'Manga/Berserk Deluxe v01.cbz',
+        'format': 'cbz',
+        'size': 2400000000,
+        'ms': 41000,
+      },
+      {
+        'directory_id': 3,
+        'relative_path': 'Pluto v01',
+        'format': 'image_comic',
+        'size': null,
+        'ms': 900,
+      },
+    ],
   };
 
   /// A finished scan exactly as the server sends one.
-  Map<String, Object?> finished({String outcome = 'failed'}) => {
+  Map<String, Object?> finished({
+    String outcome = 'failed',
+    Object? measures = measures,
+  }) => {
     'scope': {
       'folders': ['/books/manga', '/books/comics/Saga'],
     },
@@ -52,6 +84,7 @@ void main() {
       },
       {'directory_id': 3, 'relative_path': '', 'error_key': 'stalled'},
     ],
+    'measures': measures,
   };
 
   Map<String, Object?> status({
@@ -97,6 +130,19 @@ void main() {
     );
     expect(scan.failed, 4);
     expect(scan.handled, 20);
+    expect(scan.book, 'Manga/Berserk v01.cbz');
+    expect(scan.elapsed, const Duration(minutes: 12, seconds: 34));
+  });
+
+  test('a scan still looking for books reads on none', () async {
+    final server = FakeServer(
+      (_) async =>
+          jsonAnswer(status(current: running(phase: 'walking', book: null))),
+    );
+
+    final scan = (await apiFor(server).status('session-1')).current!;
+
+    expect((scan.phase, scan.book), (ScanPhase.walking, null));
   });
 
   test('a scan waiting for its folders is busy too', () async {
@@ -144,6 +190,49 @@ void main() {
       ],
       [(2, 'Berserk/v01.cbz', 'file_unreadable'), (3, '', 'stalled')],
     );
+    final measured = last.measures!;
+    expect(
+      [measured.walk, measured.hash, measured.details, measured.store],
+      const [
+        Duration(milliseconds: 1200),
+        Duration(minutes: 14, seconds: 5),
+        Duration(milliseconds: 120400),
+        Duration(seconds: 9),
+      ],
+    );
+    expect(measured.bytesHashed, 312000000000);
+    expect(
+      [
+        for (final book in measured.slowest)
+          (book.directoryId, book.path, book.format, book.size, book.took),
+      ],
+      [
+        (
+          2,
+          'Manga/Berserk Deluxe v01.cbz',
+          BookFormat.cbz,
+          2400000000,
+          const Duration(seconds: 41),
+        ),
+        (
+          3,
+          'Pluto v01',
+          BookFormat.imageComic,
+          null,
+          const Duration(milliseconds: 900),
+        ),
+      ],
+    );
+  });
+
+  test('a scan that stopped early has no measures', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer(status(last: finished(measures: null))),
+    );
+
+    final last = (await apiFor(server).status('session-1')).last!;
+
+    expect(last.measures, isNull);
   });
 
   test('a scan that ran to its end reads as completed', () async {
@@ -182,6 +271,20 @@ void main() {
         ),
       ),
       status(last: finished(outcome: 'paused')),
+      status(current: {...running()}..remove('elapsed_seconds')),
+      status(current: running(phase: 'reading')..['book'] = 7),
+      status(last: {...finished()}..remove('measures')),
+      status(last: finished(measures: {...measures}..remove('store_ms'))),
+      status(
+        last: finished(
+          measures: {
+            ...measures,
+            'slowest': [
+              {'directory_id': 2, 'relative_path': 'a.cbz', 'ms': 5},
+            ],
+          },
+        ),
+      ),
       status(
         last: {
           ...finished(),

@@ -72,8 +72,8 @@ const berserkBooks = [
 
 /// A server for the member 3, with the library "Manga" (1) holding [series] — each name by its
 /// id — and their [books]: each file `file <id>`, each page of a CBZ or an image folder — two of
-/// them — `page <n>`, and every cover `cover`. Nothing is started or planned, and every progress
-/// save is taken. [filed] gives a series the letter and the folded name the server files it by: its
+/// them — `page <n>`, and every cover `cover`. Nothing is started or planned, no series has
+/// checkpoints, and every progress save is taken. [filed] gives a series the letter and the folded name the server files it by: its
 /// own answer sends both, the library's list the letter. [answer] answers first, where it answers.
 FakeServer downloadsServer({
   Map<int, String> series = const {2: 'Berserk'},
@@ -119,12 +119,14 @@ FakeServer downloadsServer({
     case '/api/v1/books/started' || '/api/v1/series/planned':
       return jsonAnswer([]);
   }
-  if (RegExp(r'^/api/v1/series/(\d+)(/books)?$').firstMatch(path)
+  if (RegExp(r'^/api/v1/series/(\d+)(/books|/checkpoints)?$').firstMatch(path)
       case final match? when series.containsKey(int.parse(match[1]!))) {
     final id = int.parse(match[1]!);
-    return match[2] == null
-        ? jsonAnswer(seriesJson(id, own: true))
-        : jsonAnswer([for (final book in booksOf(id)) book.listed]);
+    return switch (match[2]) {
+      null => jsonAnswer(seriesJson(id, own: true)),
+      '/books' => jsonAnswer([for (final book in booksOf(id)) book.listed]),
+      _ => jsonAnswer([]),
+    };
   }
   final match = RegExp(
     r'^/api/v1/books/(\d+)(/file|/pages|/pages/(\d+)|/progress)?$',

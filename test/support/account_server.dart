@@ -21,6 +21,15 @@ class AccountServer {
   /// The address an email change waits to confirm.
   String? pending;
 
+  /// The devices alice is signed in on, as `GET /api/v1/account/sessions` lists them; signing
+  /// one out removes it.
+  final sessions = <Map<String, Object?>>[
+    sessionJson(7, 'MacBook', 'macos', current: true),
+  ];
+
+  /// Answers a sign-out in place of the server, when set.
+  http.Response? signOutAnswer;
+
   /// Answers the account's routes; null for any other request.
   http.Response? answer(http.Request request) {
     final body = request.body.isEmpty
@@ -40,8 +49,20 @@ class AccountServer {
       ('PUT', '/api/v1/account/username') => _rename(body),
       ('PUT', '/api/v1/account/email') => _changeEmail(body),
       ('POST', '/api/v1/account/email/confirm') => _confirm(body),
+      ('GET', '/api/v1/account/sessions') => jsonAnswer(sessions),
+      ('DELETE', final path)
+          when path.startsWith('/api/v1/account/sessions/') =>
+        signOutAnswer ?? _signOut(path.split('/').last),
       _ => null,
     };
+  }
+
+  http.Response _signOut(String id) {
+    final before = sessions.length;
+    sessions.removeWhere((session) => '${session['id']}' == id);
+    return sessions.length < before
+        ? http.Response('', 204)
+        : _refused('not_found', 404);
   }
 
   /// A book server that answers only the account's routes.
@@ -98,3 +119,21 @@ class AccountServer {
   http.Response _refused(String key, [int status = 400]) =>
       jsonAnswer({'error': key}, status);
 }
+
+/// A session as `GET /api/v1/account/sessions` lists it: made Dec 1, 2026 at noon, last used at
+/// [lastUsed], else Dec 6, 2026 at 14:05.
+Map<String, Object?> sessionJson(
+  int id,
+  String deviceName,
+  String platform, {
+  bool current = false,
+  DateTime? lastUsed,
+}) => {
+  'id': id,
+  'device_name': deviceName,
+  'platform': platform,
+  'created_at': DateTime(2026, 12, 1, 12).millisecondsSinceEpoch ~/ 1000,
+  'last_used_at':
+      (lastUsed ?? DateTime(2026, 12, 6, 14, 5)).millisecondsSinceEpoch ~/ 1000,
+  'current': current,
+};

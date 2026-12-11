@@ -9,6 +9,7 @@ import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
+import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -212,6 +213,32 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(done, isTrue);
   });
+
+  testWidgets(
+    "a book opened at a checkpoint's place opens the next one at the user's own place",
+    (tester) async {
+      final (session, _) = await startSeries(tester);
+      int openedAt() =>
+          tester.widget<PageTurner>(find.byType(PageTurner)).initialIndex;
+      unawaited(
+        openBook(
+          home(tester),
+          session,
+          book(BookFormat.cbz),
+          startAt: (position: 1, total: null),
+        ),
+      );
+      await finishTransition(tester);
+      await tester.pump();
+      expect(openedAt(), 1);
+
+      await tester.tap(nextVolume());
+      await finishTransition(tester);
+
+      expect(find.widgetWithText(AppBar, 'Beta'), findsOneWidget);
+      expect(openedAt(), 0, reason: 'Beta was never opened');
+    },
+  );
 
   testWidgets('the next book opens in the reader for its own format', (
     tester,

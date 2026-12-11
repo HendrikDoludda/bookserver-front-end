@@ -4,13 +4,17 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/library_type.dart';
+import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/checkpoint_dialog.dart';
+import 'package:bookserver/ui/checkpoint_list.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
+import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/book_menu.dart';
@@ -29,7 +33,9 @@ import 'package:material_ui/material_ui.dart';
 /// name, the users' own scores for it and what is known about it, also when the filter leaves no
 /// books. Each book shows how far the user has read it; a long press marks it read or unread, and
 /// lets an admin edit it. A bookmark in the top bar puts the series on the user's plan to read, or
-/// takes it off; the user's score is set, changed and removed under the name.
+/// takes it off; the user's score is set, changed and removed under the name. Once the series has a
+/// checkpoint — for an admin always — a tab beside the books lists its checkpoints, where an admin
+/// adds, edits and removes them.
 class BooksScreen extends StatefulWidget {
   const BooksScreen({
     super.key,
@@ -58,10 +64,22 @@ class BooksScreen extends StatefulWidget {
   State<BooksScreen> createState() => _BooksScreenState();
 }
 
-class _BooksScreenState extends State<BooksScreen> {
+class _BooksScreenState extends State<BooksScreen>
+    with SingleTickerProviderStateMixin {
   /// Loads the books again, keeping them on screen: a reader closed, a book was marked, or another
   /// order or filter was chosen.
   final _reloads = ValueNotifier(0);
+
+  /// The books' tab, then the checkpoints'.
+  late final _tabs = TabController(length: 2, vsync: this)
+    ..addListener(_tabChanged);
+
+  /// The series' checkpoints as the latest load found them; null until one is in.
+  List<Checkpoint>? _checkpoints;
+
+  /// Every book of the series by its id, as the latest load found them: also those the filter
+  /// leaves out, for the checkpoints in them.
+  Map<int, Book> _volumes = const {};
 
   late PreferencesController _preferences;
   var _readFilter = ReadFilter.all;
@@ -102,8 +120,15 @@ class _BooksScreenState extends State<BooksScreen> {
   @override
   void dispose() {
     _reloads.dispose();
+    _tabs.dispose();
     super.dispose();
   }
+
+  void _tabChanged() => setState(() {});
+
+  /// Whether the tabs show: once the series has a checkpoint, and for an admin always.
+  bool get _tabbed =>
+      widget.account.isAdmin || (_checkpoints?.isNotEmpty ?? false);
 
   void _order(BookOrder order) {
     unawaited(_preferences.setBookOrder(order));
@@ -136,32 +161,40 @@ class _BooksScreenState extends State<BooksScreen> {
     }
   }
 
-  /// Loads the series, then its books; keeps the series of the latest load only, as the list keeps
-  /// its books.
+  /// Loads the series, then its books, then its checkpoints — and when the filter may have left
+  /// out books they are in, or an admin may add one to them, every book; keeps the series and
+  /// checkpoints of the latest load only, as the list keeps its books.
   // Reads the order and the filter when it runs: a change reloads before this screen builds again.
   Future<List<Book>> _load() async {
     final load = ++_loads;
     final planChanges = _planChanges;
     final scoreChanges = _scoreChanges;
-    final (series, books) = await widget.session.authorized((
-      api,
-      sessionToken,
-    ) async {
-      final browse = BrowseApi(api);
-      return (
-        await browse.series(widget.series.id, sessionToken),
-        await browse.booksOf(
-          widget.series.id,
-          sessionToken,
-          order: _preferences.preferences.bookOrder,
-          direction: _preferences.preferences.bookDirection,
-          read: _readFilter,
-        ),
-      );
-    });
+    final read = _readFilter;
+    final (series, books, checkpoints, volumes) = await widget.session
+        .authorized((api, sessionToken) async {
+          final browse = BrowseApi(api);
+          final id = widget.series.id;
+          final series = await browse.series(id, sessionToken);
+          final books = await browse.booksOf(
+            id,
+            sessionToken,
+            order: _preferences.preferences.bookOrder,
+            direction: _preferences.preferences.bookDirection,
+            read: read,
+          );
+          final checkpoints = await browse.checkpointsOf(id, sessionToken);
+          final volumes =
+              read == ReadFilter.all ||
+                  (checkpoints.isEmpty && !widget.account.isAdmin)
+              ? books
+              : await browse.booksOf(id, sessionToken);
+          return (series, books, checkpoints, volumes);
+        });
     if (load == _loads && mounted) {
       setState(() {
         _details = series;
+        _checkpoints = checkpoints;
+        _volumes = {for (final volume in volumes) volume.id: volume};
         if (planChanges == _planChanges) {
           _planned = series.planned;
         }
@@ -169,6 +202,10 @@ class _BooksScreenState extends State<BooksScreen> {
           _scores = series.scores;
         }
       });
+      // Hidden tabs show the books: shown again, they start there.
+      if (!_tabbed) {
+        _tabs.index = 0;
+      }
     }
     return books;
   }
@@ -238,25 +275,160 @@ class _BooksScreenState extends State<BooksScreen> {
     }
   }
 
-  Future<void> _read(Book book) async {
+  /// The series' arcs in story order: its checkpoints under no other.
+  List<Checkpoint> get _arcs => [
+    for (final (:checkpoint, :sub) in storyOrder(_checkpoints ?? const []))
+      if (!sub) checkpoint,
+  ];
+
+  /// Asks for a checkpoint in a volume with pages, at a page, and adds it; without such a volume,
+  /// says a flowing EPUB takes one in its reader.
+  Future<void> _addCheckpoint() async {
+    final volumes = [
+      for (final volume in _volumes.values)
+        if (volume.hasPages && volume.format != BookFormat.unsupported) volume,
+    ];
+    if (volumes.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(context.t('browse.checkpoint_add_in_reader'))),
+        );
+      return;
+    }
+    await showCheckpointDialog(
+      context,
+      title: context.t('browse.checkpoint_add'),
+      volumes: volumes,
+      volume: volumes.first,
+      page: 0,
+      arcs: _arcs,
+      save: (fields) async {
+        await widget.session.authorized(
+          (api, sessionToken) => ManageApi(api).addCheckpoint(
+            sessionToken,
+            fields.volume!.id,
+            name: fields.name,
+            description: fields.description,
+            position: fields.page!,
+            parentId: fields.arcId,
+          ),
+        );
+        _reload();
+      },
+    );
+  }
+
+  /// Asks for [checkpoint]'s new name, description, arc and — in a volume with pages — page, and
+  /// changes it; an arc with sub-arcs stays an arc.
+  Future<void> _editCheckpoint(Checkpoint checkpoint) async {
+    final hasPages = _volumes[checkpoint.bookId]?.hasPages ?? false;
+    final keepsArc = (_checkpoints ?? const []).any(
+      (other) => other.parentId == checkpoint.id,
+    );
+    await showCheckpointDialog(
+      context,
+      title: context.t('browse.checkpoint_edit'),
+      volume: _volumes[checkpoint.bookId],
+      page: hasPages ? checkpoint.position : null,
+      name: checkpoint.name,
+      description: checkpoint.description,
+      arcs: [
+        for (final arc in _arcs)
+          if (arc.id != checkpoint.id) arc,
+      ],
+      arcId: checkpoint.parentId,
+      keepsArc: keepsArc,
+      save: (fields) async {
+        await widget.session.authorized(
+          (api, sessionToken) => ManageApi(api).changeCheckpoint(
+            sessionToken,
+            checkpoint.id,
+            name: fields.name,
+            description: fields.description,
+            parentId: fields.arcId,
+            page: fields.page,
+          ),
+        );
+        _reload();
+      },
+    );
+  }
+
+  /// Removes [checkpoint]; an arc only once the admin says so, its sub-arcs named.
+  Future<void> _removeCheckpoint(Checkpoint checkpoint) async {
+    final subArcs = [
+      for (final (checkpoint: other, :sub) in storyOrder(
+        _checkpoints ?? const [],
+      ))
+        if (sub && other.parentId == checkpoint.id) other,
+    ];
+    if (checkpoint.parentId == null &&
+        !await confirmCheckpointRemoval(context, checkpoint, subArcs)) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    // Taken before the wait: the screen may be gone by the time the removal fails.
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    try {
+      await widget.session.authorized(
+        (api, sessionToken) =>
+            ManageApi(api).removeCheckpoint(sessionToken, checkpoint.id),
+      );
+      _reload();
+    } on Exception catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
+        );
+    }
+  }
+
+  /// Opens [book], at [startAt] when given, and loads the books again once it closes.
+  Future<void> _read(Book book, {StartAt? startAt}) async {
     await openBook(
       context,
       widget.session,
       book,
       account: widget.account,
       downloads: widget.downloads,
+      startAt: startAt,
     );
     _reload();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    // Whether the tabs show for an admin follows the account.
+    listenable: widget.account,
+    builder: (context, _) => _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final session = widget.session;
     final filtered = _readFilter != ReadFilter.all;
+    final heading = context.t(booksHeadingKey(widget.library.type));
+    final tabbed = _tabbed;
+    final onCheckpoints = tabbed && _tabs.index == 1;
     final header = SeriesHeader(
       session: session,
       series: _details ?? widget.series,
-      heading: context.t(booksHeadingKey(widget.library.type)),
+      heading: heading,
+      tabs: tabbed
+          ? TabBar(
+              controller: _tabs,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                Tab(text: heading),
+                Tab(text: context.t('browse.checkpoints')),
+              ],
+            )
+          : null,
       scores: switch (_scores) {
         final scores? => ScoresLine(
           scores: scores,
@@ -275,6 +447,7 @@ class _BooksScreenState extends State<BooksScreen> {
             )
           : null,
       emptyHeader: header,
+      buildEmpty: onCheckpoints,
       reloadKey: 'browse.reload',
       reloadOn: _reloads,
       load: _load,
@@ -308,6 +481,28 @@ class _BooksScreenState extends State<BooksScreen> {
       ),
       builder: (context, books) => CoverGrid(
         header: header,
+        instead: onCheckpoints
+            ? CheckpointList(
+                checkpoints: _checkpoints ?? const [],
+                volumes: _volumes,
+                onOpen: (volume, checkpoint) => _read(
+                  volume,
+                  startAt: (
+                    position: checkpoint.position,
+                    total: checkpoint.total,
+                  ),
+                ),
+                actions: widget.account.isAdmin
+                    ? (
+                        add: () => unawaited(_addCheckpoint()),
+                        edit: (checkpoint) =>
+                            unawaited(_editCheckpoint(checkpoint)),
+                        remove: (checkpoint) =>
+                            unawaited(_removeCheckpoint(checkpoint)),
+                      )
+                    : null,
+              )
+            : null,
         itemCount: books.length,
         withDetail: books.any((book) => _titleLine(book) != null),
         itemBuilder: (context, index) {
@@ -352,7 +547,7 @@ String booksHeadingKey(LibraryType type) => switch (type) {
 };
 
 /// The top of a series' screen: its cover beside its name, [scores] and what is known about it —
-/// above them in a narrow window — then [heading] over a divider.
+/// above them in a narrow window — then [heading] over a divider, or [tabs] in their place.
 class SeriesHeader extends StatelessWidget {
   const SeriesHeader({
     super.key,
@@ -360,12 +555,16 @@ class SeriesHeader extends StatelessWidget {
     required this.series,
     required this.heading,
     this.scores,
+    this.tabs,
   });
 
   final SessionController session;
   final Series series;
   final String heading;
   final Widget? scores;
+
+  /// Tabs that switch what shows under the header, such as its books and its checkpoints.
+  final Widget? tabs;
 
   @override
   Widget build(BuildContext context) {
@@ -403,11 +602,15 @@ class SeriesHeader extends StatelessWidget {
             children: [cover, about],
           ),
         const SizedBox(height: Spacing.large),
-        Semantics(
-          header: true,
-          child: Text(heading, style: theme.textTheme.titleMedium),
-        ),
-        const Divider(),
+        if (tabs case final tabs?)
+          tabs
+        else ...[
+          Semantics(
+            header: true,
+            child: Text(heading, style: theme.textTheme.titleMedium),
+          ),
+          const Divider(),
+        ],
       ],
     );
   }

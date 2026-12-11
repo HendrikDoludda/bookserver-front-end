@@ -790,6 +790,102 @@ void main() {
     expect(const Progress(place: (position: 3, total: 10)).openAt(0), 0);
   });
 
+  test("a book opened at another place opens there, a flowing EPUB's block moved in proportion", () {
+    const left = Progress(place: (position: 8, total: 10));
+    expect(openingOf(left, null, 10), 8, reason: "the user's own place");
+    expect(openingOf(left, (position: 2, total: null), 10), 2);
+    expect(
+      openingOf(left, (position: 12, total: null), 10),
+      9,
+      reason: 'a page past the end opens the last',
+    );
+    expect(openingOf(left, (position: 100, total: 400), 500), 125);
+    expect(openingOf(left, (position: 50, total: 200), 200), 50);
+    expect(
+      openingOf(
+        const Progress(place: (position: 8, total: 10), finished: true),
+        (position: 3, total: null),
+        10,
+      ),
+      3,
+      reason: 'a finished book opens there too',
+    );
+    expect(openingOf(left, (position: 3, total: null), 0), 0);
+  });
+
+  test('a listed book carries its page count, and has pages unless it is an EPUB without any', () {
+    Book listed(String format, int? pages) =>
+        bookFrom({...bookJson(format: format), 'page_count': pages});
+
+    expect(listed('cbz', 24).pageCount, 24);
+    expect(listed('epub', null).pageCount, isNull);
+    expect(
+      [
+        for (final (format, pages) in [
+          ('cbz', 24),
+          ('cbz', null),
+          ('pdf', null),
+          ('epub', 30),
+          ('epub', null),
+        ])
+          listed(format, pages).hasPages,
+      ],
+      [true, true, true, true, false],
+    );
+  });
+
+  test(
+    "reads a series' checkpoints in the server's order, with the session",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {
+            'id': 4,
+            'book_id': 7,
+            'position': 12,
+            'total': null,
+            'name': 'The Golden Age',
+            'description': 'Guts joins the Band of the Hawk.',
+            'parent_id': null,
+          },
+          {
+            'id': 2,
+            'book_id': 8,
+            'position': 40,
+            'total': 900,
+            'name': 'The Eclipse',
+            'description': null,
+            'parent_id': 4,
+          },
+        ]),
+      );
+
+      final checkpoints = await apiFor(server).checkpointsOf(4, 'session-1');
+
+      expect(checkpoints, [
+        (
+          id: 4,
+          bookId: 7,
+          position: 12,
+          total: null,
+          name: 'The Golden Age',
+          description: 'Guts joins the Band of the Hawk.',
+          parentId: null,
+        ),
+        (
+          id: 2,
+          bookId: 8,
+          position: 40,
+          total: 900,
+          name: 'The Eclipse',
+          description: null,
+          parentId: 4,
+        ),
+      ]);
+      expectGet(server, '/api/v1/series/4/checkpoints');
+    },
+  );
+
   test("libraries carry their books and the user's finished ones", () async {
     final server = FakeServer(
       (_) async => jsonAnswer([
@@ -867,15 +963,26 @@ void main() {
     expect(await api.booksOf(1, 'session-1'), isEmpty);
     expect(await api.pagesOf(1, 'session-1'), isEmpty);
     expect(await api.chaptersOf(1, 'session-1'), isEmpty);
+    expect(await api.checkpointsOf(1, 'session-1'), isEmpty);
   });
 
   test('refuses an answer of another shape', () async {
+    const checkpoint = {
+      'id': 1,
+      'book_id': 7,
+      'position': 12,
+      'total': 900,
+      'name': 'The Golden Age',
+      'description': null,
+      'parent_id': null,
+    };
     final calls = <String, Future<Object?> Function(BrowseApi api)>{
       'libraries': (api) => api.libraries('session-1'),
       'series': (api) => api.seriesOf(1, 'session-1'),
       'books': (api) => api.booksOf(1, 'session-1'),
       'pages': (api) => api.pagesOf(1, 'session-1'),
       'chapters': (api) => api.chaptersOf(1, 'session-1'),
+      'checkpoints': (api) => api.checkpointsOf(1, 'session-1'),
     };
     final wrong = <String, List<Object?>>{
       'libraries': [
@@ -905,6 +1012,16 @@ void main() {
         {'id': 1, 'page': 0},
         {'id': 1, 'name': 'Prologue'},
         {'id': 1, 'name': 'Prologue', 'page': 1.5},
+      ],
+      'checkpoints': [
+        {...checkpoint, 'id': '1'},
+        {...checkpoint}..remove('total'),
+        {...checkpoint}..remove('parent_id'),
+        {...checkpoint, 'name': null},
+        {...checkpoint, 'description': 3},
+        {...checkpoint, 'position': -1},
+        {...checkpoint, 'position': 900, 'total': 900},
+        {...checkpoint, 'total': 0, 'position': 0},
       ],
     };
     for (final MapEntry(key: name, value: call) in calls.entries) {

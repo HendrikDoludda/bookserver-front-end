@@ -64,6 +64,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Berserk'));
     await tester.pumpAndSettle();
+    // An admin's tabs push the cards down, past the test window's bottom.
+    await tester.ensureVisible(cardNamed(card ?? cardOf()));
+    await tester.pumpAndSettle();
     await tester.longPress(cardNamed(card ?? cardOf()));
     await tester.pumpAndSettle();
     await tester.tap(find.text(english.text('manage.edit_book')));

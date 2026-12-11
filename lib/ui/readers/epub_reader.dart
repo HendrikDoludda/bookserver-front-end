@@ -16,6 +16,7 @@ import 'package:bookserver/ui/epub_image.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/readers/add_checkpoint_button.dart';
 import 'package:bookserver/ui/readers/anchored_list.dart';
 import 'package:bookserver/ui/readers/book_fonts.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
@@ -45,6 +46,7 @@ class EpubReader extends StatefulWidget {
     this.account,
     this.downloads,
     this.onNext,
+    this.startAt,
   });
 
   final SessionController session;
@@ -54,6 +56,10 @@ class EpubReader extends StatefulWidget {
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
+
+  /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
+  /// there.
+  final StartAt? startAt;
 
   /// Loads a flowing book's fonts in place of Flutter's `FontLoader`.
   @visibleForTesting
@@ -74,6 +80,9 @@ class _EpubReaderState extends State<EpubReader> {
   File? _file;
   EpubBook? _epub;
   List<_Block> _blocks = const [];
+
+  /// The book's series, as its own answer has it; null for a book in none, and while it is unknown.
+  int? _seriesId;
 
   /// For each chapter of a flowing book, the index of its first block, and the block each anchor
   /// in it lands on, counted from that first block.
@@ -188,7 +197,7 @@ class _EpubReaderState extends State<EpubReader> {
         unawaited(_chapters.load());
         final fixedLayout = FixedLayoutBook(epub, widget.book.id);
         final count = epub.chapters.length;
-        final opening = progress.openAt(count);
+        final opening = openingOf(progress, widget.startAt, count);
         // The opening page right away, and every page's size to pair them by, while "Opening the
         // book…" still shows.
         await fixedLayout.prepare(opening);
@@ -231,7 +240,7 @@ class _EpubReaderState extends State<EpubReader> {
         return;
       }
       final blocks = split.blocks;
-      final opening = progress.openAt(blocks.length);
+      final opening = openingOf(progress, widget.startAt, blocks.length);
       setState(() {
         _epub = epub;
         _blocks = blocks;
@@ -255,8 +264,8 @@ class _EpubReaderState extends State<EpubReader> {
     }
   }
 
-  /// The signed-in user's progress in the book; none when it can't be had, which opens the book at
-  /// its start.
+  /// The signed-in user's progress in the book, keeping the book's series in [_seriesId]; none
+  /// when it can't be had, which opens the book at its start.
   Future<Progress> _progress() async {
     try {
       final details =
@@ -265,6 +274,7 @@ class _EpubReaderState extends State<EpubReader> {
                 (api, sessionToken) =>
                     BrowseApi(api).book(widget.book.id, sessionToken),
               ));
+      _seriesId = details.seriesId;
       return details.progress;
     } on Exception {
       return Progress.none;
@@ -451,6 +461,19 @@ class _EpubReaderState extends State<EpubReader> {
                   )
                 : null,
             account: widget.account,
+          ),
+        if (flowing || fixed)
+          AddCheckpointButton(
+            session: widget.session,
+            account: widget.account,
+            bookId: widget.book.id,
+            seriesId: _seriesId,
+            place: () => fixed
+                ? (position: _page, total: null)
+                : (
+                    position: _list.currentState?.topItem ?? _openingBlock,
+                    total: _blocks.length,
+                  ),
           ),
         if (fixed)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),

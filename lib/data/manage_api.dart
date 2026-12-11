@@ -1,5 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
-import 'package:bookserver/data/browse_api.dart' show Chapter, chapterFrom;
+import 'package:bookserver/data/browse_api.dart'
+    show Chapter, Checkpoint, chapterFrom, checkpointFrom;
 import 'package:bookserver/data/library_type.dart';
 
 /// A library as an admin manages it.
@@ -518,6 +519,63 @@ class ManageApi {
   Future<void> removeChapter(String sessionToken, int chapterId) async {
     await _client.deleteJson(
       '/api/v1/chapters/$chapterId',
+      bearer: sessionToken,
+    );
+  }
+
+  /// Adds a checkpoint called [name] to the book [bookId], with [description] or none, at
+  /// [position] — of [total], a flowing EPUB's blocks, or without one a page counted from 0 — under
+  /// the arc [parentId], or none; answers it. Refused with `invalid_name`,
+  /// `invalid_checkpoint_description`, `invalid_checkpoint_position` or `invalid_checkpoint_parent`.
+  Future<Checkpoint> addCheckpoint(
+    String sessionToken,
+    int bookId, {
+    required String name,
+    required String? description,
+    required int position,
+    int? total,
+    int? parentId,
+  }) async => checkpointFrom(
+    await _client.postJson(
+      '/api/v1/books/$bookId/checkpoints',
+      body: {
+        'name': name,
+        'description': ?description,
+        'position': position,
+        'total': ?total,
+        'parent_id': ?parentId,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Gives the checkpoint [checkpointId] the [name], the [description] and the arc [parentId] —
+  /// null for none — and, given, the page [page], counted from 0; answers it. Refused as
+  /// [addCheckpoint] is.
+  Future<Checkpoint> changeCheckpoint(
+    String sessionToken,
+    int checkpointId, {
+    required String name,
+    required String? description,
+    required int? parentId,
+    int? page,
+  }) async => checkpointFrom(
+    await _client.patchJson(
+      '/api/v1/checkpoints/$checkpointId',
+      body: {
+        'name': name,
+        'description': description,
+        'parent_id': parentId,
+        'position': ?page,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Removes the checkpoint [checkpointId], and with an arc its sub-arcs.
+  Future<void> removeCheckpoint(String sessionToken, int checkpointId) async {
+    await _client.deleteJson(
+      '/api/v1/checkpoints/$checkpointId',
       bearer: sessionToken,
     );
   }

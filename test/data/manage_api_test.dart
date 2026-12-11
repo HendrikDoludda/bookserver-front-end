@@ -551,6 +551,142 @@ void main() {
     );
   });
 
+  test(
+    'checkpoints are added with only the fields given, changed with every field — a cleared one as '
+    'null, the page only when given — and removed, each with the session',
+    () async {
+      final server = FakeServer(
+        (request) async => switch (request.method) {
+          'DELETE' => http.Response('', 204),
+          _ => jsonAnswer({
+            'id': 5,
+            'book_id': 7,
+            'position': 9,
+            'total': null,
+            'name': 'The Golden Age',
+            'description': null,
+            'parent_id': null,
+          }, request.method == 'POST' ? 201 : 200),
+        },
+      );
+      final api = apiFor(server);
+
+      final added = await api.addCheckpoint(
+        'session-1',
+        7,
+        name: 'The Golden Age',
+        description: null,
+        position: 9,
+      );
+      await api.addCheckpoint(
+        'session-1',
+        8,
+        name: 'The Eclipse',
+        description: 'Everything ends.',
+        position: 40,
+        total: 900,
+        parentId: 5,
+      );
+      await api.changeCheckpoint(
+        'session-1',
+        5,
+        name: 'Golden Age',
+        description: null,
+        parentId: null,
+        page: 3,
+      );
+      await api.changeCheckpoint(
+        'session-1',
+        6,
+        name: 'The Eclipse',
+        description: 'It ends.',
+        parentId: 5,
+      );
+      await api.removeCheckpoint('session-1', 5);
+
+      expect(added, (
+        id: 5,
+        bookId: 7,
+        position: 9,
+        total: null,
+        name: 'The Golden Age',
+        description: null,
+        parentId: null,
+      ));
+      expect(
+        [
+          for (final request in server.requests)
+            [
+              request.method,
+              request.url.path,
+              request.headers['authorization'],
+              request.body.isEmpty ? null : jsonDecode(request.body),
+            ],
+        ],
+        [
+          [
+            'POST',
+            '/api/v1/books/7/checkpoints',
+            'Bearer session-1',
+            {'name': 'The Golden Age', 'position': 9},
+          ],
+          [
+            'POST',
+            '/api/v1/books/8/checkpoints',
+            'Bearer session-1',
+            {
+              'name': 'The Eclipse',
+              'description': 'Everything ends.',
+              'position': 40,
+              'total': 900,
+              'parent_id': 5,
+            },
+          ],
+          [
+            'PATCH',
+            '/api/v1/checkpoints/5',
+            'Bearer session-1',
+            {
+              'name': 'Golden Age',
+              'description': null,
+              'parent_id': null,
+              'position': 3,
+            },
+          ],
+          [
+            'PATCH',
+            '/api/v1/checkpoints/6',
+            'Bearer session-1',
+            {'name': 'The Eclipse', 'description': 'It ends.', 'parent_id': 5},
+          ],
+          ['DELETE', '/api/v1/checkpoints/5', 'Bearer session-1', null],
+        ],
+      );
+    },
+  );
+
+  test("a refused checkpoint throws the server's key", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer({'error': 'invalid_checkpoint_parent'}, 400),
+    );
+
+    await expectLater(
+      apiFor(server).addCheckpoint(
+        'session-1',
+        7,
+        name: 'The Eclipse',
+        description: null,
+        position: 0,
+        parentId: 6,
+      ),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.status, 'status', 400)
+            .having((e) => e.key, 'key', 'invalid_checkpoint_parent'),
+      ),
+    );
+  });
+
   test('deleting passes the server\'s refusal on', () async {
     final server = FakeServer(
       (_) async => jsonAnswer({'error': 'series_not_empty'}, 409),

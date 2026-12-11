@@ -193,4 +193,88 @@ void main() {
       );
     }
   });
+
+  group('sessions', () {
+    Map<String, Object?> sessionJson({int id = 7, bool current = false}) => {
+      'id': id,
+      'device_name': 'MacBook',
+      'platform': 'macos',
+      'created_at': 1700000000,
+      'last_used_at': 1800000000,
+      'current': current,
+    };
+
+    test('reads each device with the session, in the order sent', () async {
+      final server = FakeServer(
+        (_) async =>
+            jsonAnswer([sessionJson(id: 9), sessionJson(current: true)]),
+      );
+
+      final sessions = await apiFor(server).sessions('session-1');
+
+      final [other, mine] = sessions;
+      expect(other.id, 9);
+      expect(other.deviceName, 'MacBook');
+      expect(other.platform, 'macos');
+      expect(other.signedIn, DateTime.utc(2023, 11, 14, 22, 13, 20));
+      expect(other.lastUsed, DateTime.utc(2027, 1, 15, 8));
+      expect(other.current, isFalse);
+      expect(mine.id, 7);
+      expect(mine.current, isTrue);
+      final request = server.requests.single;
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/account/sessions');
+      expect(request.headers['authorization'], 'Bearer session-1');
+    });
+
+    test('an answer that is not a list of sessions is refused', () async {
+      for (final answer in <Object?>[
+        {'sessions': []},
+        [
+          {...sessionJson()}..remove('current'),
+        ],
+        [
+          {...sessionJson(), 'last_used_at': '2026-12-06'},
+        ],
+        [7],
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(answer));
+
+        await expectLater(
+          apiFor(server).sessions('session-1'),
+          throwsFormatException,
+          reason: jsonEncode(answer),
+        );
+      }
+    });
+
+    test(
+      'endSession sends the session\'s DELETE and takes the empty answer',
+      () async {
+        final server = FakeServer((_) async => http.Response('', 204));
+
+        await apiFor(server).endSession('session-1', 9);
+
+        final request = server.requests.single;
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/api/v1/account/sessions/9');
+        expect(request.headers['authorization'], 'Bearer session-1');
+      },
+    );
+
+    test('a session that is gone is refused with not_found', () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({'error': 'not_found'}, 404),
+      );
+
+      await expectLater(
+        apiFor(server).endSession('session-1', 9),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.status, 'status', 404)
+              .having((error) => error.key, 'key', 'not_found'),
+        ),
+      );
+    });
+  });
 }

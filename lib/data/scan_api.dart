@@ -1,4 +1,5 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/browse_api.dart';
 
 /// What asked for a scan.
 enum ScanTrigger {
@@ -37,6 +38,8 @@ class RunningScan {
     required this.unchanged,
     required this.moved,
     required this.failed,
+    required this.book,
+    required this.elapsed,
   });
 
   /// The folders it reads, as full paths on the server; null for every added folder.
@@ -56,6 +59,12 @@ class RunningScan {
 
   /// The books it couldn't read or store so far.
   final int failed;
+
+  /// The book it reads now, as its path inside its added folder; null while it looks for books.
+  final String? book;
+
+  /// How long it has run, by the server's clock.
+  final Duration elapsed;
 
   /// The books it found that it is done with.
   int get handled => added + updated + unchanged + moved + failed;
@@ -86,6 +95,7 @@ class FinishedScan {
     required this.removed,
     required this.problemCount,
     required this.problems,
+    required this.measures,
   });
 
   /// As [RunningScan.folders].
@@ -105,6 +115,63 @@ class FinishedScan {
   final int problemCount;
 
   final List<ScanProblem> problems;
+
+  /// Where its time went; null for a scan that stopped early.
+  final ScanMeasures? measures;
+}
+
+/// Where a scan's time went: each step summed over the whole scan.
+class ScanMeasures {
+  const ScanMeasures({
+    required this.walk,
+    required this.hash,
+    required this.details,
+    required this.store,
+    required this.bytesHashed,
+    required this.slowest,
+  });
+
+  /// Looking for the books in the folders.
+  final Duration walk;
+
+  /// Reading new and changed files whole, to tell them apart.
+  final Duration hash;
+
+  /// Reading details and covers out of the files, and writing the covers.
+  final Duration details;
+
+  /// Looking the books up in the catalog and writing it.
+  final Duration store;
+
+  final int bytesHashed;
+
+  /// The books that took longest, slowest first.
+  final List<SlowBook> slowest;
+}
+
+/// A book among a scan's slowest.
+class SlowBook {
+  const SlowBook({
+    required this.directoryId,
+    required this.path,
+    required this.format,
+    required this.size,
+    required this.took,
+  });
+
+  /// The added folder it lies in.
+  final int directoryId;
+
+  /// Its path inside that folder.
+  final String path;
+
+  final BookFormat format;
+
+  /// In bytes; null when the server couldn't tell.
+  final int? size;
+
+  /// Every step of it.
+  final Duration took;
 }
 
 /// A folder or a book a scan couldn't read or store.
@@ -192,6 +259,8 @@ class ScanApi {
       'unchanged': final int unchanged,
       'moved': final int moved,
       'failed': final int failed,
+      'book': final String? book,
+      'elapsed_seconds': final int elapsedSeconds,
     } =>
       RunningScan(
         folders: _folders(scope),
@@ -208,6 +277,8 @@ class ScanApi {
         unchanged: unchanged,
         moved: moved,
         failed: failed,
+        book: book,
+        elapsed: Duration(seconds: elapsedSeconds),
       ),
     _ => throw const FormatException('Not a running scan.'),
   };
@@ -232,6 +303,7 @@ class ScanApi {
       'removed': final int removed,
       'failure_count': final int problemCount,
       'failures': final List<Object?> problems,
+      'measures': final Object? measures,
     } =>
       FinishedScan(
         folders: _folders(scope),
@@ -250,8 +322,47 @@ class ScanApi {
         removed: removed,
         problemCount: problemCount,
         problems: [for (final problem in problems) _problem(problem)],
+        measures: measures == null ? null : _measures(measures),
       ),
     _ => throw const FormatException('Not a finished scan.'),
+  };
+
+  static ScanMeasures _measures(Object json) => switch (json) {
+    {
+      'walk_ms': final int walk,
+      'hash_ms': final int hash,
+      'details_ms': final int details,
+      'store_ms': final int store,
+      'bytes_hashed': final int bytesHashed,
+      'slowest': final List<Object?> slowest,
+    } =>
+      ScanMeasures(
+        walk: Duration(milliseconds: walk),
+        hash: Duration(milliseconds: hash),
+        details: Duration(milliseconds: details),
+        store: Duration(milliseconds: store),
+        bytesHashed: bytesHashed,
+        slowest: [for (final book in slowest) _slowBook(book)],
+      ),
+    _ => throw const FormatException('Not the measures of a scan.'),
+  };
+
+  static SlowBook _slowBook(Object? json) => switch (json) {
+    {
+      'directory_id': final int directoryId,
+      'relative_path': final String path,
+      'format': final String format,
+      'size': final int? size,
+      'ms': final int took,
+    } =>
+      SlowBook(
+        directoryId: directoryId,
+        path: path,
+        format: BookFormat.fromServer(format),
+        size: size,
+        took: Duration(milliseconds: took),
+      ),
+    _ => throw const FormatException('Not a slow book.'),
   };
 
   static ScanProblem _problem(Object? json) => switch (json) {

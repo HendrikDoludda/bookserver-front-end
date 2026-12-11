@@ -10,6 +10,7 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/account/change_email_screen.dart';
 import 'package:bookserver/ui/account/change_password_screen.dart';
 import 'package:bookserver/ui/account/change_username_screen.dart';
+import 'package:bookserver/ui/account/devices_screen.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/language_icon.dart';
@@ -277,8 +278,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// The account's username and email address, each opening the screen that changes it, and the
-/// screen that changes the password.
+/// The account's username and email address, each opening the screen that changes it, the
+/// screen that changes the password, and the devices it is signed in on.
 class _AccountSection extends StatelessWidget {
   const _AccountSection({required this.account, required this.open});
 
@@ -327,6 +328,12 @@ class _AccountSection extends StatelessWidget {
           trailing: next,
           onTap: () =>
               open((session) => ChangePasswordScreen(session: session)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.devices),
+          title: Text(context.t('account.devices')),
+          trailing: next,
+          onTap: () => open((session) => DevicesScreen(session: session)),
         ),
         const SizedBox(height: Spacing.large),
       ],

@@ -171,6 +171,18 @@ void main() {
         inCard('manage.scan_last', english.text('manage.scan_trigger_request')),
         findsOneWidget,
       );
+      expect(
+        inCard(
+          'manage.scan_last',
+          english.text('manage.scan_took', {'time': '5:00'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        inCard('manage.scan_last', english.text('manage.scan_steps')),
+        findsNothing,
+        reason: 'no measures, as from a scan that stopped early',
+      );
       expect(scanAll(tester).enabled, isTrue);
       // The folders head problems, and there are none.
       expect(folderAsks(server), 0);
@@ -178,6 +190,81 @@ void main() {
       final asked = statusAsks(server);
       await tester.pump(const Duration(seconds: 10));
       expect(statusAsks(server), asked);
+    },
+  );
+
+  testWidgets(
+    'the last scan shows how long it took, the time of each step, what it hashed and its slowest books',
+    (tester) async {
+      final server = ManageServer(
+        scanStatus: scanStatusJson(
+          last: finishedScanJson(
+            started: DateTime(2026, 12, 6, 14),
+            finished: DateTime(2026, 12, 6, 15, 1, 7),
+            added: 900,
+            measures: scanMeasuresJson(
+              walkMs: 1200,
+              hashMs: 845000,
+              detailsMs: 120440,
+              storeMs: 9000,
+              bytesHashed: 312000000000,
+              slowest: [
+                slowBookJson(
+                  'Manga/Berserk Deluxe v01.cbz',
+                  size: 2400000000,
+                  ms: 41000,
+                ),
+                slowBookJson(
+                  'Pluto v01',
+                  directoryId: 2,
+                  format: 'image_comic',
+                  ms: 960,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await openScans(tester, server);
+
+      expect(
+        inCard(
+          'manage.scan_last',
+          english.text('manage.scan_took', {'time': '1:01:07'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        [
+          for (final label in [
+            'manage.scan_step_walk',
+            'manage.scan_step_hash',
+            'manage.scan_step_details',
+            'manage.scan_step_store',
+          ])
+            countIn(tester, 'manage.scan_last', label),
+        ],
+        ['1.2 s', '845 s', '120.4 s', '9 s'],
+      );
+      expect(
+        inCard(
+          'manage.scan_last',
+          english.text('manage.scan_bytes_hashed', {'size': '312 GB'}),
+        ),
+        findsOneWidget,
+      );
+      final texts = textsIn(tester, 'manage.scan_last');
+      expect(
+        texts.sublist(texts.indexOf(english.text('manage.scan_slowest'))),
+        [
+          english.text('manage.scan_slowest'),
+          'Manga/Berserk Deluxe v01.cbz',
+          'CBZ · 2.4 GB · 41 s',
+          'Pluto v01',
+          'Image folder · 1 s',
+        ],
+        reason: 'slowest first, each with what the server knows of it',
+      );
     },
   );
 
@@ -198,6 +285,7 @@ void main() {
           scope: foldersScope(['/books/manga', '/books/comics/Saga']),
           triggers: ['directory_added', 'watcher'],
           started: DateTime(2026, 12, 6, 14),
+          elapsedSeconds: 3723,
         ),
       ),
     );
@@ -213,6 +301,21 @@ void main() {
         english.text('manage.scan_started_at', {'time': 'Dec 6, 2026 2:00 PM'}),
       ),
       findsOneWidget,
+    );
+    expect(
+      inCard(
+        'manage.scan_running',
+        english.text('manage.scan_elapsed', {'time': '1:02:03'}),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      textsIn(
+        tester,
+        'manage.scan_running',
+      ).where((text) => text?.startsWith('Now reading') ?? false),
+      isEmpty,
+      reason: 'no book while it looks for books',
     );
     expect(inCard('manage.scan_running', '/books/manga'), findsOneWidget);
     expect(inCard('manage.scan_running', '/books/comics/Saga'), findsOneWidget);
@@ -240,9 +343,25 @@ void main() {
         added: 2,
         unchanged: 3,
         failed: 1,
+        book: 'Manga/Berserk v01.cbz',
+        elapsedSeconds: 754,
       ),
     );
     expect(await gapBetweenAsks(tester, server), const Duration(seconds: 2));
+    expect(
+      inCard(
+        'manage.scan_running',
+        english.text('manage.scan_book', {'book': 'Manga/Berserk v01.cbz'}),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      inCard(
+        'manage.scan_running',
+        english.text('manage.scan_elapsed', {'time': '12:34'}),
+      ),
+      findsOneWidget,
+    );
     expect(
       inCard(
         'manage.scan_running',

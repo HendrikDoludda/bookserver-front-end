@@ -8,6 +8,7 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/readers/add_checkpoint_button.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/next_book.dart';
@@ -33,6 +34,7 @@ class PageReader extends StatefulWidget {
     this.account,
     this.downloads,
     this.onNext,
+    this.startAt,
   });
 
   final SessionController session;
@@ -42,6 +44,10 @@ class PageReader extends StatefulWidget {
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
+
+  /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
+  /// there.
+  final StartAt? startAt;
 
   @override
   State<PageReader> createState() => _PageReaderState();
@@ -122,7 +128,11 @@ class _PageReaderState extends State<PageReader> {
       }
       final (pages, details) = loaded;
       if (mounted) {
-        final opening = details.progress.openAt(pages.length);
+        final opening = openingOf(
+          details.progress,
+          widget.startAt,
+          pages.length,
+        );
         setState(() {
           _pages = pages;
           _stored = stored;
@@ -205,6 +215,14 @@ class _PageReaderState extends State<PageReader> {
               pageCount: count,
             ),
             account: widget.account,
+          ),
+        if (count > 0)
+          AddCheckpointButton(
+            session: widget.session,
+            account: widget.account,
+            bookId: widget.book.id,
+            seriesId: _seriesId,
+            place: () => (position: _index, total: null),
           ),
         if (turning)
           ZoomButton(step: _pinched ? null : _zoom, onChanged: _setZoom),

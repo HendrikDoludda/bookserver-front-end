@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// Cover cards in a grid: as many columns as the width takes, none wider than
 /// [Covers.maxTileWidth]; a [header] above them, if given, scrolls with them. A grid without a
-/// header jumps to a card through its [controller].
+/// header jumps to a card through its [controller]. [instead] shows under the header in place of
+/// the cards.
 class CoverGrid extends StatelessWidget {
   const CoverGrid({
     super.key,
@@ -15,6 +16,7 @@ class CoverGrid extends StatelessWidget {
     this.withDetail = false,
     this.header,
     this.controller,
+    this.instead,
   }) : assert(
          header == null || controller == null,
          "a grid with a header can't jump to a card",
@@ -34,6 +36,10 @@ class CoverGrid extends StatelessWidget {
   final Widget? header;
 
   final CoverGridController? controller;
+
+  /// A sliver to show in place of the cards, such as another tab's; the header stays in the same
+  /// scroll view, which keeps its offset.
+  final Widget? instead;
 
   @override
   Widget build(BuildContext context) {
@@ -59,11 +65,13 @@ class CoverGrid extends StatelessWidget {
               padding: header == null
                   ? padding
                   : padding.copyWith(top: Spacing.large),
-              sliver: SliverGrid.builder(
-                gridDelegate: _gridDelegate(columns, rowHeight),
-                itemCount: itemCount,
-                itemBuilder: itemBuilder,
-              ),
+              sliver:
+                  instead ??
+                  SliverGrid.builder(
+                    gridDelegate: _gridDelegate(columns, rowHeight),
+                    itemCount: itemCount,
+                    itemBuilder: itemBuilder,
+                  ),
             ),
           ],
         );

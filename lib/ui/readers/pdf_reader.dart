@@ -11,6 +11,7 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_http_client.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/readers/add_checkpoint_button.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/next_book.dart';
@@ -37,6 +38,7 @@ class PdfReader extends StatefulWidget {
     this.account,
     this.downloads,
     this.onNext,
+    this.startAt,
   });
 
   final SessionController session;
@@ -46,6 +48,10 @@ class PdfReader extends StatefulWidget {
 
   /// Opens the next book of the series, offered at the book's end; without it, none is offered.
   final ValueChanged<Book>? onNext;
+
+  /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
+  /// there.
+  final StartAt? startAt;
 
   @override
   State<PdfReader> createState() => _PdfReaderState();
@@ -183,7 +189,7 @@ class _PdfReaderState extends State<PdfReader> {
         return;
       }
       final count = document.pages.length;
-      final startAt = details.progress.openAt(count);
+      final startAt = openingOf(details.progress, widget.startAt, count);
       setState(() {
         _document = PdfDocumentRefDirect(document, autoDispose: false);
         _seriesId = details.seriesId;
@@ -409,6 +415,18 @@ class _PdfReaderState extends State<PdfReader> {
               pageCount: document.document.pages.length,
             ),
             account: widget.account,
+          ),
+        if (opened)
+          AddCheckpointButton(
+            session: widget.session,
+            account: widget.account,
+            bookId: widget.book.id,
+            seriesId: _seriesId,
+            // pdfrx counts pages from 1.
+            place: () => (
+              position: (_shown?.firstPageNumber ?? _page ?? _openAt) - 1,
+              total: null,
+            ),
           ),
         if (opened) ZoomButton(step: _zoom, onChanged: _setZoom),
         if (opened && _mode != ReadingMode.continuous && pairsFit(context))
