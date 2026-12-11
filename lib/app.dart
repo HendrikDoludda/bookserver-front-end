@@ -40,15 +40,20 @@ class _BookserverAppState extends State<BookserverApp> {
 
   late Type _stageKind;
 
+  /// Back on screen, the device may be on another network: the local address is tried again.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _stageKind = widget.session.stage.runtimeType;
     widget.session.addListener(_closeScreensOnNewStage);
+    _lifecycle = AppLifecycleListener(onResume: widget.session.tryLocalAgain);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     widget.session.removeListener(_closeScreensOnNewStage);
     super.dispose();
   }

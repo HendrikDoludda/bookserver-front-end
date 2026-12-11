@@ -87,7 +87,67 @@ void main() {
       throwsA(_problem(AddressProblem.invalid)),
     );
   });
+
+  group('a local address', () {
+    final public = Uri.parse('https://books.example.com');
+
+    test('is an https:// origin, typed with or without its scheme', () {
+      expect(
+        parseLocalAddress('192.168.1.20:8080', public: public).toString(),
+        'https://192.168.1.20:8080',
+      );
+      expect(
+        parseLocalAddress(
+          ' https://192.168.1.20:8080/ ',
+          public: public,
+        ).toString(),
+        'https://192.168.1.20:8080',
+      );
+    });
+
+    test('that is the public address itself is none', () {
+      expect(parseLocalAddress('books.example.com', public: public), isNull);
+      expect(
+        parseLocalAddress('https://books.example.com:443', public: public),
+        isNull,
+      );
+    });
+
+    test('with http:// is refused, even to this device', () {
+      for (final typed in [
+        'http://192.168.1.20:8080',
+        'http://localhost:8080',
+      ]) {
+        expect(
+          () => parseLocalAddress(typed, public: public),
+          throwsA(_localProblem(AddressProblem.insecure)),
+          reason: typed,
+        );
+      }
+    });
+
+    test('beside an http:// public address is refused', () {
+      expect(
+        () => parseLocalAddress(
+          '192.168.1.20:8080',
+          public: Uri.parse('http://localhost:8080'),
+        ),
+        throwsA(_localProblem(AddressProblem.localNeedsHttps)),
+      );
+    });
+
+    test('that is no address is refused as the local one', () {
+      expect(
+        () => parseLocalAddress('not an address', public: public),
+        throwsA(_localProblem(AddressProblem.invalid)),
+      );
+    });
+  });
 }
 
 Matcher _problem(AddressProblem problem) =>
     isA<AddressException>().having((e) => e.problem, 'problem', problem);
+
+Matcher _localProblem(AddressProblem problem) => isA<AddressException>()
+    .having((e) => e.problem, 'problem', problem)
+    .having((e) => e.local, 'local', isTrue);

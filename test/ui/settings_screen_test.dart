@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/account/change_email_screen.dart';
@@ -17,8 +18,11 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/account_server.dart';
+import '../support/downloads_server.dart';
+import '../support/fake_routes.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
+import '../support/memory_session_store.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -38,12 +42,15 @@ void main() {
     bool followCatalog = false,
     bool followAccount = false,
     PreferencesController? preferences,
+    MemorySessionStore? store,
+    AddressRoutes? routes,
   }) async {
     await pumpApp(
       tester,
       catalog: english,
-      store: signedInStore(),
+      store: store ?? signedInStore(),
       server: server.fake,
+      routes: routes,
       followCatalog: followCatalog,
       followAccount: followAccount,
       preferences: preferences,
@@ -614,6 +621,291 @@ void main() {
       );
       expect(preferences.preferences.handedness, Handedness.left);
       expect(store.preferences?.handedness, Handedness.left);
+    });
+  });
+
+  group('the server addresses', () {
+    final local = Uri.parse('https://192.168.1.20:8080');
+    final elsewhere = Uri.parse('https://books.example.org');
+
+    MemorySessionStore storeWithLocal() {
+      final store = signedInStore();
+      store.connection = store.connection!.withLocal(local);
+      return store;
+    }
+
+    Finder tile(String key) => find.widgetWithText(ListTile, english.text(key));
+    Finder publicTile() => tile('server.address_label');
+    Finder localTile() => tile('settings.local_address');
+    Finder dialog() => find.byType(AlertDialog);
+    Finder inDialog(String text) =>
+        find.descendant(of: dialog(), matching: find.text(text));
+    Finder dialogField() =>
+        find.descendant(of: dialog(), matching: find.byType(TextField));
+
+    Future<void> toSection(WidgetTester tester) async {
+      await tester.scrollUntilVisible(
+        localTile(),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(localTile());
+      await tester.pumpAndSettle();
+    }
+
+    void expectInUse(WidgetTester tester, Finder row, {required bool inUse}) {
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text(english.text('settings.in_use')),
+        ),
+        inUse ? findsOneWidget : findsNothing,
+      );
+      expect(tester.widget<ListTile>(row).onTap == null, inUse);
+    }
+
+    Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('come last: the public one in use and locked, the local one '
+        'open to change', (tester) async {
+      await atSettings(tester, store: storeWithLocal(), routes: FakeRoutes());
+      await toSection(tester);
+
+      expect(find.text(english.text('settings.server')), findsOneWidget);
+      expect(
+        find.descendant(of: publicTile(), matching: find.text('$testOrigin')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: localTile(), matching: find.text('$local')),
+        findsOneWidget,
+      );
+      expectInUse(tester, publicTile(), inUse: true);
+      expectInUse(tester, localTile(), inUse: false);
+    });
+
+    testWidgets('the mark follows the address in use', (tester) async {
+      final routes = FakeRoutes();
+      await atSettings(tester, store: storeWithLocal(), routes: routes);
+      await toSection(tester);
+
+      routes.usesLocal = true;
+      await tester.pump();
+
+      expectInUse(tester, localTile(), inUse: true);
+      expectInUse(tester, publicTile(), inUse: false);
+
+      routes.usesLocal = false;
+      await tester.pump();
+
+      expectInUse(tester, publicTile(), inUse: true);
+    });
+
+    testWidgets('without a local address say so, and add one, checked first', (
+      tester,
+    ) async {
+      final routes = FakeRoutes();
+      await atSettings(tester, routes: routes);
+      await toSection(tester);
+      expect(
+        find.descendant(
+          of: localTile(),
+          matching: find.text(english.text('settings.no_local_address')),
+        ),
+        findsOneWidget,
+      );
+
+      await tapAndSettle(tester, localTile());
+      expect(inDialog(english.text('manage.remove')), findsNothing);
+      await tester.enterText(dialogField(), '192.168.1.20:8080');
+      await tapAndSettle(tester, inDialog(english.text('manage.save')));
+
+      expect(dialog(), findsNothing);
+      expect(routes.asked, [(testOrigin, local)]);
+      expect(sessionOf(tester).localAddress, local);
+      expect(
+        find.descendant(of: localTile(), matching: find.text('$local')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a local address where another device answers stays in the '
+        'dialog, with why', (tester) async {
+      final routes = FakeRoutes(answer: LocalAnswer.otherServer);
+      await atSettings(tester, store: storeWithLocal(), routes: routes);
+      await toSection(tester);
+
+      await tapAndSettle(tester, localTile());
+      await tester.enterText(dialogField(), '192.168.1.30:8443');
+      await tapAndSettle(tester, inDialog(english.text('manage.save')));
+
+      expect(
+        inDialog(english.text('server.local_not_the_server')),
+        findsOneWidget,
+      );
+      expect(sessionOf(tester).localAddress, local);
+
+      await tapAndSettle(tester, inDialog(english.text('manage.cancel')));
+      expect(dialog(), findsNothing);
+      expect(sessionOf(tester).localAddress, local);
+    });
+
+    testWidgets('Remove drops the local address', (tester) async {
+      await atSettings(tester, store: storeWithLocal(), routes: FakeRoutes());
+      await toSection(tester);
+
+      await tapAndSettle(tester, localTile());
+      expect(
+        tester.widget<TextField>(dialogField()).controller?.text,
+        '$local',
+      );
+      await tapAndSettle(tester, inDialog(english.text('manage.remove')));
+
+      expect(sessionOf(tester).localAddress, isNull);
+      expect(
+        find.descendant(
+          of: localTile(),
+          matching: find.text(english.text('settings.no_local_address')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the public one, while the local one is in use, changes after '
+        'saying that signs out; the login says why', (tester) async {
+      final routes = FakeRoutes()..usesLocal = true;
+      final store = storeWithLocal();
+      await atSettings(tester, store: store, routes: routes);
+      await toSection(tester);
+
+      await tapAndSettle(tester, publicTile());
+      expect(
+        inDialog(english.text('settings.change_public_explanation')),
+        findsOneWidget,
+      );
+      await tester.enterText(dialogField(), 'books.example.org');
+      await tapAndSettle(
+        tester,
+        inDialog(english.text('settings.change_public')),
+      );
+
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(
+        find.text(english.text('settings.address_changed')),
+        findsOneWidget,
+      );
+      expect(store.connection?.server, elsewhere);
+      expect(store.connection?.local, local);
+      expect(store.connection?.tokens, isNull);
+      expect(
+        server.fake.requests
+            .where((request) => request.url.path == '/api/v1/auth/logout')
+            .map((request) => request.url.origin),
+        [testAddress],
+      );
+    });
+
+    testWidgets(
+      'a public address it cannot use stays in the dialog, with why',
+      (tester) async {
+        final routes = FakeRoutes()..usesLocal = true;
+        final store = storeWithLocal();
+        await atSettings(tester, store: store, routes: routes);
+        await toSection(tester);
+
+        await tapAndSettle(tester, publicTile());
+        await tester.enterText(dialogField(), 'http://books.example.org');
+        await tapAndSettle(
+          tester,
+          inDialog(english.text('settings.change_public')),
+        );
+
+        expect(
+          inDialog(english.text('server.local_needs_https')),
+          findsOneWidget,
+        );
+        expect(store.connection?.server, testOrigin);
+        expect(store.connection?.tokens, isNotNull);
+      },
+    );
+
+    testWidgets('the same public address again changes nothing', (
+      tester,
+    ) async {
+      final routes = FakeRoutes()..usesLocal = true;
+      final store = storeWithLocal();
+      await atSettings(tester, store: store, routes: routes);
+      await toSection(tester);
+
+      await tapAndSettle(tester, publicTile());
+      await tapAndSettle(
+        tester,
+        inDialog(english.text('settings.change_public')),
+      );
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(store.connection?.tokens, isNotNull);
+    });
+
+    testWidgets('with books downloaded, the public one says how many go, and '
+        'they go', (tester) async {
+      final root = downloadsFolder();
+      final routes = FakeRoutes()..usesLocal = true;
+      final store = storeWithLocal();
+      const settingsPaths = {
+        '/api/v1/locales',
+        '/api/v1/account/settings',
+        '/api/v1/account/totp',
+      };
+      final downloads = await pumpAppWithDownloads(
+        tester,
+        catalog: english,
+        server: downloadsServer(
+          answer: (request) async => settingsPaths.contains(request.url.path)
+              ? server.fake.answer(request)
+              : null,
+        ),
+        root: root,
+        store: store,
+        routes: routes,
+      );
+      await downloadNow(tester, downloads, [berserkBooks.first]);
+      await chooseInUserMenu(tester, english, 'menu.settings');
+      await runFilesUntil(
+        tester,
+        () => find.byType(SettingsScreen).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      await toSection(tester);
+
+      await tester.tap(publicTile());
+      await runFilesUntil(tester, () => dialog().evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(
+        inDialog(english.plural('settings.change_public_downloads', 1)),
+        findsOneWidget,
+      );
+      await tester.enterText(dialogField(), 'books.example.org');
+      await tester.tap(inDialog(english.text('settings.change_public')));
+      await runFilesUntil(
+        tester,
+        () => find
+            .text(english.text('settings.address_changed'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+
+      expect(store.connection?.server, elsewhere);
+      expect(downloadedBooks(root), isEmpty);
     });
   });
 }

@@ -6,15 +6,25 @@ enum AddressProblem {
   notABookserver,
   serverTooOld,
   appTooOld,
+
+  /// A local address beside a public address that isn't `https://`.
+  localNeedsHttps,
+
+  /// What answers at the local address has no certificate for the public address.
+  localNotTheServer,
 }
 
 class AddressException implements Exception {
-  const AddressException(this.problem);
+  const AddressException(this.problem, {this.local = false});
 
   final AddressProblem problem;
 
+  /// Whether the local address is the one refused, rather than the public one.
+  final bool local;
+
   @override
-  String toString() => 'AddressException(${problem.name})';
+  String toString() =>
+      'AddressException(${problem.name}${local ? ', local' : ''})';
 }
 
 // `Uri` accepts a space or a non-ASCII letter in a host by percent-encoding it, so the host
@@ -52,3 +62,22 @@ bool _isOrigin(Uri uri) =>
     (uri.path.isEmpty || uri.path == '/') &&
     !uri.hasQuery &&
     !uri.hasFragment;
+
+/// The server's local address from what someone typed, beside its [public] address; null when
+/// it is the public address itself. The app reaches it over TLS checked against the public name,
+/// so both are `https://`.
+Uri? parseLocalAddress(String typed, {required Uri public}) {
+  if (!public.isScheme('https')) {
+    throw const AddressException(AddressProblem.localNeedsHttps, local: true);
+  }
+  final Uri local;
+  try {
+    local = parseServerAddress(typed, allowHttp: false);
+  } on AddressException catch (error) {
+    throw AddressException(error.problem, local: true);
+  }
+  if (!local.isScheme('https')) {
+    throw const AddressException(AddressProblem.insecure, local: true);
+  }
+  return local == public ? null : local;
+}

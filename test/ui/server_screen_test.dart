@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_routes.dart';
 import '../support/fake_server.dart';
 import '../support/memory_session_store.dart';
 import '../support/screens.dart';
@@ -19,7 +21,8 @@ void main() {
     english = await Catalog.loadBuiltInEnglish();
   });
 
-  Finder addressField() => find.byType(TextField);
+  Finder addressField() => find.byType(TextField).first;
+  Finder localField() => find.byType(TextField).last;
   Finder connectButton() =>
       find.widgetWithText(FilledButton, english.text('server.connect'));
   Finder loginScreen() => find.text(english.text('login.username_or_email'));
@@ -167,6 +170,125 @@ void main() {
         ),
       );
       expectRefusal(tester, 'server.update_app');
+    });
+  });
+
+  group('a local address', () {
+    const local = 'https://192.168.1.20:8080';
+
+    Future<(MemorySessionStore, FakeRoutes)> connect(
+      WidgetTester tester, {
+      String address = testAddress,
+      String localAddress = local,
+      LocalAnswer answer = LocalAnswer.sameServer,
+    }) async {
+      final store = MemorySessionStore();
+      final routes = FakeRoutes(answer: answer);
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: store,
+        server: bookServer(),
+        routes: routes,
+      );
+      await tester.enterText(addressField(), address);
+      await tester.enterText(localField(), localAddress);
+      await tester.tap(connectButton());
+      await tester.pumpAndSettle();
+      return (store, routes);
+    }
+
+    void expectRefusedLocal(WidgetTester tester, String key) {
+      expect(
+        find.descendant(
+          of: localField(),
+          matching: find.text(english.text(key)),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(english.text('server.title')), findsOneWidget);
+    }
+
+    testWidgets('is offered, and explained', (tester) async {
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: MemorySessionStore(),
+        server: bookServer(),
+      );
+
+      expect(find.text(english.text('server.local_label')), findsOneWidget);
+      expect(
+        find.text(english.text('server.local_explanation')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('is kept beside the address, checked against its name', (
+      tester,
+    ) async {
+      final (store, routes) = await connect(tester);
+
+      expect(loginScreen(), findsOneWidget);
+      expect(store.connection?.server, testOrigin);
+      expect(store.connection?.local, Uri.parse(local));
+      expect(routes.asked, [(testOrigin, Uri.parse(local))]);
+      expect(routes.used.last, (testOrigin, Uri.parse(local)));
+    });
+
+    testWidgets('that does not answer now is kept all the same', (
+      tester,
+    ) async {
+      final (store, _) = await connect(tester, answer: LocalAnswer.noAnswer);
+
+      expect(loginScreen(), findsOneWidget);
+      expect(store.connection?.local, Uri.parse(local));
+    });
+
+    testWidgets('alone is the server address, as a single one is', (
+      tester,
+    ) async {
+      final (store, routes) = await connect(tester, address: '');
+
+      expect(loginScreen(), findsOneWidget);
+      expect(store.connection?.server, Uri.parse(local));
+      expect(store.connection?.local, isNull);
+      expect(routes.asked, isEmpty);
+    });
+
+    testWidgets('where another device answers is refused under its field', (
+      tester,
+    ) async {
+      final (store, routes) = await connect(
+        tester,
+        answer: LocalAnswer.otherServer,
+      );
+
+      expectRefusedLocal(tester, 'server.local_not_the_server');
+      expect(store.connection, isNull);
+      expect(routes.used, isNot(contains((testOrigin, Uri.parse(local)))));
+    });
+
+    testWidgets('beside an http:// address is refused under its field', (
+      tester,
+    ) async {
+      final (store, _) = await connect(
+        tester,
+        address: 'http://books.example.ts.net:8080',
+      );
+
+      expectRefusedLocal(tester, 'server.local_needs_https');
+      expect(store.connection, isNull);
+    });
+
+    testWidgets('with http:// is refused under its field', (tester) async {
+      final (store, _) = await connect(
+        tester,
+        localAddress: 'http://192.168.1.20:8080',
+      );
+
+      expectRefusedLocal(tester, 'server.insecure_address');
+      expect(store.connection, isNull);
     });
   });
 }

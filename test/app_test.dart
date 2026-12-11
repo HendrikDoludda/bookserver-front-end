@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'support/fake_routes.dart';
 import 'support/fake_server.dart';
 import 'support/memory_session_store.dart';
 import 'support/screens.dart';
@@ -32,6 +33,40 @@ void main() {
         store: MemorySessionStore()..connection = stored,
         server: bookServer(),
       );
+
+  testWidgets('tries the local address again each time it is back on screen, '
+      'and only then', (tester) async {
+    final routes = FakeRoutes();
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: bookServer(),
+      routes: routes,
+    );
+    void moveTo(List<AppLifecycleState> states) {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    moveTo([
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]);
+    expect(routes.triedAgain, 0);
+
+    moveTo([
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    expect(routes.triedAgain, 1);
+
+    moveTo([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    expect(routes.triedAgain, 2);
+  });
 
   testWidgets('takes its title from the catalog', (tester) async {
     await start(tester);

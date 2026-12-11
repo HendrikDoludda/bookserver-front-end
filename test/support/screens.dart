@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bookserver/admin_app.dart';
 import 'package:bookserver/app.dart';
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/catalog_store.dart';
@@ -126,12 +127,14 @@ Future<void> chooseInUserMenu(
 /// as no admin, unless [followAccount]: then the app asks [server] for the account, as `main()`
 /// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
 /// [downloadsRoot] once the account is known; without it, downloads stay off. The app asks
-/// [server] for its API versions, as `main()` does, only when [checkServer].
+/// [server] for its API versions, as `main()` does, only when [checkServer]. [routes] stand in
+/// for where requests go; without them, all go to the public address.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
   required MemorySessionStore store,
   required FakeServer server,
+  AddressRoutes? routes,
   bool allowHttp = true,
   bool followCatalog = false,
   bool followAccount = false,
@@ -142,6 +145,7 @@ Future<SessionController> pumpApp(
   final session = SessionController(
     store: store,
     client: server.client,
+    routes: routes,
     allowHttp: allowHttp,
     platform: 'macos',
   );

@@ -39,6 +39,52 @@ void main() {
     expect(copy.tokens, isNull);
   });
 
+  test('keeps the local address through JSON, signing in and out', () {
+    final local = Uri.parse('https://192.168.1.20:8080');
+    final kept = throughJson(StoredConnection(server: origin, local: local));
+    expect(kept.local, local);
+
+    final signedIn = kept.withTokens(tokens);
+    expect(signedIn.local, local);
+    expect(signedIn.withoutTokens().local, local);
+    expect(throughJson(signedIn).local, local);
+  });
+
+  test('changes its local address and keeps the rest', () {
+    final local = Uri.parse('https://192.168.1.20:8080');
+    final signedIn = StoredConnection(server: origin).withTokens(tokens);
+
+    final changed = signedIn.withLocal(local);
+    expect(changed.server, origin);
+    expect(changed.local, local);
+    expect(changed.deviceId, 'device-1');
+    expect(changed.tokens, same(tokens));
+    expect(changed.withLocal(null).local, isNull);
+  });
+
+  test('reads a record kept before local addresses, as having none', () {
+    final copy = StoredConnection.fromJson({
+      'server': 'https://books.example.ts.net',
+      'device_id': 'device-1',
+      'tokens': null,
+    });
+
+    expect(copy.server, origin);
+    expect(copy.local, isNull);
+  });
+
+  test('a local address that is no address counts as none', () {
+    for (final local in <Object?>[null, 7, '', 'no host']) {
+      final copy = StoredConnection.fromJson({
+        'server': 'https://books.example.ts.net',
+        'local': local,
+        'device_id': null,
+        'tokens': null,
+      });
+      expect(copy.local, isNull, reason: '$local');
+    }
+  });
+
   test('a session brings its device id, and signing out keeps it', () {
     final signedIn = StoredConnection(server: origin).withTokens(tokens);
     expect(signedIn.deviceId, 'device-1');

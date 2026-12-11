@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/auth_api.dart';
@@ -59,6 +61,7 @@ class SessionController extends ChangeNotifier {
   SessionController({
     required this._store,
     required this._client,
+    this._routes,
     this._clock = DateTime.now,
     this._allowHttp = kDebugMode,
     this._checksApiVersion = true,
@@ -70,9 +73,14 @@ class SessionController extends ChangeNotifier {
   static const _refreshMargin = Duration(minutes: 1);
   static const _sessionEndedKey = 'errors.unauthorized';
   static const _forbiddenKey = 'forbidden';
+  static const _addressChangedKey = 'settings.address_changed';
 
   final SessionStore _store;
   final http.Client _client;
+
+  /// Where [_client]'s requests go: the server's local or public address. Null on the web page,
+  /// which talks to the server that served it.
+  final AddressRoutes? _routes;
   final DateTime Function() _clock;
   final bool _allowHttp;
 
@@ -95,6 +103,17 @@ class SessionController extends ChangeNotifier {
   /// (403 `forbidden`): an admin may have been made a member since signing in.
   Listenable get refusals => _refusals;
 
+  /// The server's local address, kept beside its public one.
+  Uri? get localAddress => _connection?.local;
+
+  /// Whether requests go to [localAddress] at the moment; [routeChanges] tells when that changes.
+  bool get usesLocal => _routes?.usesLocal ?? false;
+
+  Listenable get routeChanges => _routes ?? const _Unchanging();
+
+  /// Tries the local address again: the device may have changed networks.
+  void tryLocalAgain() => _routes?.tryAgain();
+
   /// Takes up what the app kept from its last run, unless this build may not use its server.
   Future<void> load() async {
     var connection = await _store.read();
@@ -104,6 +123,7 @@ class SessionController extends ChangeNotifier {
       connection = null;
     }
     _connection = connection;
+    _routes?.use(connection?.server, connection?.local);
     _show(_stageOf(connection));
   }
 
@@ -135,16 +155,98 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  /// Checks the typed address and keeps it in place of any earlier server. Throws an
-  /// [AddressException] when it isn't a book server's address or the server there doesn't serve
-  /// this app's API version, a [ConnectionException] when nothing answers.
-  Future<void> useServer(String typed) async {
-    final server = parseServerAddress(typed, allowHttp: _allowHttp);
-    if (await _problemWith(server) case final problem?) {
+  /// Checks the typed addresses and keeps them in place of any earlier server: [typed], and the
+  /// server's local address [typedLocal] beside it; either alone is the server's only address.
+  /// Throws an [AddressException] when an address can't be used — the local one if the server
+  /// at the public one isn't what answers there — or the server doesn't serve this app's API
+  /// version, a [ConnectionException] when nothing answers.
+  Future<void> useServer(String typed, {String typedLocal = ''}) async {
+    final (server, local) = _addresses(typed, typedLocal);
+    if (local != null) {
+      await _checkLocal(server, local);
+    }
+    // At home, the router may not reach its own public address: the check goes by the local one.
+    _routes?.use(server, local);
+    final AddressProblem? problem;
+    try {
+      problem = await _problemWith(server);
+    } on Exception {
+      _routes?.use(_connection?.server, _connection?.local);
+      rethrow;
+    }
+    if (problem != null) {
+      _routes?.use(_connection?.server, _connection?.local);
       throw AddressException(problem);
     }
-    await _save(StoredConnection(server: server));
+    await _save(StoredConnection(server: server, local: local));
     _show(LoggedOut(server));
+  }
+
+  (Uri, Uri?) _addresses(String typed, String typedLocal) {
+    if (typed.trim().isEmpty && typedLocal.trim().isNotEmpty) {
+      try {
+        return (parseServerAddress(typedLocal, allowHttp: _allowHttp), null);
+      } on AddressException catch (error) {
+        throw AddressException(error.problem, local: true);
+      }
+    }
+    final server = parseServerAddress(typed, allowHttp: _allowHttp);
+    if (typedLocal.trim().isEmpty) {
+      return (server, null);
+    }
+    return (server, parseLocalAddress(typedLocal, public: server));
+  }
+
+  /// Refuses [local] when what answers there has no certificate for [server]'s name; one that
+  /// doesn't answer may simply be on another network.
+  Future<void> _checkLocal(Uri server, Uri local) async {
+    if (await _routes?.ask(server, local) == LocalAnswer.otherServer) {
+      throw const AddressException(
+        AddressProblem.localNotTheServer,
+        local: true,
+      );
+    }
+  }
+
+  /// Keeps [typed] as the server's local address, or none when it is blank. Throws an
+  /// [AddressException] when it can't be one, or something other than the server answers there.
+  Future<void> setLocalAddress(String typed) async {
+    final asked = _connection ?? (throw StateError('No server.'));
+    final local = typed.trim().isEmpty
+        ? null
+        : parseLocalAddress(typed, public: asked.server);
+    if (local != null) {
+      await _checkLocal(asked.server, local);
+    }
+    final connection = _connection;
+    if (connection != null && connection.server == asked.server) {
+      await _save(connection.withLocal(local));
+    }
+  }
+
+  /// The public address [typed] would make, beside the kept local address. Throws an
+  /// [AddressException] when it can't be one.
+  Uri publicAddressFrom(String typed) {
+    final server = parseServerAddress(typed, allowHttp: _allowHttp);
+    if (localAddress case final local?) {
+      parseLocalAddress(local.toString(), public: server);
+    }
+    return server;
+  }
+
+  /// Changes the server's public address to [typed], keeping the local one: ends the session on
+  /// the server first, while the old address still leads there, then asks for a sign-in at the
+  /// new one. Throws an [AddressException] when [typed] can't be the public address.
+  Future<void> changePublicAddress(String typed) async {
+    final connection =
+        _connection ?? (throw StateError('No server to change.'));
+    final server = publicAddressFrom(typed);
+    if (connection.tokens case final tokens?) {
+      await _endOnServer(connection.server, tokens);
+    }
+    await _save(StoredConnection(server: server, local: connection.local));
+    _show(LoggedOut(server, noticeKey: _addressChangedKey));
+    unawaited(checkServer());
   }
 
   /// Why this app can't use [server], or null when it can. Nothing answering throws a
@@ -292,6 +394,7 @@ class SessionController extends ChangeNotifier {
   /// Forgets the server, so the app asks for one again.
   Future<void> forgetServer() async {
     _connection = null;
+    _routes?.use(null, null);
     await _store.delete();
     _show(const NeedsServer());
   }
@@ -402,6 +505,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _save(StoredConnection connection) async {
     _connection = connection;
+    _routes?.use(connection.server, connection.local);
     await _store.write(connection);
   }
 
@@ -452,4 +556,14 @@ Future<String?> _noDeviceName() async => null;
 
 class _Signal extends ChangeNotifier {
   void tell() => notifyListeners();
+}
+
+class _Unchanging implements Listenable {
+  const _Unchanging();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/auth_api.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../support/fake_routes.dart';
 import '../support/fake_server.dart';
 import '../support/memory_session_store.dart';
 
@@ -35,9 +37,11 @@ void main() {
     bool allowHttp = true,
     bool checksApiVersion = true,
     http.Client? client,
+    AddressRoutes? routes,
   }) => SessionController(
     store: store,
     client: client ?? server.client,
+    routes: routes,
     clock: () => now,
     allowHttp: allowHttp,
     checksApiVersion: checksApiVersion,
@@ -797,6 +801,253 @@ void main() {
 
       expect(session.stage, isA<LoggedOut>());
       expect(store.connection?.tokens, isNull);
+    });
+  });
+
+  group('a local address', () {
+    final local = Uri.parse('https://192.168.1.20:8080');
+    final elsewhere = Uri.parse('https://books.example.org');
+    late FakeRoutes routes;
+    setUp(() => routes = FakeRoutes());
+
+    Future<SessionController> signedInWithLocal() async {
+      final session = controller(routes: routes);
+      await session.useServer(_address, typedLocal: '$local');
+      await session.logIn('alice', 'correct horse battery');
+      server.requests.clear();
+      routes
+        ..asked.clear()
+        ..used.clear();
+      return session;
+    }
+
+    Matcher localProblem(AddressProblem problem) => isA<AddressException>()
+        .having((e) => e.problem, 'problem', problem)
+        .having((e) => e.local, 'local', isTrue);
+
+    test('kept is told to the routes at load', () async {
+      store.connection = StoredConnection(server: _origin, local: local);
+
+      final session = controller(routes: routes);
+      await session.load();
+
+      expect(routes.used, [(_origin, local)]);
+      expect(session.localAddress, local);
+    });
+
+    test('is kept beside the server, which is checked by way of it', () async {
+      final session = controller(routes: routes);
+      int? checksWhenRouted;
+      routes.onUse = (_, _) =>
+          checksWhenRouted ??= server.countOf('/api/v1/server');
+
+      await session.useServer(_address, typedLocal: ' 192.168.1.20:8080 ');
+
+      expect(routes.asked, [(_origin, local)]);
+      expect(checksWhenRouted, 0);
+      expect(server.countOf('/api/v1/server'), 1);
+      expect(store.connection?.server, _origin);
+      expect(store.connection?.local, local);
+      expect(routes.used.last, (_origin, local));
+      expect(session.stage, isA<LoggedOut>());
+    });
+
+    test(
+      'where another server answers is refused, and nothing is kept',
+      () async {
+        routes.answer = LocalAnswer.otherServer;
+
+        await expectLater(
+          controller(routes: routes).useServer(_address, typedLocal: '$local'),
+          throwsA(localProblem(AddressProblem.localNotTheServer)),
+        );
+
+        expect(store.connection, isNull);
+        expect(routes.used, isEmpty);
+        expect(server.requests, isEmpty);
+      },
+    );
+
+    test('that does not answer now is kept all the same', () async {
+      routes.answer = LocalAnswer.noAnswer;
+
+      await controller(routes: routes)
+          .useServer(_address, typedLocal: '$local');
+
+      expect(store.connection?.local, local);
+    });
+
+    test('is let go of when nothing answers at either address', () async {
+      server.offline = true;
+
+      await expectLater(
+        controller(routes: routes).useServer(_address, typedLocal: '$local'),
+        throwsA(isA<ConnectionException>()),
+      );
+
+      expect(routes.used, [(_origin, local), (null, null)]);
+      expect(store.connection, isNull);
+    });
+
+    test('is let go of when the server is refused', () async {
+      server
+        ..current = apiVersion - 1
+        ..oldest = apiVersion - 1;
+
+      await expectLater(
+        controller(routes: routes).useServer(_address, typedLocal: '$local'),
+        throwsA(isA<AddressException>()),
+      );
+
+      expect(routes.used.last, (null, null));
+      expect(store.connection, isNull);
+    });
+
+    test('alone is the server, and asks the routes nothing', () async {
+      await controller(routes: routes).useServer('', typedLocal: '$local');
+
+      expect(store.connection?.server, local);
+      expect(store.connection?.local, isNull);
+      expect(routes.asked, isEmpty);
+    });
+
+    test('changes while signed in, checked first; blank removes it', () async {
+      final session = await signedInWithLocal();
+      final moved = Uri.parse('https://192.168.1.30:8443');
+
+      await session.setLocalAddress('192.168.1.30:8443');
+
+      expect(routes.asked, [(_origin, moved)]);
+      expect(store.connection?.local, moved);
+      expect(routes.used.last, (_origin, moved));
+      expect(store.connection?.tokens, isNotNull);
+      expect(session.stage, isA<LoggedIn>());
+
+      await session.setLocalAddress('  ');
+
+      expect(store.connection?.local, isNull);
+      expect(routes.used.last, (_origin, null));
+      expect(session.stage, isA<LoggedIn>());
+    });
+
+    test(
+      'a change where another server answers keeps the one before',
+      () async {
+        final session = await signedInWithLocal();
+        routes.answer = LocalAnswer.otherServer;
+
+        await expectLater(
+          session.setLocalAddress('192.168.1.30:8443'),
+          throwsA(localProblem(AddressProblem.localNotTheServer)),
+        );
+
+        expect(store.connection?.local, local);
+        expect(routes.used, isEmpty);
+      },
+    );
+
+    test('a change to http:// is refused', () async {
+      final session = await signedInWithLocal();
+
+      await expectLater(
+        session.setLocalAddress('http://192.168.1.30:8080'),
+        throwsA(localProblem(AddressProblem.insecure)),
+      );
+      expect(store.connection?.local, local);
+    });
+
+    test('rules out an http:// public address beside it', () async {
+      final session = await signedInWithLocal();
+
+      expect(
+        () => session.publicAddressFrom('http://books.example.org'),
+        throwsA(localProblem(AddressProblem.localNeedsHttps)),
+      );
+      expect(session.publicAddressFrom('books.example.org'), elsewhere);
+    });
+
+    test('stays when the public address changes, which ends the session there first', () async {
+      final session = await signedInWithLocal();
+      int? signOutsWhenMoved;
+      routes.onUse = (public, _) {
+        if (public == elsewhere) {
+          signOutsWhenMoved = server.countOf('/api/v1/auth/logout');
+        }
+      };
+
+      await session.changePublicAddress('books.example.org');
+
+      expect(signOutsWhenMoved, 1);
+      final signOut = server.requests.singleWhere(
+        (request) => request.url.path == '/api/v1/auth/logout',
+      );
+      expect(signOut.url.origin, _address);
+      expect(server.liveSession, isNull);
+      expect(
+        session.stage,
+        isA<LoggedOut>()
+            .having((s) => s.server, 'server', elsewhere)
+            .having(
+              (s) => s.noticeKey,
+              'noticeKey',
+              'settings.address_changed',
+            ),
+      );
+      expect(store.connection?.server, elsewhere);
+      expect(store.connection?.local, local);
+      expect(store.connection?.tokens, isNull);
+      expect(store.connection?.deviceId, isNull);
+      expect(routes.used.last, (elsewhere, local));
+    });
+
+    test('a public address it cannot use changes nothing', () async {
+      final session = await signedInWithLocal();
+
+      await expectLater(
+        session.changePublicAddress('not an address'),
+        throwsA(isA<AddressException>()),
+      );
+
+      expect(session.stage, isA<LoggedIn>());
+      expect(server.requests, isEmpty);
+      expect(store.connection?.server, _origin);
+    });
+
+    test('is forgotten with the server', () async {
+      final session = await signedInWithLocal();
+
+      await session.forgetServer();
+
+      expect(routes.used.last, (null, null));
+      expect(session.localAddress, isNull);
+    });
+
+    test('in use, and its changes, come from the routes', () async {
+      final session = controller(routes: routes);
+      var heard = 0;
+      session.routeChanges.addListener(() => heard++);
+      expect(session.usesLocal, isFalse);
+
+      routes.usesLocal = true;
+
+      expect(session.usesLocal, isTrue);
+      expect(heard, 1);
+    });
+
+    test('is tried again when asked', () {
+      controller(routes: routes).tryLocalAgain();
+
+      expect(routes.triedAgain, 1);
+    });
+
+    test('without routes is kept, and never in use', () async {
+      final session = controller();
+
+      await session.useServer(_address, typedLocal: '$local');
+      session.tryLocalAgain();
+
+      expect(store.connection?.local, local);
+      expect(session.usesLocal, isFalse);
     });
   });
 

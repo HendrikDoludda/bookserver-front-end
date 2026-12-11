@@ -19,6 +19,10 @@ String errorTextKey(Exception error, Catalog catalog) {
     AddressException(problem: AddressProblem.serverTooOld) =>
       'server.update_server',
     AddressException(problem: AddressProblem.appTooOld) => 'server.update_app',
+    AddressException(problem: AddressProblem.localNeedsHttps) =>
+      'server.local_needs_https',
+    AddressException(problem: AddressProblem.localNotTheServer) =>
+      'server.local_not_the_server',
     _ => 'connection.unexpected_answer',
   };
   return catalog.has(key) ? key : 'connection.unexpected_answer';

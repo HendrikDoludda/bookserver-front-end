@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_api.dart';
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/locales_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -27,19 +28,24 @@ const _followDevice = '';
 
 /// The signed-in user's settings: their account's username, email address and password; the
 /// language the app shows, saved on the server so every device and every mail use it;
-/// two-factor authentication; and on a phone or tablet the hand that holds it, kept on the
-/// device.
+/// two-factor authentication; on a phone or tablet the hand that holds it, kept on the device;
+/// and outside the web page, the server's addresses.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.session,
     required this.catalogs,
     required this.account,
+    this.downloads,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
+
+  /// The downloads on the device, which another public address leaves out of reach; null where
+  /// the app keeps none.
+  final DownloadsController? downloads;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -243,6 +249,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: Spacing.large),
               const _HandednessSection(),
             ],
+            // The web page talks to the server that served it.
+            if (!kIsWeb)
+              if (widget.session.stage case LoggedIn(:final server)) ...[
+                const SizedBox(height: Spacing.large),
+                _ServerSection(
+                  session: widget.session,
+                  server: server,
+                  changePublic: () => _changePublic(server),
+                  changeLocal: _changeLocal,
+                ),
+              ],
           ],
         ),
       ),
@@ -265,6 +282,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(context.t(doneKey))));
+  }
+
+  /// Changes the local address, or adds or removes one.
+  Future<void> _changeLocal() async {
+    final local = widget.session.localAddress;
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddressDialog(
+        titleKey: 'settings.local_address',
+        explanation: context.t('server.local_explanation'),
+        hintKey: 'server.local_hint',
+        current: local?.toString() ?? '',
+        removable: local != null,
+        save: widget.session.setLocalAddress,
+      ),
+    );
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// Changes the public address, which signs out — after saying so, and how many downloads that
+  /// deletes, since the app keeps them under the address they came from.
+  Future<void> _changePublic(Uri server) async {
+    final session = widget.session;
+    final downloads = widget.downloads;
+    final count = await downloads?.countOn(server) ?? 0;
+    if (!mounted) {
+      return;
+    }
+    String? typed;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddressDialog(
+        titleKey: 'server.address_label',
+        explanation: count == 0
+            ? context.t('settings.change_public_explanation')
+            : context.plural('settings.change_public_downloads', count),
+        hintKey: 'server.address_hint',
+        current: server.toString(),
+        saveKey: 'settings.change_public',
+        save: (text) async {
+          session.publicAddressFrom(text);
+          typed = text;
+        },
+      ),
+    );
+    final changed = typed;
+    if (confirmed != true ||
+        changed == null ||
+        session.publicAddressFrom(changed) == server) {
+      return;
+    }
+    if (downloads != null) {
+      // Reading places still waiting go while the old address leads to the server.
+      await downloads.sendWaiting();
+      await downloads.deleteServer(server);
+    }
+    await session.changePublicAddress(changed);
   }
 
   /// Opens one of the two-factor screens, and loads the settings again once it closes. Turning
@@ -336,6 +412,206 @@ class _AccountSection extends StatelessWidget {
           onTap: () => open((session) => DevicesScreen(session: session)),
         ),
         const SizedBox(height: Spacing.large),
+      ],
+    );
+  }
+}
+
+/// The server's public and local addresses, the one in use marked and locked.
+class _ServerSection extends StatelessWidget {
+  const _ServerSection({
+    required this.session,
+    required this.server,
+    required this.changePublic,
+    required this.changeLocal,
+  });
+
+  final SessionController session;
+  final Uri server;
+  final VoidCallback changePublic;
+  final VoidCallback changeLocal;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session.routeChanges,
+      builder: (context, _) {
+        final usesLocal = session.usesLocal;
+        final local = session.localAddress;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.medium),
+              child: Text(
+                context.t('settings.server'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            _AddressTile(
+              icon: Icons.public,
+              title: context.t('server.address_label'),
+              address: server.toString(),
+              inUse: !usesLocal,
+              change: changePublic,
+            ),
+            _AddressTile(
+              icon: Icons.home_outlined,
+              title: context.t('settings.local_address'),
+              address:
+                  local?.toString() ?? context.t('settings.no_local_address'),
+              inUse: usesLocal,
+              change: changeLocal,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One of the server's addresses: the one in use says so and can't be changed.
+class _AddressTile extends StatelessWidget {
+  const _AddressTile({
+    required this.icon,
+    required this.title,
+    required this.address,
+    required this.inUse,
+    required this.change,
+  });
+
+  final IconData icon;
+  final String title;
+  final String address;
+  final bool inUse;
+  final VoidCallback change;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = Theme.of(context).colorScheme.primary;
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(address),
+      trailing: inUse
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: Spacing.small,
+              children: [
+                Icon(Icons.lock_outline, color: colour),
+                Text(
+                  context.t('settings.in_use'),
+                  style: TextStyle(color: colour),
+                ),
+              ],
+            )
+          : const Icon(Icons.chevron_right),
+      onTap: inUse ? null : change,
+    );
+  }
+}
+
+/// Asks for an address and gives it to [save]: closes once that takes it, and stays open with
+/// the reason while it refuses it. [removable] offers to save none.
+class _AddressDialog extends StatefulWidget {
+  const _AddressDialog({
+    required this.titleKey,
+    required this.explanation,
+    required this.hintKey,
+    required this.current,
+    required this.save,
+    this.saveKey = 'manage.save',
+    this.removable = false,
+  });
+
+  final String titleKey;
+  final String explanation;
+  final String hintKey;
+  final String current;
+  final String saveKey;
+  final bool removable;
+  final Future<void> Function(String typed) save;
+
+  @override
+  State<_AddressDialog> createState() => _AddressDialogState();
+}
+
+class _AddressDialogState extends State<_AddressDialog> {
+  late final _address = TextEditingController(text: widget.current);
+  var _busy = false;
+  String? _errorKey;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String typed) async {
+    setState(() {
+      _busy = true;
+      _errorKey = null;
+    });
+    try {
+      await widget.save(typed);
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(
+          () => _errorKey = errorTextKey(error, CatalogScope.of(context)),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final errorKey = _errorKey;
+    return AlertDialog(
+      title: Text(context.t(widget.titleKey)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Spacing.medium,
+        children: [
+          Text(widget.explanation),
+          TextField(
+            controller: _address,
+            enabled: !_busy,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            onSubmitted: _busy ? null : _save,
+            decoration: InputDecoration(
+              hintText: context.t(widget.hintKey),
+              errorText: errorKey == null ? null : context.t(errorKey),
+              errorMaxLines: 3,
+            ),
+          ),
+          if (_busy) const LinearProgressIndicator(),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: Text(context.t('manage.cancel')),
+        ),
+        if (widget.removable)
+          TextButton(
+            onPressed: _busy ? null : () => _save(''),
+            child: Text(context.t('manage.remove')),
+          ),
+        FilledButton(
+          onPressed: _busy ? null : () => _save(_address.text),
+          child: Text(context.t(widget.saveKey)),
+        ),
       ],
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'fake_server.dart';
+import 'memory_session_store.dart';
 import 'screens.dart';
 
 /// A book on [downloadsServer]: of [series] — none without — as its volume [volume], in [format],
@@ -174,19 +176,22 @@ List<File> downloadedBooks(Directory root) => [
       if (entity is File && entity.path.endsWith('/book.json')) entity,
 ];
 
-/// Starts the app signed in to [server] as its member, its downloads kept in [root], and waits
-/// until they are known.
+/// Starts the app signed in to [server] as its member — on [store]'s record if given — its
+/// downloads kept in [root], and waits until they are known.
 Future<DownloadsController> pumpAppWithDownloads(
   WidgetTester tester, {
   required Catalog catalog,
   required FakeServer server,
   required Directory root,
+  MemorySessionStore? store,
+  AddressRoutes? routes,
 }) async {
   await pumpApp(
     tester,
     catalog: catalog,
-    store: signedInStore(),
+    store: store ?? signedInStore(),
     server: server,
+    routes: routes,
     followAccount: true,
     downloadsRoot: root,
   );

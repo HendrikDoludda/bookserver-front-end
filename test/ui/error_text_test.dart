@@ -29,6 +29,12 @@ void main() {
       const AddressException(AddressProblem.serverTooOld):
           'server.update_server',
       const AddressException(AddressProblem.appTooOld): 'server.update_app',
+      const AddressException(AddressProblem.localNeedsHttps, local: true):
+          'server.local_needs_https',
+      const AddressException(AddressProblem.localNotTheServer, local: true):
+          'server.local_not_the_server',
+      const AddressException(AddressProblem.insecure, local: true):
+          'server.insecure_address',
     };
     cases.forEach((error, key) {
       expect(errorTextKey(error, english), key, reason: '$error');

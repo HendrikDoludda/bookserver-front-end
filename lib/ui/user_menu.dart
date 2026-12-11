@@ -43,6 +43,7 @@ class UserMenu extends StatelessWidget {
                   session: session,
                   catalogs: catalogs,
                   account: account,
+                  downloads: downloads,
                 ),
               ),
             );

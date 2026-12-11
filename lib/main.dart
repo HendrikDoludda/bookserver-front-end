@@ -6,6 +6,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/device_name.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/local_routes.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -13,17 +14,18 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/licences.dart';
 import 'package:flutter/widgets.dart';
-import 'package:http/http.dart' as http;
 
 Future<void> main() async {
   // Reading an asset or secure storage before runApp needs the binding runApp would set up.
   WidgetsFlutterBinding.ensureInitialized();
   registerLicences();
   final english = await Catalog.loadBuiltInEnglish();
-  final client = http.Client();
+  final routes = LocalRoutes();
+  final client = routes.client;
   final session = SessionController(
     store: SecureSessionStore(),
     client: client,
+    routes: routes,
     readDeviceName: readDeviceName,
   );
   await session.load();
