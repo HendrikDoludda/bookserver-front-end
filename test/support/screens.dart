@@ -8,6 +8,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -19,8 +20,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_media_servers.dart';
 import 'fake_server.dart';
 import 'memory_catalog_store.dart';
+import 'memory_media_server_store.dart';
 import 'memory_preferences_store.dart';
 import 'memory_session_store.dart';
 
@@ -126,9 +129,11 @@ Future<void> chooseInUserMenu(
 /// the session to [server]'s catalog, whose requests the test answers. The signed-in user counts
 /// as no admin, unless [followAccount]: then the app asks [server] for the account, as `main()`
 /// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
-/// [downloadsRoot] once the account is known; without it, downloads stay off. The app asks
-/// [server] for its API versions, as `main()` does, only when [checkServer]. [routes] stand in
-/// for where requests go; without them, all go to the public address.
+/// [downloadsRoot] once the account is known; without it, downloads stay off. The account's media
+/// servers are kept in [mediaStore] and reached through [mediaAdapters]; without them, in a store
+/// of their own that starts empty. The app asks [server] for its API versions, as `main()` does,
+/// only when [checkServer]. [routes] stand in for where requests go; without them, all go to the
+/// public address.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -141,6 +146,8 @@ Future<SessionController> pumpApp(
   bool checkServer = false,
   PreferencesController? preferences,
   Directory? downloadsRoot,
+  MemoryMediaServerStore? mediaStore,
+  FakeMediaServers? mediaAdapters,
 }) async {
   final session = SessionController(
     store: store,
@@ -171,12 +178,21 @@ Future<SessionController> pumpApp(
     account: account,
     root: downloadsRoot == null ? null : () async => downloadsRoot,
   )..load();
+  final mediaServers = MediaServersController(
+    session: session,
+    account: account,
+    store: mediaStore ?? MemoryMediaServerStore(),
+    connect: (mediaAdapters ?? FakeMediaServers()).connect,
+    // A timer still running when a test ends fails it; the fakes answer at once.
+    signOutLimit: () => Completer<void>().future,
+  )..load();
   await tester.pumpWidget(
     BookserverApp(
       catalogs: catalogs,
       session: session,
       account: account,
       downloads: downloads,
+      mediaServers: mediaServers,
       preferences:
           preferences ?? PreferencesController(store: MemoryPreferencesStore()),
     ),
@@ -191,6 +207,10 @@ DownloadsController downloadsOf(WidgetTester tester) =>
 /// The session of the app [pumpApp] started.
 SessionController sessionOf(WidgetTester tester) =>
     tester.widget<BookserverApp>(find.byType(BookserverApp)).session;
+
+/// The media servers of the app [pumpApp] started.
+MediaServersController mediaServersOf(WidgetTester tester) =>
+    tester.widget<BookserverApp>(find.byType(BookserverApp)).mediaServers;
 
 /// Lets work on the device's files go on in real time until [done], or until a few seconds have
 /// passed: it never finishes on the test's fake clock.

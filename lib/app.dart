@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -22,6 +23,7 @@ class BookserverApp extends StatefulWidget {
     required this.session,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
     required this.preferences,
   });
 
@@ -29,6 +31,7 @@ class BookserverApp extends StatefulWidget {
   final SessionController session;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
   final PreferencesController preferences;
 
   @override

@@ -19,13 +19,13 @@ abstract interface class SessionStore {
 /// browser.
 class SecureSessionStore implements SessionStore {
   SecureSessionStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? _platformStorage;
+    : _storage = storage ?? platformStorage;
 
   // macOS's default data-protection keychain needs a provisioning profile, and a free Apple
   // account's profile ties the app to the Mac that built it.
   // In a browser, each tab keeps its own session: the server lets a refresh token through only
   // once, so tabs sharing one would sign each other out.
-  static const _platformStorage = FlutterSecureStorage(
+  static const platformStorage = FlutterSecureStorage(
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
     webOptions: WebOptions(useSessionStorage: true),
   );
