@@ -187,4 +187,34 @@ void main() {
       semantics.dispose();
     },
   );
+
+  test('a name is filed under its first letter, an accented one under its plain letter, and '
+      'anything else under #', () {
+    expect(letterOf('Matrix'), 'M');
+    expect(letterOf('night of living dead'), 'N');
+    expect(letterOf('  Brick'), 'B');
+    expect(letterOf('Élite'), 'E');
+    expect(letterOf('Ødegaard'), 'O');
+    expect(letterOf('Ärger'), 'A');
+    expect(letterOf('ßtraße'), 'S');
+    expect(letterOf('12 Monkeys'), '#');
+    expect(letterOf("'Til Death"), '#');
+    expect(letterOf('東京物語'), '#');
+    expect(letterOf('Ω'), '#');
+    expect(letterOf(''), '#');
+  });
+
+  test("each letter's first index, in the names' order", () {
+    expect(
+      firstIndexOf([
+        '12 Angry Men',
+        'Arrival',
+        'Alien',
+        'Brick',
+        'Élite',
+        '2001',
+      ]),
+      {'#': 0, 'A': 1, 'B': 3, 'E': 4},
+    );
+  });
 }

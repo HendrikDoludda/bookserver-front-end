@@ -137,14 +137,32 @@ abstract interface class MediaServer {
   /// The libraries of movies and of shows, in the server's order.
   Future<List<MediaLibrary>> libraries();
 
-  /// A library's movies or shows, by name.
-  Future<List<MediaItem>> items(MediaLibrary library);
+  /// A library's movies or shows as [listing] orders and keeps them; by name at first.
+  Future<List<MediaItem>> items(
+    MediaLibrary library, {
+    MediaListing listing = const MediaListing(),
+  });
+
+  /// The genres of a library's movies or shows, by name.
+  Future<List<MediaGenre>> genres(MediaLibrary library);
 
   /// A show's seasons, in order.
   Future<List<MediaItem>> seasons(MediaItem show);
 
   /// A season's episodes, in order.
   Future<List<MediaItem>> episodes(MediaItem season);
+
+  /// All of a show's episodes, season by season, in the server's order.
+  Future<List<MediaItem>> allEpisodes(MediaItem show);
+
+  /// The episode of [show] the user watches next — the one they stopped in, else the one after the
+  /// last they watched — with their place in it; null when the server names none, as Emby does
+  /// for a show not started.
+  Future<MediaItem?> nextUp(MediaItem show);
+
+  /// Marks [item] watched to the end, or not watched at all; a show or a season, every episode of
+  /// it.
+  Future<void> setPlayed(MediaItem item, {required bool played});
 
   /// A movie's, a show's or an episode's details, with the user's place as the server holds it
   /// now; only a movie or an episode has parts to skip.

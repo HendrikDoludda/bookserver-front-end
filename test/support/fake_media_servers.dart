@@ -50,8 +50,18 @@ class FakeMediaContent {
   /// By item id; an item without its own has just the item.
   final details = <String, MediaDetails>{};
 
+  /// A show's next episode, by show id; a show without one has none.
+  final nextUp = <String, MediaItem>{};
+
+  /// Each library's genres, by its id.
+  final genres = <String, List<MediaGenre>>{};
+
   /// What every call throws while set.
   Exception? failure;
+
+  /// What one call throws, by the call as `calls` writes it without the record, such as
+  /// `all episodes columbo`.
+  final failures = <String, Exception>{};
 
   /// Holds every call until completed, when set.
   Future<void>? hold;
@@ -82,7 +92,7 @@ class _FakeMediaServer implements MediaServer {
   Future<T> _answer<T>(String call, T Function() answer) async {
     _servers.calls.add('${_record.id} $call');
     await _content.hold;
-    if (_content.failure case final failure?) {
+    if (_content.failure ?? _content.failures[call] case final failure?) {
       throw failure;
     }
     return answer();
@@ -93,9 +103,26 @@ class _FakeMediaServer implements MediaServer {
       _answer('libraries', () => _content.libraries);
 
   @override
-  Future<List<MediaItem>> items(MediaLibrary library) => _answer(
-    'items ${library.id}',
+  Future<List<MediaItem>> items(
+    MediaLibrary library, {
+    MediaListing listing = const MediaListing(),
+  }) => _answer(
+    [
+      'items ${library.id}',
+      if (listing != const MediaListing()) ...[
+        'order=${listing.order.name}',
+        if (listing.descending) 'descending',
+        if (listing.watched != WatchedFilter.all) listing.watched.name,
+        if (listing.genre case final genre?) 'genre=${genre.id}',
+      ],
+    ].join(' '),
     () => _content.items[library.id] ?? const [],
+  );
+
+  @override
+  Future<List<MediaGenre>> genres(MediaLibrary library) => _answer(
+    'genres ${library.id}',
+    () => _content.genres[library.id] ?? const [],
   );
 
   @override
@@ -109,6 +136,24 @@ class _FakeMediaServer implements MediaServer {
     'episodes ${season.id}',
     () => _content.episodes[season.id] ?? const [],
   );
+
+  /// Its seasons' episodes, season by season.
+  @override
+  Future<List<MediaItem>> allEpisodes(MediaItem show) => _answer(
+    'all episodes ${show.id}',
+    () => [
+      for (final season in _content.seasons[show.id] ?? const <MediaItem>[])
+        ...?_content.episodes[season.id],
+    ],
+  );
+
+  @override
+  Future<MediaItem?> nextUp(MediaItem show) =>
+      _answer('next up ${show.id}', () => _content.nextUp[show.id]);
+
+  @override
+  Future<void> setPlayed(MediaItem item, {required bool played}) =>
+      _answer('${played ? 'played' : 'unplayed'} ${item.id}', () {});
 
   @override
   Future<MediaDetails> details(MediaItem item) => _answer(
@@ -146,6 +191,13 @@ class _FakeMediaServer implements MediaServer {
           title: track.title,
           language: track.language,
           place: place,
+          name: track.name,
+          codec: track.codec,
+          channels: track.channels,
+          isDefault: track.isDefault,
+          forced: track.forced,
+          hearingImpaired: track.hearingImpaired,
+          isExternal: track.isExternal,
         );
     final session = 'session-${++_servers._sessions}';
     return Playback(
@@ -156,6 +208,21 @@ class _FakeMediaServer implements MediaServer {
           '${maxBitrate == null ? '' : '?bitrate=$maxBitrate'}',
       headers: {'x-token': ?_record.token},
       transcoding: converts,
+      conversionReasons: {
+        if (converts && maxBitrate != null) ConversionReason.quality,
+        if (converts &&
+            audio.any(
+              (track) =>
+                  track.index == chosenAudio && track.place is NewSession,
+            ))
+          ConversionReason.audio,
+        if (converts &&
+            subtitles.any(
+              (track) =>
+                  track.index == subtitleIndex && track.place is NewSession,
+            ))
+          ConversionReason.subtitle,
+      },
       sessionId: session,
       sourceId: 'source-${item.id}',
       length: item.length,

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -141,6 +142,67 @@ void main() {
         });
         expect(preferences.seriesOrder, SeriesOrder.name, reason: '$value');
         expect(preferences.bookOrder, BookOrder.readingOrder, reason: '$value');
+      }
+    });
+
+    test('sort media libraries by name from A, and each other order from the end, until told '
+        'otherwise; read back every order and direction they wrote', () {
+      expect(const Preferences().mediaOrder, MediaOrder.name);
+      expect(const Preferences().mediaDescending, isFalse);
+      for (final order in [
+        MediaOrder.year,
+        MediaOrder.added,
+        MediaOrder.rating,
+      ]) {
+        expect(Preferences(mediaOrder: order).mediaDescending, isTrue);
+      }
+      for (final order in MediaOrder.values) {
+        for (final descending in [false, true]) {
+          final preferences = Preferences(
+            mediaOrder: order,
+            mediaDescending: descending,
+          );
+          final read = Preferences.fromJson(preferences.toJson());
+          expect(read, preferences);
+          expect(read.mediaDescending, descending);
+        }
+      }
+    });
+
+    test("read a media order they don't know as by name, and a direction they don't know as the "
+        'way its order starts', () {
+      for (final value in <Object?>['newest', 'descending', 1, null]) {
+        final preferences = Preferences.fromJson({
+          'mediaOrder': value,
+          'mediaDescending': value,
+        });
+        expect(preferences.mediaOrder, MediaOrder.name, reason: '$value');
+        expect(preferences.mediaDescending, isFalse, reason: '$value');
+        expect(
+          Preferences.fromJson({
+            'mediaOrder': 'added',
+            'mediaDescending': value,
+          }).mediaDescending,
+          isTrue,
+          reason: '$value',
+        );
+      }
+    });
+
+    test("play at full sound until told otherwise; read back each level they wrote, and a level "
+        "they don't know as full", () {
+      expect(const Preferences().videoVolume, 1);
+      for (final volume in [0.0, 0.35, 1.0]) {
+        final preferences = Preferences(videoVolume: volume);
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      }
+      expect(Preferences.fromJson({'videoVolume': 0}).videoVolume, 0);
+      for (final value in <Object?>[-0.1, 1.5, '0.5', true, null]) {
+        expect(
+          Preferences.fromJson({'videoVolume': value}).videoVolume,
+          1,
+          reason: '$value',
+        );
       }
     });
 
@@ -387,6 +449,48 @@ void main() {
       expect(controller.preferences.bookDirection, SortDirection.descending);
       await controller.setSeriesOrder(SeriesOrder.score);
       expect(controller.preferences.seriesDirection, SortDirection.descending);
+    });
+
+    test("a media library's order and direction show at once and are kept; a new order starts "
+        'the way it starts', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setMediaOrder(MediaOrder.added);
+      expect(controller.preferences.mediaDescending, isTrue);
+      await controller.setMediaDescending(false);
+      expect(notified, 2);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.mediaOrder, MediaOrder.added);
+      expect(nextLaunch.preferences.mediaDescending, isFalse);
+
+      await controller.setMediaOrder(MediaOrder.name);
+      expect(controller.preferences.mediaDescending, isFalse);
+      await controller.setMediaOrder(MediaOrder.rating);
+      expect(controller.preferences.mediaDescending, isTrue);
+    });
+
+    test("the player's sound level shows at once, is kept within 0 to 1, and a launch after "
+        'starts with it', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setVideoVolume(0.4);
+      expect(controller.preferences.videoVolume, 0.4);
+      expect(notified, 1);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.videoVolume, 0.4);
+
+      await controller.setVideoVolume(1.7);
+      expect(controller.preferences.videoVolume, 1);
+      await controller.setVideoVolume(-2);
+      expect(controller.preferences.videoVolume, 0);
     });
 
     test('two pages side by side show at once, are kept, and a launch after starts with them', () async {

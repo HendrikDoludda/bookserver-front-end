@@ -23,6 +23,13 @@ abstract final class Widths {
 
   /// The A–Z bar beside a library's series: a letter, and room for a fingertip to slide along it.
   static const double letterBar = 32;
+
+  /// The player's sound slider: room to set a level by a few percent with a mouse.
+  static const double volumeSlider = 120;
+
+  /// A panel at the side of the video: within the widths Material gives a side sheet, with room
+  /// for a track's details on one line.
+  static const double sidePanel = 360;
 }
 
 /// Window widths at which a layout changes.
@@ -65,10 +72,17 @@ abstract final class Covers {
   // and it leaves the title most of a phone's width.
   static const double stillWidth = 160;
 
-  // A movie's poster and an episode's picture on their own screen: large enough to recognise, small
-  // enough to leave the title and Play in view on a phone.
-  static const double detailPosterWidth = 240;
-  static const double detailStillWidth = 480;
+  /// The picture over the seek bar: big enough to tell a scene, small enough to leave the video
+  /// around it in sight on a phone.
+  static const double seekPreviewWidth = 160;
+
+  /// A chapter's picture in the player's list of them: enough to tell a scene at a glance, with
+  /// room for its name beside it in a side panel.
+  static const double chapterWidth = 96;
+
+  // An episode's picture at the top of its page: as high as a cover tile is wide, about the
+  // title and the lines beside it, and narrow enough to sit beside them from `coverBeside`.
+  static const double headerStillWidth = 320;
 
   // Big enough to tell two editions' covers apart; 96 high, about a found entry's lines of text.
   static const double candidateWidth = 64;

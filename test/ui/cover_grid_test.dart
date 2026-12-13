@@ -205,6 +205,43 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets(
+    'a card that is nothing to tap reads as its name, not as a button',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        catalog: english,
+        screen: Scaffold(
+          body: CoverGrid(
+            itemCount: 1,
+            withDetail: true,
+            itemBuilder: (context, index) => const CoverCard(
+              cover: AspectRatio(
+                aspectRatio: Covers.aspectRatio,
+                child: Placeholder(),
+              ),
+              name: 'Amy Adams',
+              detail: 'Louise Banks',
+              onTap: null,
+              button: false,
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSemantics(cards),
+        isSemantics(
+          label: 'Amy Adams\nLouise Banks',
+          isButton: false,
+          hasTapAction: false,
+        ),
+      );
+      semantics.dispose();
+    },
+  );
+
   testWidgets('a tap on the cover or on the name opens the card', (
     tester,
   ) async {

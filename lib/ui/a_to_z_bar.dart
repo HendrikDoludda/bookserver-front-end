@@ -1,4 +1,6 @@
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -74,6 +76,133 @@ class AToZBar extends StatelessWidget {
     );
   }
 }
+
+/// [grid] with [bar] beside it: on the side of the hand that holds a phone or a tablet — the
+/// right one unless [handedness] says the left — and on the right on a desktop.
+class BesideLetters extends StatelessWidget {
+  const BesideLetters({
+    super.key,
+    required this.grid,
+    required this.bar,
+    required this.handedness,
+  });
+
+  final Widget grid;
+  final AToZBar bar;
+  final Handedness handedness;
+
+  @override
+  Widget build(BuildContext context) {
+    final onLeft = isPhoneOrTablet() && handedness == Handedness.left;
+    final bar = SafeArea(
+      left: onLeft,
+      right: !onLeft,
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Spacing.small),
+        child: this.bar,
+      ),
+    );
+    return Row(
+      textDirection: TextDirection.ltr,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: onLeft
+          ? [bar, Expanded(child: grid)]
+          : [Expanded(child: grid), bar],
+    );
+  }
+}
+
+/// The letter of the bar [name] is listed under: its first character when that is A to Z — an
+/// accented Latin letter under its plain one, in either case — else `#`.
+String letterOf(String name) {
+  final first = name.trimLeft().characters.firstOrNull?.toUpperCase() ?? '';
+  final plain = _plainLetters[first] ?? first;
+  return plain.length == 1 && AToZBar.letters.contains(plain) && plain != '#'
+      ? plain
+      : '#';
+}
+
+/// Each letter's first index among [names], as [letterOf] files them.
+Map<String, int> firstIndexOf(Iterable<String> names) {
+  final firstIndex = <String, int>{};
+  for (final (index, name) in names.indexed) {
+    firstIndex.putIfAbsent(letterOf(name), () => index);
+  }
+  return firstIndex;
+}
+
+// The Latin capitals with a mark, the ligatures and ß, which has no capital in Dart, by the plain
+// letter they are filed under.
+const _plainLetters = {
+  'À': 'A',
+  'Á': 'A',
+  'Â': 'A',
+  'Ã': 'A',
+  'Ä': 'A',
+  'Å': 'A',
+  'Ā': 'A',
+  'Ă': 'A',
+  'Ą': 'A',
+  'Æ': 'A',
+  'Ç': 'C',
+  'Ć': 'C',
+  'Č': 'C',
+  'Ď': 'D',
+  'Đ': 'D',
+  'Ð': 'D',
+  'È': 'E',
+  'É': 'E',
+  'Ê': 'E',
+  'Ë': 'E',
+  'Ē': 'E',
+  'Ė': 'E',
+  'Ę': 'E',
+  'Ě': 'E',
+  'Ğ': 'G',
+  'Ì': 'I',
+  'Í': 'I',
+  'Î': 'I',
+  'Ï': 'I',
+  'Ī': 'I',
+  'Į': 'I',
+  'İ': 'I',
+  'Ł': 'L',
+  'Ľ': 'L',
+  'Ñ': 'N',
+  'Ń': 'N',
+  'Ň': 'N',
+  'Ò': 'O',
+  'Ó': 'O',
+  'Ô': 'O',
+  'Õ': 'O',
+  'Ö': 'O',
+  'Ø': 'O',
+  'Ō': 'O',
+  'Ő': 'O',
+  'Œ': 'O',
+  'Ř': 'R',
+  'Ś': 'S',
+  'Š': 'S',
+  'Ş': 'S',
+  'ẞ': 'S',
+  'ß': 'S',
+  'Ť': 'T',
+  'Ţ': 'T',
+  'Ù': 'U',
+  'Ú': 'U',
+  'Û': 'U',
+  'Ü': 'U',
+  'Ū': 'U',
+  'Ů': 'U',
+  'Ű': 'U',
+  'Ų': 'U',
+  'Ý': 'Y',
+  'Ÿ': 'Y',
+  'Ź': 'Z',
+  'Ż': 'Z',
+  'Ž': 'Z',
+};
 
 /// One letter of the bar, as screen readers offer it: a button that jumps to its first series.
 class _Letter extends StatelessWidget {

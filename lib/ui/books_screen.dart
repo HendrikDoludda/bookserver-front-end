@@ -14,6 +14,7 @@ import 'package:bookserver/ui/checkpoint_dialog.dart';
 import 'package:bookserver/ui/checkpoint_list.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
@@ -572,53 +573,13 @@ class SeriesHeader extends StatelessWidget {
   final Widget? tabs;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cover = SizedBox(
-      width: Covers.maxTileWidth,
-      child: Cover(session: session, kind: CoverKind.series, id: series.id),
-    );
-    final about = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: Spacing.small,
-      children: [
-        Text(series.name, style: theme.textTheme.titleLarge),
-        ?scores,
-        ?SeriesDetails.of(series),
-      ],
-    );
-    final beside = MediaQuery.sizeOf(context).width >= Breakpoints.coverBeside;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (beside)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: Spacing.large,
-            children: [
-              cover,
-              Expanded(child: about),
-            ],
-          )
-        else
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: Spacing.medium,
-            children: [cover, about],
-          ),
-        const SizedBox(height: Spacing.large),
-        if (tabs case final tabs?)
-          tabs
-        else ...[
-          Semantics(
-            header: true,
-            child: Text(heading, style: theme.textTheme.titleMedium),
-          ),
-          const Divider(),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => DetailHeader(
+    picture: Cover(session: session, kind: CoverKind.series, id: series.id),
+    title: series.name,
+    details: [?scores, ?SeriesDetails.of(series)],
+    heading: heading,
+    tabs: tabs,
+  );
 }
 
 /// The users' own scores for a series: the signed-in user's as a button that changes it — or
@@ -691,8 +652,6 @@ Future<({int? score})?> chooseScore(
   ),
 );
 
-const _descriptionLines = 4;
-
 /// What is known about a series, as its own answer has it: its years of release and score, its
 /// books' authors, its description and its books' tags, and the online source they came from.
 class SeriesDetails extends StatelessWidget {
@@ -764,7 +723,7 @@ class SeriesDetails extends StatelessWidget {
             if (years != null) Text(years, style: theme.textTheme.titleSmall),
             if (score != null) Text(score, style: theme.textTheme.titleSmall),
             if (authors.isNotEmpty) Text(authors.join(', ')),
-            if (description != null) _Description(description),
+            if (description != null) ExpandableText(description),
             if (tags.isNotEmpty)
               Wrap(
                 spacing: Spacing.small,
@@ -782,54 +741,6 @@ class SeriesDetails extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// A description cut to its first lines, with More to show it whole and Less to cut it again; a
-/// short one shows whole, without either.
-class _Description extends StatefulWidget {
-  const _Description(this.text);
-
-  final String text;
-
-  @override
-  State<_Description> createState() => _DescriptionState();
-}
-
-class _DescriptionState extends State<_Description> {
-  var _whole = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
-          maxLines: _descriptionLines,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: constraints.maxWidth);
-        final long = painter.didExceedMaxLines;
-        painter.dispose();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.text,
-              style: style,
-              maxLines: _whole ? null : _descriptionLines,
-              overflow: _whole ? null : TextOverflow.ellipsis,
-            ),
-            if (long)
-              TextButton(
-                onPressed: () => setState(() => _whole = !_whole),
-                child: Text(context.t(_whole ? 'browse.less' : 'browse.more')),
-              ),
-          ],
-        );
-      },
     );
   }
 }

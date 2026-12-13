@@ -2,19 +2,29 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/sort_and_filter.dart';
+import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/detail_header.dart';
+import 'package:bookserver/ui/library_sidebar.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/player/video_player_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/account_server.dart';
 import '../../support/fake_media_servers.dart';
 import '../../support/fake_server.dart';
+import '../../support/fake_video_engine.dart';
 import '../../support/memory_media_server_store.dart';
+import '../../support/memory_preferences_store.dart';
 import '../../support/screens.dart';
 
 void main() {
@@ -80,6 +90,24 @@ void main() {
     watched: 2,
     episodes: 10,
   );
+  const specials = MediaItem(
+    id: 's0',
+    kind: MediaItemKind.season,
+    title: 'Specials',
+    number: 0,
+    showId: 'columbo',
+    episodes: 2,
+  );
+  const prescription = MediaItem(
+    id: 'e0',
+    kind: MediaItemKind.episode,
+    title: 'Prescription: Murder',
+    number: 1,
+    season: 1,
+    showId: 'columbo',
+    showTitle: 'Columbo',
+    length: Duration(minutes: 98),
+  );
   const shortFuse = MediaItem(
     id: 'e1',
     kind: MediaItemKind.episode,
@@ -108,6 +136,7 @@ void main() {
   setUp(() {
     PaintingBinding.instance.imageCache.clear();
     adapters = FakeMediaServers();
+    VideoPlayerScreen.engineForTests = FakeVideoEngine.new;
     store = MemoryMediaServerStore(
       StoredMediaServers(
         server: testOrigin,
@@ -121,16 +150,36 @@ void main() {
       ..items['movies'] = [arrival, brick]
       ..items['shows'] = [columbo]
       ..seasons['columbo'] = [seasonOne, seasonTwo]
+      ..episodes['s1'] = [prescription]
       ..episodes['s2'] = [shortFuse, blueprint]
+      ..nextUp['columbo'] = shortFuse
+      ..details['columbo'] = const MediaDetails(
+        item: columbo,
+        summary: 'A detective with a raincoat.',
+        genres: ['Crime', 'Mystery'],
+        studios: ['NBC'],
+        contentRating: 'TV-PG',
+        ratings: [
+          MediaRating(kind: RatingKind.critic, score: 8.7),
+          MediaRating(kind: RatingKind.audience, score: 7.84),
+        ],
+        status: ShowStatus.ended,
+        endYear: 2003,
+      )
       ..details['arrival'] = const MediaDetails(
         item: arrival,
         summary: 'A linguist learns to read time.',
       );
   });
 
+  tearDown(() => VideoPlayerScreen.engineForTests = null);
+
   /// Starts signed in as alice, account 1, with the Jellyfin server "Living room", in a window wide
   /// enough for the sidebar beside the list.
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(
+    WidgetTester tester, {
+    PreferencesController? preferences,
+  }) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -148,6 +197,7 @@ void main() {
             },
       ),
       followAccount: true,
+      preferences: preferences,
       mediaStore: store,
       mediaAdapters: adapters,
     );
@@ -164,6 +214,12 @@ void main() {
 
   CoverCard card(WidgetTester tester, String name) =>
       tester.widget<CoverCard>(cardNamed(name));
+
+  /// The id of the season the show page's menu shows.
+  String? chosenSeason(WidgetTester tester) => tester
+      .widget<DropdownMenu<MediaItem>>(find.byType(DropdownMenu<MediaItem>))
+      .initialSelection
+      ?.id;
 
   List<String> itemsAsked() => [
     for (final call in adapters.calls)
@@ -258,6 +314,491 @@ void main() {
   );
 
   testWidgets(
+    "a movie's page shows what the server knows — its line with the age rating, ratings, "
+    "tagline, genres, directors, writers and its file — and an episode's line its air day; "
+    'opened from a library, the show, the movie and the episode pages have the sidebar',
+    (tester) async {
+      adapters.contentOf('a')
+        ..details['arrival'] = MediaDetails(
+          item: arrival,
+          summary: 'A linguist learns to read time.',
+          tagline: 'Why are they here?',
+          genres: const ['Drama', 'Science Fiction'],
+          contentRating: 'PG-13',
+          ratings: const [MediaRating(kind: RatingKind.audience, score: 7.9)],
+          people: const [
+            MediaPerson(name: 'Amy Adams', kind: PersonKind.actor),
+            MediaPerson(name: 'Denis Villeneuve', kind: PersonKind.director),
+            MediaPerson(name: 'Eric Heisserer', kind: PersonKind.writer),
+            MediaPerson(name: 'Ted Chiang', kind: PersonKind.writer),
+          ],
+          file: const MediaFile(
+            videoCodec: 'h264',
+            width: 1920,
+            height: 1080,
+            audioCodec: 'eac3',
+            channels: 6,
+            audioLanguages: ['eng', 'fre'],
+          ),
+        )
+        ..details['e1'] = MediaDetails(
+          item: shortFuse,
+          premiered: DateTime.utc(1972, 1, 19),
+        );
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Movies'));
+      await tapAndSettle(tester, cardNamed('Arrival'));
+
+      expect(find.text('2016 · 1 h 56 min · PG-13'), findsOneWidget);
+      expect(text('media.rating_audience', {'score': '7.9'}), findsOneWidget);
+      expect(find.text('Why are they here?'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'Science Fiction'), findsOneWidget);
+      expect(
+        text('media.directed_by', {'names': 'Denis Villeneuve'}),
+        findsOneWidget,
+      );
+      expect(
+        text('media.written_by', {'names': 'Eric Heisserer, Ted Chiang'}),
+        findsOneWidget,
+      );
+      expect(
+        find.text('1080p · H.264 · E-AC3 5.1 · English, Français'),
+        findsOneWidget,
+      );
+      expect(find.byType(LibrarySidebar), findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: find.byType(DetailHeader),
+                matching: find.byType(MediaCover),
+              ),
+            )
+            .width,
+        Covers.maxTileWidth,
+      );
+
+      for (var page = 0; page < 2; page++) {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+      expect(find.byType(LibrarySidebar), findsOneWidget);
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(EpisodeRow, '1. Short Fuse'),
+      );
+
+      expect(
+        find.text(
+          "${english.text('media.season_episode', {'season': 2, 'number': 1})} · "
+          "${english.text('media.length_hours', {'hours': 1, 'minutes': 15})} · "
+          'Jan 19, 1972',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(LibrarySidebar), findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: find.byType(DetailHeader),
+                matching: find.byType(MediaCover),
+              ),
+            )
+            .width,
+        Covers.headerStillWidth,
+      );
+    },
+  );
+
+  testWidgets("a movie's Cast & crew and Reviews tabs show once its details are in: portraits with the "
+      'character or the job, reviews with critic, publication, fresh or rotten and the link; '
+      'with one of them it is a heading, with neither nothing', (tester) async {
+    adapters.contentOf('a').details['arrival'] = const MediaDetails(
+      item: arrival,
+      people: [
+        MediaPerson(
+          name: 'Amy Adams',
+          kind: PersonKind.actor,
+          role: 'Louise Banks',
+          image: '/people/amy',
+        ),
+        MediaPerson(name: 'Denis Villeneuve', kind: PersonKind.director),
+        MediaPerson(name: 'Eric Heisserer', kind: PersonKind.writer),
+        MediaPerson(name: 'Shawn Levy', kind: PersonKind.producer),
+        MediaPerson(
+          name: 'Jóhann Jóhannsson',
+          kind: PersonKind.other,
+          role: 'Composer',
+        ),
+      ],
+      reviews: [
+        MediaReview(
+          critic: 'A. Critic',
+          publication: 'The Paper',
+          text: 'Smart and moving.',
+          fresh: true,
+          link: null,
+        ),
+        MediaReview(critic: 'B. Critic', text: 'Slow.', fresh: false),
+      ],
+    );
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+    await tapAndSettle(tester, cardNamed('Arrival'));
+
+    final tabs = find.byType(TabBar);
+    expect(tabs, findsOneWidget);
+    expect(
+      find.descendant(of: tabs, matching: find.byType(Tab)),
+      findsNWidgets(2),
+    );
+    expect(card(tester, 'Amy Adams').detail, 'Louise Banks');
+    expect(
+      card(tester, 'Denis Villeneuve').detail,
+      english.text('media.job_director'),
+    );
+    expect(
+      card(tester, 'Eric Heisserer').detail,
+      english.text('media.job_writer'),
+    );
+    expect(
+      card(tester, 'Shawn Levy').detail,
+      english.text('media.job_producer'),
+    );
+    expect(card(tester, 'Jóhann Jóhannsson').detail, 'Composer');
+    expect(
+      card(tester, 'Amy Adams').button,
+      isFalse,
+      reason: 'a person is nothing to tap',
+    );
+    expect(
+      tester
+          .widget<Image>(
+            find.descendant(
+              of: cardNamed('Amy Adams'),
+              matching: find.byType(Image),
+            ),
+          )
+          .image,
+      isA<MediaImage>().having((image) => image.path, 'path', '/people/amy'),
+    );
+    expect(find.text('Smart and moving.'), findsNothing);
+
+    await tapAndSettle(
+      tester,
+      find.descendant(of: tabs, matching: text('media.reviews')),
+    );
+
+    expect(cardNamed('Amy Adams'), findsNothing);
+    expect(find.text('A. Critic'), findsOneWidget);
+    expect(find.text('The Paper'), findsOneWidget);
+    expect(find.text('Smart and moving.'), findsOneWidget);
+    expect(text('media.review_fresh'), findsOneWidget);
+    expect(text('media.review_rotten'), findsOneWidget);
+    expect(
+      text('media.review_read'),
+      findsNothing,
+      reason: 'no link, no button',
+    );
+
+    adapters.contentOf('a').details['arrival'] = const MediaDetails(
+      item: arrival,
+      people: [MediaPerson(name: 'Amy Adams', kind: PersonKind.actor)],
+    );
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+
+    expect(find.byType(TabBar), findsNothing);
+    expect(
+      text('media.cast'),
+      findsOneWidget,
+      reason: 'the one part is a heading',
+    );
+    expect(cardNamed('Amy Adams'), findsOneWidget);
+    expect(find.text('A. Critic'), findsNothing);
+
+    adapters.contentOf('a').details['arrival'] = const MediaDetails(
+      item: arrival,
+    );
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+
+    expect(find.byType(TabBar), findsNothing);
+    expect(text('media.cast'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(DetailHeader),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+    "a show's tabs are its episodes and its cast; the season chosen stays across them",
+    (tester) async {
+      adapters.contentOf('a').details['columbo'] = const MediaDetails(
+        item: columbo,
+        people: [
+          MediaPerson(
+            name: 'Peter Falk',
+            kind: PersonKind.actor,
+            role: 'Columbo',
+          ),
+        ],
+      );
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+
+      final tabs = find.byType(TabBar);
+      expect(
+        find.descendant(of: tabs, matching: find.byType(Tab)),
+        findsNWidgets(2),
+      );
+      expect(find.byType(DropdownMenu<MediaItem>), findsOneWidget);
+      expect(cardNamed('Peter Falk'), findsNothing);
+
+      await tapAndSettle(
+        tester,
+        find.descendant(of: tabs, matching: text('media.cast')),
+      );
+
+      expect(find.byType(DropdownMenu<MediaItem>), findsNothing);
+      expect(card(tester, 'Peter Falk').detail, 'Columbo');
+
+      await tapAndSettle(
+        tester,
+        find.descendant(of: tabs, matching: text('media.episodes')),
+      );
+
+      expect(chosenSeason(tester), 's2');
+      expect(find.widgetWithText(EpisodeRow, '1. Short Fuse'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a long press marks a movie watched, or unwatched once it is, and a show the user watched '
+      'part of either way; the library loads again', (tester) async {
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+
+    await tester.longPress(cardNamed('Arrival'));
+    await tester.pumpAndSettle();
+    expect(text('media.mark_watched'), findsOneWidget);
+    expect(text('media.mark_unwatched'), findsNothing);
+    final before = itemsAsked().length;
+    await tapAndSettle(tester, text('media.mark_watched'));
+    expect(adapters.calls, contains('a played arrival'));
+    expect(itemsAsked().length, before + 1);
+
+    await tester.longPress(cardNamed('Brick'));
+    await tester.pumpAndSettle();
+    expect(text('media.mark_watched'), findsNothing);
+    await tapAndSettle(tester, text('media.mark_unwatched'));
+    expect(adapters.calls, contains('a unplayed brick'));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tapAndSettle(tester, cardNamed('Shows'));
+    await tester.longPress(cardNamed('Columbo'));
+    await tester.pumpAndSettle();
+    expect(text('media.mark_watched'), findsOneWidget);
+    await tapAndSettle(tester, text('media.mark_unwatched'));
+    expect(adapters.calls, contains('a unplayed columbo'));
+  });
+
+  testWidgets("an episode row's menu — a long press or a secondary click — marks it, and the show loads "
+      'again; a mark the server refuses says so', (tester) async {
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Shows'));
+    await tapAndSettle(tester, cardNamed('Columbo'));
+    final blueprint = find.widgetWithText(EpisodeRow, '2. Blueprint');
+
+    await tester.tap(blueprint, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(text('media.mark_watched'), findsNothing);
+    adapters.calls.clear();
+    await tapAndSettle(tester, text('media.mark_unwatched'));
+    expect(
+      adapters.calls,
+      containsAll(['a unplayed e2', 'a next up columbo', 'a episodes s2']),
+    );
+
+    await tester.longPress(find.widgetWithText(EpisodeRow, '1. Short Fuse'));
+    await tester.pumpAndSettle();
+    adapters.contentOf('a').failure = const ConnectionException('refused');
+    adapters.calls.clear();
+    await tapAndSettle(tester, text('media.mark_watched'));
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: text('media.mark_not_saved'),
+      ),
+      findsOneWidget,
+    );
+    expect(adapters.calls, isNot(contains('a next up columbo')));
+  });
+
+  testWidgets(
+    "a library's sheet orders by the server — a new order from its end, kept on the device — "
+    "and filters by watched and by the library's genres while the screen is open",
+    (tester) async {
+      final preferences = PreferencesController(
+        store: MemoryPreferencesStore(),
+      );
+      adapters.contentOf('a').genres['movies'] = const [
+        MediaGenre(id: 'g-drama', name: 'Drama'),
+        MediaGenre(id: 'g-sf', name: 'Science Fiction'),
+      ];
+      await start(tester, preferences: preferences);
+      await tapAndSettle(tester, cardNamed('Movies'));
+      expect(itemsAsked().last, 'a items movies');
+
+      await tapAndSettle(
+        tester,
+        find.byTooltip(english.text('browse.sort_and_filter')),
+      );
+      expect(adapters.calls, contains('a genres movies'));
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(ChoiceChip, english.text('browse.sort_year')),
+      );
+      expect(itemsAsked().last, 'a items movies order=year descending');
+      expect(preferences.preferences.mediaOrder, MediaOrder.year);
+      expect(preferences.preferences.mediaDescending, isTrue);
+
+      await tapAndSettle(tester, text('browse.sort_ascending'));
+      expect(itemsAsked().last, 'a items movies order=year');
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(ChoiceChip, english.text('media.show_unwatched')),
+      );
+      expect(itemsAsked().last, 'a items movies order=year unwatched');
+      await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Drama'));
+      expect(
+        itemsAsked().last,
+        'a items movies order=year unwatched genre=g-drama',
+      );
+      expect(
+        tester
+            .widget<Badge>(
+              find.descendant(
+                of: find.byType(SortAndFilterButton),
+                matching: find.byType(Badge),
+              ),
+            )
+            .isLabelVisible,
+        isTrue,
+        reason: 'a dot while a filter is on',
+      );
+
+      await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Drama'));
+      expect(
+        itemsAsked().last,
+        'a items movies order=year unwatched',
+        reason: 'chosen again, it goes',
+      );
+      await tapAndSettle(tester, text('browse.clear_filters'));
+      expect(itemsAsked().last, 'a items movies order=year');
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(ChoiceChip, english.text('media.show_watched')),
+      );
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, cardNamed('Movies'));
+      expect(
+        itemsAsked().last,
+        'a items movies order=year',
+        reason: 'the order is kept, the filters only while the screen is open',
+      );
+    },
+  );
+
+  testWidgets("filters that leave a library empty say so, with Clear filters; genres that don't load say "
+      'why with Reload', (tester) async {
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+    adapters.contentOf('a')
+      ..items['movies'] = []
+      ..failure = const ConnectionException('refused');
+    await tapAndSettle(
+      tester,
+      find.byTooltip(english.text('browse.sort_and_filter')),
+    );
+    expect(text('media.genres_not_loaded'), findsOneWidget);
+
+    adapters.contentOf('a').failure = null;
+    await tapAndSettle(
+      tester,
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: text('browse.reload'),
+      ),
+    );
+    expect(text('media.genres_not_loaded'), findsNothing);
+    await tapAndSettle(
+      tester,
+      find.widgetWithText(ChoiceChip, english.text('media.show_watched')),
+    );
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    expect(text('media.library_none_match'), findsOneWidget);
+    adapters.contentOf('a').items['movies'] = [arrival, brick];
+    await tapAndSettle(
+      tester,
+      find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+    );
+    expect(itemsAsked().last, 'a items movies');
+    expect(cardNamed('Arrival'), findsOneWidget);
+  });
+
+  testWidgets('by name, the A–Z bar files each item under the letter of the title its server sorts it by, '
+      'and jumps there; in another order there is no bar', (tester) async {
+    adapters.contentOf('a').items['movies'] = [
+      arrival,
+      brick,
+      const MediaItem(
+        id: 'matrix',
+        kind: MediaItemKind.movie,
+        title: 'The Matrix',
+        sortTitle: 'Matrix',
+      ),
+      const MediaItem(
+        id: 'monkeys',
+        kind: MediaItemKind.movie,
+        title: '12 Monkeys',
+      ),
+    ];
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+
+    final bar = tester.widget<AToZBar>(find.byType(AToZBar));
+    expect(bar.firstIndex, {'A': 0, 'B': 1, 'M': 2, '#': 3});
+    expect(bar.reversed, isFalse);
+
+    await tapAndSettle(
+      tester,
+      find.byTooltip(english.text('browse.sort_and_filter')),
+    );
+    await tapAndSettle(tester, text('browse.sort_descending'));
+    expect(tester.widget<AToZBar>(find.byType(AToZBar)).reversed, isTrue);
+    await tapAndSettle(
+      tester,
+      find.widgetWithText(ChoiceChip, english.text('media.sort_rating')),
+    );
+    expect(find.byType(AToZBar), findsNothing);
+  });
+
+  testWidgets(
     'a movie watched to the end, and one without a place, offer Play alone',
     (tester) async {
       adapters.contentOf('a').items['movies'] = [
@@ -289,8 +830,9 @@ void main() {
   );
 
   testWidgets(
-    "a show opens its seasons with how many episodes each has; a season its episode rows, by "
-    "number, with their length and how far the user watched; an episode its details",
+    "a show's page shows what the server knows about it and Resume for next up; its episodes "
+    "under a season menu that opens at next up's season, by number, with their length and how "
+    'far the user watched; another season shows its own; an episode opens its details',
     (tester) async {
       await start(tester);
       await tapAndSettle(tester, cardNamed('Shows'));
@@ -301,29 +843,45 @@ void main() {
 
       expect(find.byType(MediaShowScreen), findsOneWidget);
       expect(find.widgetWithText(AppBar, 'Columbo'), findsOneWidget);
+      expect(find.text('1971–2003 · TV-PG'), findsOneWidget);
       expect(
-        card(tester, 'Season 1').detail,
-        english.plural('media.episode_count', 8),
+        find.text(
+          '${english.text('media.rating_critics', {'score': '87'})} · '
+          "${english.text('media.rating_audience', {'score': '7.8'})}",
+        ),
+        findsOneWidget,
       );
-      expect(card(tester, 'Season 1').finished, isTrue);
-      expect(
-        card(tester, 'Season 2').detail,
-        english.plural('media.episode_count', 10),
-      );
-      expect(card(tester, 'Season 2').progress, closeTo(0.2, 0.0001));
-
-      await tapAndSettle(tester, cardNamed('Season 2'));
-
+      expect(find.widgetWithText(Chip, 'Crime'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'Mystery'), findsOneWidget);
+      expect(find.text('NBC'), findsOneWidget);
+      expect(find.text('A detective with a raincoat.'), findsOneWidget);
       expect(
         find.widgetWithText(
-          AppBar,
-          english.text('media.show_season', {
-            'show': 'Columbo',
-            'season': 'Season 2',
+          FilledButton,
+          english.text('media.resume_episode', {
+            'episode': 'S2·E1',
+            'time': '10:00',
           }),
         ),
         findsOneWidget,
       );
+      expect(text('media.episodes'), findsOneWidget);
+      expect(chosenSeason(tester), 's2');
+      expect(
+        adapters.calls,
+        containsAll([
+          'a details columbo',
+          'a seasons columbo',
+          'a next up columbo',
+          'a episodes s2',
+        ]),
+      );
+      expect(
+        adapters.calls,
+        isNot(contains('a episodes s1')),
+        reason: "next up's season is the one to show; the first regular one isn't needed",
+      );
+
       final first = find.widgetWithText(EpisodeRow, '1. Short Fuse');
       final second = find.widgetWithText(EpisodeRow, '2. Blueprint');
       expect(first, findsOneWidget);
@@ -358,22 +916,209 @@ void main() {
         findsNothing,
       );
 
-      await tapAndSettle(tester, first);
-
-      expect(find.widgetWithText(AppBar, 'Columbo'), findsOneWidget);
-      expect(find.text('1. Short Fuse'), findsOneWidget);
+      await tapAndSettle(tester, find.byType(DropdownMenu<MediaItem>));
+      // The menu also lays its entries out unseen, to measure its width.
       expect(
-        find.text(
-          '${english.text('media.season_episode', {'season': 2, 'number': 1})} · '
-          '${english.text('media.length_hours', {'hours': 1, 'minutes': 15})}',
+        find.widgetWithText(
+          MenuItemButton,
+          english.text('media.season_watched', {'watched': 8, 'episodes': 8}),
         ),
-        findsOneWidget,
+        findsWidgets,
       );
       expect(
         find.widgetWithText(
-          FilledButton,
-          english.text('media.resume_from', {'time': '10:00'}),
+          MenuItemButton,
+          english.text('media.season_watched', {'watched': 2, 'episodes': 10}),
         ),
+        findsWidgets,
+      );
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(MenuItemButton, 'Season 1').last,
+      );
+
+      expect(chosenSeason(tester), 's1');
+      expect(
+        find.widgetWithText(EpisodeRow, '1. Prescription: Murder'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(EpisodeRow, '1. Short Fuse'), findsNothing);
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(EpisodeRow, '1. Prescription: Murder'),
+      );
+
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Columbo'), findsOneWidget);
+      expect(find.text('1. Prescription: Murder'), findsOneWidget);
+      expect(
+        find.text(
+          '${english.text('media.season_episode', {'season': 1, 'number': 1})} · '
+          '${english.text('media.length_hours', {'hours': 1, 'minutes': 38})}',
+        ),
+        findsOneWidget,
+      );
+
+      adapters.calls.clear();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        adapters.calls,
+        containsAll([
+          'a details columbo',
+          'a next up columbo',
+          'a episodes s1',
+        ]),
+        reason: 'what was watched there shows once the show is on top again',
+      );
+      expect(chosenSeason(tester), 's1', reason: 'the season chosen stays');
+    },
+  );
+
+  testWidgets(
+    "without next up a show plays its first regular season's first episode from the start, "
+    'the season menu opening there past the specials; a running show has no last year',
+    (tester) async {
+      adapters.contentOf('a')
+        ..seasons['columbo'] = [specials, seasonOne, seasonTwo]
+        ..nextUp.remove('columbo')
+        ..details['columbo'] = const MediaDetails(
+          item: columbo,
+          status: ShowStatus.running,
+          endYear: 2003,
+        );
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+
+      expect(
+        find.text(english.text('browse.year_from', {'start': '1971'})),
+        findsOneWidget,
+      );
+      expect(chosenSeason(tester), 's1');
+      final play = find.widgetWithText(
+        FilledButton,
+        english.text('media.play_episode', {'episode': 'S1·E1'}),
+      );
+      expect(play, findsOneWidget);
+
+      await tapAndSettle(tester, play);
+
+      final player = tester.widget<VideoPlayerScreen>(
+        find.byType(VideoPlayerScreen),
+      );
+      expect(player.details.item.id, 'e0');
+      expect(player.start, Duration.zero);
+      expect(adapters.calls, contains('a details e0'));
+    },
+  );
+
+  testWidgets('Resume plays next up at its place; a season shown that is not the first regular one asks '
+      "for that one's episodes to play", (tester) async {
+    adapters.contentOf('a')
+      ..nextUp.remove('columbo')
+      ..details['columbo'] = const MediaDetails(item: columbo);
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Shows'));
+    await tapAndSettle(tester, cardNamed('Columbo'));
+    await tapAndSettle(tester, find.byType(DropdownMenu<MediaItem>));
+    await tapAndSettle(
+      tester,
+      find.widgetWithText(MenuItemButton, 'Season 2').last,
+    );
+
+    adapters.contentOf('a').nextUp['columbo'] = shortFuse;
+    adapters.calls.clear();
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+    expect(chosenSeason(tester), 's2');
+    expect(adapters.calls, isNot(contains('a episodes s1')));
+
+    adapters.contentOf('a').nextUp.remove('columbo');
+    adapters.calls.clear();
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+    expect(chosenSeason(tester), 's2');
+    expect(
+      adapters.calls,
+      containsAll(['a episodes s2', 'a episodes s1']),
+      reason: 'Play starts the first regular season, not the one shown',
+    );
+    expect(
+      find.text(english.text('media.play_episode', {'episode': 'S1·E1'})),
+      findsOneWidget,
+    );
+
+    adapters.contentOf('a').nextUp['columbo'] = shortFuse;
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+    await tapAndSettle(
+      tester,
+      find.text(
+        english.text('media.resume_episode', {
+          'episode': 'S2·E1',
+          'time': '10:00',
+        }),
+      ),
+    );
+
+    final player = tester.widget<VideoPlayerScreen>(
+      find.byType(VideoPlayerScreen),
+    );
+    expect(player.details.item.id, 'e1');
+    expect(player.start, const Duration(minutes: 10));
+  });
+
+  testWidgets(
+    "Play says why when the episode's details don't load, and plays nothing",
+    (tester) async {
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+      adapters.contentOf('a').failure = const ConnectionException('refused');
+
+      await tapAndSettle(
+        tester,
+        find.text(
+          english.text('media.resume_episode', {
+            'episode': 'S2·E1',
+            'time': '10:00',
+          }),
+        ),
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: text('connection.unreachable'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(VideoPlayerScreen), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "a season whose episodes don't load says why with Reload, which loads them",
+    (tester) async {
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+      adapters.contentOf('a').failure = const ConnectionException('refused');
+      await tapAndSettle(tester, find.byType(DropdownMenu<MediaItem>));
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(MenuItemButton, 'Season 1').last,
+      );
+
+      expect(text('connection.unreachable'), findsOneWidget);
+      adapters.contentOf('a').failure = null;
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('home.reload')),
+      );
+
+      expect(text('connection.unreachable'), findsNothing);
+      expect(
+        find.widgetWithText(EpisodeRow, '1. Prescription: Murder'),
         findsOneWidget,
       );
     },
@@ -416,13 +1161,18 @@ void main() {
     await tester.pumpAndSettle();
     await tapAndSettle(tester, cardNamed('Shows'));
     await tapAndSettle(tester, cardNamed('Columbo'));
-    await tapAndSettle(tester, cardNamed('Season 2'));
     expect(text('media.season_empty'), findsOneWidget);
+    expect(text('media.episodes'), findsOneWidget);
 
     adapters.contentOf('a').seasons['columbo'] = [];
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
     expect(text('media.show_empty'), findsOneWidget);
+    expect(
+      text('media.episodes'),
+      findsOneWidget,
+      reason: 'the heading of the part that says so',
+    );
+    expect(find.byType(DropdownMenu<MediaItem>), findsNothing);
   });
 
   testWidgets('a server that refuses the sign-in on a browse screen says so, and the record is signed '
@@ -451,5 +1201,187 @@ void main() {
     expect(image('a', '/p', 540), isNot(image('b', '/p', 540)));
     expect(image('a', '/p', 540), isNot(image('a', '/q', 540)));
     expect(image('a', '/p', 540), isNot(image('a', '/p', 1440)));
+  });
+
+  group('next episode', () {
+    late List<FakeVideoEngine> engines;
+    setUp(() {
+      engines = [];
+      VideoPlayerScreen.engineForTests = () {
+        final engine = FakeVideoEngine();
+        engines.add(engine);
+        return engine;
+      };
+      adapters.contentOf('a').details['e1'] = const MediaDetails(
+        item: shortFuse,
+        segments: [
+          MediaSegment(
+            SegmentKind.credits,
+            Duration(minutes: 72),
+            Duration(minutes: 75),
+          ),
+        ],
+      );
+    });
+
+    List<String> playbacksAsked() => [
+      for (final call in adapters.calls)
+        if (call.startsWith('a playback ')) call,
+    ];
+
+    Finder playerText(String text) => find.descendant(
+      of: find.byType(VideoPlayerScreen),
+      matching: find.text(text),
+    );
+
+    /// Opens Columbo's page and resumes Short Fuse, S2·E1, at 10:00; its stream loads.
+    Future<void> resumeShortFuse(WidgetTester tester) async {
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+      await tapAndSettle(
+        tester,
+        text('media.resume_episode', {'episode': 'S2·E1', 'time': '10:00'}),
+      );
+      engines.single.load(const Duration(minutes: 75));
+      await tester.pump();
+    }
+
+    testWidgets(
+      'while the credits run, Next episode beside Skip credits plays the next episode in '
+      'the same player from its start, the one before stopped where it was',
+      (tester) async {
+        await resumeShortFuse(tester);
+
+        expect(adapters.calls, contains('a all episodes columbo'));
+        expect(text('player.next_episode'), findsNothing);
+
+        engines.single.at(const Duration(minutes: 73));
+        await tester.pump();
+
+        expect(text('player.skip_credits'), findsOneWidget);
+
+        await tapAndSettle(tester, text('player.next_episode'));
+
+        expect(adapters.calls, contains('a details e2'));
+        expect(
+          playbacksAsked().last,
+          'a playback e2 bitrate=null audio=null subtitle=null source=null start=0',
+        );
+        expect(adapters.calls, contains('a report session-1 stopped 4380'));
+        expect(engines, hasLength(1));
+        expect(engines.single.calls, contains('open /play/e2/session-2 at 0'));
+        expect(playerText('2. Blueprint'), findsOneWidget);
+        expect(playerText('Columbo'), findsOneWidget);
+
+        engines.single.load(const Duration(minutes: 74));
+        engines.single.at(const Duration(minutes: 73));
+        await tester.pump();
+
+        expect(
+          text('player.next_episode'),
+          findsNothing,
+          reason: 'Blueprint is the last episode',
+        );
+      },
+    );
+
+    testWidgets("at an episode's end the next one counts down from 10 and plays from where the user "
+        'stopped in it; closing the player shows its page', (tester) async {
+      adapters.contentOf('a').details['e0'] = const MediaDetails(
+        item: prescription,
+      );
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await tapAndSettle(tester, cardNamed('Columbo'));
+      await tapAndSettle(tester, find.byType(DropdownMenu<MediaItem>));
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(MenuItemButton, 'Season 1').last,
+      );
+      await tapAndSettle(tester, find.text('1. Prescription: Murder'));
+      await tapAndSettle(tester, text('media.play'));
+      final engine = engines.single;
+      engine.load(const Duration(minutes: 98));
+      await tester.pump();
+      engine.finish();
+      await tester.pump();
+
+      expect(text('player.next_episode'), findsOneWidget);
+      expect(find.text('S2·E1 · Short Fuse'), findsOneWidget);
+      expect(text('player.next_in', {'seconds': '10'}), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(text('player.next_in', {'seconds': '9'}), findsOneWidget);
+      expect(playbacksAsked(), hasLength(1));
+
+      await tester.pump(const Duration(seconds: 9));
+      await tester.pumpAndSettle();
+
+      expect(
+        playbacksAsked().last,
+        'a playback e1 bitrate=null audio=null subtitle=null source=null start=600',
+      );
+      expect(playerText('1. Short Fuse'), findsOneWidget);
+
+      await tapAndSettle(tester, find.byTooltip('Back'));
+
+      expect(find.byType(VideoPlayerScreen), findsNothing);
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(adapters.calls.last, 'a details e1');
+      expect(find.textContaining('Short Fuse'), findsOneWidget);
+      expect(find.textContaining('Prescription'), findsNothing);
+    });
+
+    testWidgets(
+      'Cancel stops the count, the player stays at the end, and Play now plays at once',
+      (tester) async {
+        await resumeShortFuse(tester);
+        final engine = engines.single;
+        engine.finish();
+        await tester.pump();
+
+        await tapAndSettle(tester, find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pump(const Duration(seconds: 11));
+
+        expect(text('player.next_episode'), findsNothing);
+        expect(playbacksAsked(), hasLength(1));
+
+        await tapAndSettle(tester, find.byTooltip(english.text('player.play')));
+
+        expect(playbacksAsked(), hasLength(2));
+        expect(playbacksAsked().last, contains('a playback e1 '));
+
+        engine.load(const Duration(minutes: 75));
+        engine.finish();
+        await tester.pump();
+
+        expect(
+          text('player.next_episode'),
+          findsNothing,
+          reason: 'the count stays off for this episode',
+        );
+      },
+    );
+
+    testWidgets(
+      "an episode whose show's episodes don't load ends as a movie does",
+      (tester) async {
+        adapters.contentOf('a').failures['all episodes columbo'] =
+            const FormatException('Not a list of episodes');
+        await resumeShortFuse(tester);
+        engines.single.at(const Duration(minutes: 73));
+        await tester.pump();
+
+        expect(text('player.skip_credits'), findsOneWidget);
+        expect(text('player.next_episode'), findsNothing);
+
+        engines.single.finish();
+        await tester.pump();
+
+        expect(text('player.next_episode'), findsNothing);
+      },
+    );
   });
 }

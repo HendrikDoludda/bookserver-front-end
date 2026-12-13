@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/json_file.dart';
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -9,9 +10,9 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text, the order its lists come in and which way, whether pages show two side by side,
-/// whose libraries are hidden — outside the session record, so it outlasts signing out and
-/// changing servers.
+/// book's text, the order its lists come in and which way — a media library's too — the player's
+/// sound level, whether pages show two side by side, whose libraries are hidden — outside the
+/// session record, so it outlasts signing out and changing servers.
 @immutable
 class Preferences {
   const Preferences({
@@ -21,6 +22,9 @@ class Preferences {
     this._seriesDirection,
     this.bookOrder = BookOrder.readingOrder,
     this._bookDirection,
+    this.mediaOrder = MediaOrder.name,
+    this._mediaDescending,
+    this.videoVolume = 1,
     this.doublePages = false,
     this.bookStyle = true,
     this.foldedServers = const {},
@@ -42,6 +46,8 @@ class Preferences {
     final bookOrder =
         BookOrder.values.asNameMap()[json['bookOrder']] ??
         BookOrder.readingOrder;
+    final mediaOrder =
+        MediaOrder.values.asNameMap()[json['mediaOrder']] ?? MediaOrder.name;
     return Preferences(
       handedness: switch (json['handedness']) {
         'left' => Handedness.left,
@@ -59,6 +65,15 @@ class Preferences {
       seriesDirection: directions[json['seriesDirection']] ?? seriesOrder.start,
       bookOrder: bookOrder,
       bookDirection: directions[json['bookDirection']] ?? bookOrder.start,
+      mediaOrder: mediaOrder,
+      mediaDescending: switch (json['mediaDescending']) {
+        final bool descending => descending,
+        _ => mediaOrder.startsDescending,
+      },
+      videoVolume: switch (json['videoVolume']) {
+        final num volume when volume >= 0 && volume <= 1 => volume.toDouble(),
+        _ => 1,
+      },
       doublePages: json['doublePages'] == true,
       bookStyle: json['bookStyle'] != false,
       foldedServers: switch (json['foldedServers']) {
@@ -100,6 +115,17 @@ class Preferences {
   /// Which way [bookOrder] runs: the way it starts, unless set.
   SortDirection get bookDirection => _bookDirection ?? bookOrder.start;
 
+  /// The order every media library's movies and shows come in.
+  final MediaOrder mediaOrder;
+
+  final bool? _mediaDescending;
+
+  /// Whether [mediaOrder] runs from the end: the way it starts, unless set.
+  bool get mediaDescending => _mediaDescending ?? mediaOrder.startsDescending;
+
+  /// The player's sound level, from 0 to 1.
+  final double videoVolume;
+
   /// Whether pages that turn show two side by side, in a window wider than tall.
   final bool doublePages;
 
@@ -118,6 +144,9 @@ class Preferences {
     SortDirection? seriesDirection,
     BookOrder? bookOrder,
     SortDirection? bookDirection,
+    MediaOrder? mediaOrder,
+    bool? mediaDescending,
+    double? videoVolume,
     bool? doublePages,
     bool? bookStyle,
     Set<String>? foldedServers,
@@ -128,6 +157,9 @@ class Preferences {
     seriesDirection: seriesDirection ?? _seriesDirection,
     bookOrder: bookOrder ?? this.bookOrder,
     bookDirection: bookDirection ?? _bookDirection,
+    mediaOrder: mediaOrder ?? this.mediaOrder,
+    mediaDescending: mediaDescending ?? _mediaDescending,
+    videoVolume: videoVolume ?? this.videoVolume,
     doublePages: doublePages ?? this.doublePages,
     bookStyle: bookStyle ?? this.bookStyle,
     foldedServers: foldedServers ?? this.foldedServers,
@@ -140,6 +172,9 @@ class Preferences {
     'seriesDirection': seriesDirection.name,
     'bookOrder': bookOrder.name,
     'bookDirection': bookDirection.name,
+    'mediaOrder': mediaOrder.name,
+    'mediaDescending': mediaDescending,
+    'videoVolume': videoVolume,
     'doublePages': doublePages,
     'bookStyle': bookStyle,
     'foldedServers': [...foldedServers],
@@ -154,6 +189,9 @@ class Preferences {
       other.seriesDirection == seriesDirection &&
       other.bookOrder == bookOrder &&
       other.bookDirection == bookDirection &&
+      other.mediaOrder == mediaOrder &&
+      other.mediaDescending == mediaDescending &&
+      other.videoVolume == videoVolume &&
       other.doublePages == doublePages &&
       other.bookStyle == bookStyle &&
       setEquals(other.foldedServers, foldedServers);
@@ -166,6 +204,9 @@ class Preferences {
     seriesDirection,
     bookOrder,
     bookDirection,
+    mediaOrder,
+    mediaDescending,
+    videoVolume,
     doublePages,
     bookStyle,
     Object.hashAllUnordered(foldedServers),
@@ -247,6 +288,21 @@ class PreferencesController extends ChangeNotifier {
 
   Future<void> setBookDirection(SortDirection direction) =>
       _change(_preferences.copyWith(bookDirection: direction));
+
+  /// Sets the media libraries' order, running the way it starts.
+  Future<void> setMediaOrder(MediaOrder order) => _change(
+    _preferences.copyWith(
+      mediaOrder: order,
+      mediaDescending: order.startsDescending,
+    ),
+  );
+
+  Future<void> setMediaDescending(bool descending) =>
+      _change(_preferences.copyWith(mediaDescending: descending));
+
+  /// Sets the player's sound level, from 0 to 1.
+  Future<void> setVideoVolume(double volume) =>
+      _change(_preferences.copyWith(videoVolume: volume.clamp(0, 1)));
 
   Future<void> setDoublePages(bool on) =>
       _change(_preferences.copyWith(doublePages: on));

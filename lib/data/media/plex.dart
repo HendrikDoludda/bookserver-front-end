@@ -461,14 +461,30 @@ class PlexServer implements MediaServer {
   ];
 
   @override
-  Future<List<MediaItem>> items(MediaLibrary library) async {
+  Future<List<MediaItem>> items(
+    MediaLibrary library, {
+    MediaListing listing = const MediaListing(),
+  }) async {
+    final direction = listing.descending ? ':desc' : '';
     final found = <MediaItem>[];
     for (var start = 0; ; start += _pageSize) {
       final answer = await _get(
         '/library/sections/${library.id}/all',
         query: {
           'type': library.kind == MediaLibraryKind.movies ? '1' : '2',
-          'sort': 'titleSort',
+          // Ties fall back to the sort title, as Plex's own apps break them.
+          'sort': switch (listing.order) {
+            MediaOrder.name => 'titleSort$direction',
+            MediaOrder.year => 'year$direction,titleSort',
+            MediaOrder.added => 'addedAt$direction,titleSort',
+            MediaOrder.rating => 'audienceRating$direction,titleSort',
+          },
+          'unwatched': ?switch (listing.watched) {
+            WatchedFilter.all => null,
+            WatchedFilter.unwatched => '1',
+            WatchedFilter.watched => '0',
+          },
+          'genre': ?listing.genre?.id,
         },
         headers: {
           'x-plex-container-start': '$start',
@@ -486,6 +502,16 @@ class PlexServer implements MediaServer {
       }
     }
   }
+
+  @override
+  Future<List<MediaGenre>> genres(MediaLibrary library) async => [
+    for (final genre in _listed(
+      await _get('/library/sections/${library.id}/genre'),
+      'Directory',
+    ))
+      if (genre case {'key': String id, 'title': String name})
+        MediaGenre(id: id, name: name),
+  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   @override
   Future<List<MediaItem>> seasons(MediaItem show) async => [
@@ -506,6 +532,33 @@ class PlexServer implements MediaServer {
       'Metadata',
     ).map(_item).nonNulls,
   ];
+
+  @override
+  Future<List<MediaItem>> allEpisodes(MediaItem show) async => [
+    ..._listed(
+      await _get('/library/metadata/${show.id}/allLeaves'),
+      'Metadata',
+    ).map(_item).nonNulls,
+  ];
+
+  @override
+  Future<MediaItem?> nextUp(MediaItem show) async {
+    final json = _listed(
+      await _get('/library/metadata/${show.id}', query: {'includeOnDeck': '1'}),
+      'Metadata',
+    ).firstOrNull;
+    return switch (json?['OnDeck']) {
+      {'Metadata': final Map<String, Object?> episode} => _item(episode),
+      _ => null,
+    };
+  }
+
+  @override
+  Future<void> setPlayed(MediaItem item, {required bool played}) => _send(
+    'GET',
+    played ? '/:/scrobble' : '/:/unscrobble',
+    query: {'key': item.id, 'identifier': 'com.plexapp.plugins.library'},
+  );
 
   @override
   Future<MediaDetails> details(MediaItem item) async {
@@ -655,6 +708,20 @@ class PlexServer implements MediaServer {
         (maxBitrate == null ||
             (bitrate != null && bitrate * 1000 <= maxBitrate));
     final direct = fits && (asked == null || _shownAsItIs(asked));
+    // Plex tells only that it converts; the app knows why, as it judged what the player plays.
+    final reasons = {
+      if (maxBitrate != null &&
+          (bitrate == null || bitrate * 1000 > maxBitrate))
+        ConversionReason.quality,
+      if (!capabilities.containers.contains(_ffmpegName(media['container'])))
+        ConversionReason.container,
+      if (!capabilities.videoCodecs.contains(_ffmpegName(media['videoCodec'])))
+        ConversionReason.video,
+      if (chosenAudio != null &&
+          !capabilities.audioCodecs.contains(_ffmpegName(chosenAudio['codec'])))
+        ConversionReason.audio,
+      if (asked != null && !_shownAsItIs(asked)) ConversionReason.subtitle,
+    };
     // The player loads a subtitle file itself; any other subtitle asked for in a conversion goes
     // into the picture.
     final burn = !direct && asked != null && !_isTextFile(asked) ? asked : null;
@@ -757,6 +824,7 @@ class PlexServer implements MediaServer {
       path: path,
       headers: {..._signIn, ...headers},
       transcoding: !playsFile,
+      conversionReasons: playsFile ? const {} : reasons,
       sessionId: session,
       sourceId: '${media['id']}',
       length: switch (_id(media['duration'])) {
@@ -852,6 +920,7 @@ class PlexServer implements MediaServer {
             '${stream['id']}',
         language: _language(stream),
         place: place,
+        name: _string(stream['title']),
         codec: _string(stream['codec']),
         channels: _id(stream['channels']),
         isDefault: stream['default'] == true,
@@ -979,6 +1048,7 @@ class PlexServer implements MediaServer {
         id: id,
         kind: kind,
         title: title,
+        sortTitle: _string(json['titleSort']),
         year: _id(json['year']),
         number: kind == MediaItemKind.season || kind == MediaItemKind.episode
             ? _id(json['index'])

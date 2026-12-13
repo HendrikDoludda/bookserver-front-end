@@ -627,6 +627,118 @@ void main() {
       expect(request.url.queryParameters, {'type': '1', 'sort': 'titleSort'});
     });
 
+    test('a listing goes to Plex as its sort — ties by the sort title — its unwatched and its genre', () async {
+      final fake = _fake(
+        (request) => request.url.path == '/library/sections/3/all'
+            ? Future.value(_fixture('all_sorted_filtered'))
+            : null,
+      );
+      final server = PlexServer(_record(), fake.client, _app);
+      const classics = MediaLibrary(
+        id: '3',
+        name: 'Classics',
+        kind: MediaLibraryKind.movies,
+      );
+
+      final [movie] = await server.items(
+        classics,
+        listing: const MediaListing(
+          order: MediaOrder.year,
+          descending: true,
+          watched: WatchedFilter.unwatched,
+          genre: MediaGenre(id: '9', name: 'Horror'),
+        ),
+      );
+
+      expect(fake.requests.last.url.queryParameters, {
+        'type': '1',
+        'sort': 'year:desc,titleSort',
+        'unwatched': '1',
+        'genre': '9',
+      });
+      expect(movie.title, 'Night of the Living Dead');
+      expect(movie.year, 1968);
+      expect(
+        movie.sortTitle,
+        isNull,
+        reason: 'Plex sends a sort title only where it differs',
+      );
+
+      for (final (listing, sort, unwatched) in [
+        (const MediaListing(), 'titleSort', null),
+        (const MediaListing(descending: true), 'titleSort:desc', null),
+        (
+          const MediaListing(order: MediaOrder.added),
+          'addedAt,titleSort',
+          null,
+        ),
+        (
+          const MediaListing(
+            order: MediaOrder.rating,
+            descending: true,
+            watched: WatchedFilter.watched,
+          ),
+          'audienceRating:desc,titleSort',
+          '0',
+        ),
+      ]) {
+        await server.items(classics, listing: listing);
+        final query = fake.requests.last.url.queryParameters;
+        expect(query['sort'], sort);
+        expect(query['unwatched'], unwatched);
+        expect(query.containsKey('genre'), isFalse);
+      }
+    });
+
+    test("a title Plex sorts apart keeps its sort title", () async {
+      final fake = _fake((request) {
+        if (request.url.path != '/library/sections/1/all') {
+          return null;
+        }
+        final answer = mediaFixtureMap('plex', 'all_movies');
+        _metadataOf(answer)['titleSort'] = 'Morning Light';
+        return Future.value(jsonAnswer(answer));
+      });
+
+      final [first, second] = await PlexServer(_record(), fake.client, _app)
+          .items(
+            const MediaLibrary(
+              id: '1',
+              name: 'Films',
+              kind: MediaLibraryKind.movies,
+            ),
+          );
+
+      expect(first.sortTitle, 'Morning Light');
+      expect(second.sortTitle, isNull);
+    });
+
+    test(
+      "a library's genres come by name, with the keys a listing asks by",
+      () async {
+        final fake = _fake(
+          (request) => request.url.path == '/library/sections/3/genre'
+              ? Future.value(_fixture('genres'))
+              : null,
+        );
+
+        final genres = await PlexServer(_record(), fake.client, _app).genres(
+          const MediaLibrary(
+            id: '3',
+            name: 'Classics',
+            kind: MediaLibraryKind.movies,
+          ),
+        );
+
+        _expectSignedIn(fake.requests.last);
+        expect(fake.requests.last.url.path, '/library/sections/3/genre');
+        expect(
+          [for (final genre in genres) (genre.id, genre.name)],
+          [('9', 'Horror'), ('11', 'Science Fiction'), ('10', 'Thriller')],
+        );
+      },
+    );
+
     test('a movie has its length, year, place and poster; one seen has been played', () async {
       final fake = _fake((request) {
         if (request.url.path != '/library/sections/1/all') {
@@ -884,6 +996,91 @@ void main() {
         );
         expect(details.people, hasLength(6));
         expect(details.file, isNull);
+      },
+    );
+
+    const show = MediaItem(
+      id: '25',
+      kind: MediaItemKind.show,
+      title: 'The Beverly Hillbillies',
+    );
+
+    test(
+      "a show's episodes come all at once from its leaves, season by season",
+      () async {
+        final fake = _fake(
+          (request) => request.url.path == '/library/metadata/25/allLeaves'
+              ? Future.value(jsonAnswer(mediaFixture('plex', 'all_leaves')))
+              : null,
+        );
+
+        final episodes = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).allEpisodes(show);
+
+        expect(
+          [for (final e in episodes) (e.season, e.number, e.title, e.showId)],
+          [
+            (1, 1, 'The Clampetts Strike Oil', '25'),
+            (1, 2, 'Getting Settled', '25'),
+            (2, 1, 'Jed Gets the Misery', '25'),
+          ],
+        );
+        _expectSignedIn(fake.requests.last);
+      },
+    );
+
+    test("a show's next episode is the one on its deck; a show without one has none", () async {
+      var answer = mediaFixtureMap('plex', 'item_show');
+      final fake = _fake(
+        (request) => request.url.path == '/library/metadata/25'
+            ? Future.value(jsonAnswer(answer))
+            : null,
+      );
+      final plex = PlexServer(_record(), fake.client, _app);
+
+      final next = await plex.nextUp(show);
+
+      expect(
+        (next?.season, next?.number, next?.title),
+        (1, 2, 'Getting Settled'),
+      );
+      expect(fake.requests.last.url.queryParameters, {'includeOnDeck': '1'});
+
+      answer = mediaFixtureMap('plex', 'show_on_deck_unstarted');
+      expect((await plex.nextUp(show))?.title, 'The Clampetts Strike Oil');
+
+      answer = mediaFixtureMap('plex', 'item_show');
+      _metadataOf(answer).remove('OnDeck');
+      expect(await plex.nextUp(show), isNull);
+    });
+
+    test(
+      'marking watched scrobbles the item, and unmarking unscrobbles it',
+      () async {
+        final fake = _fake(
+          (request) => request.url.path.contains('scrobble')
+              ? Future.value(http.Response('', 200))
+              : null,
+        );
+        final plex = PlexServer(_record(), fake.client, _app);
+
+        await plex.setPlayed(show, played: true);
+        await plex.setPlayed(_movie, played: false);
+
+        final [played, unplayed] = fake.requests.sublist(
+          fake.requests.length - 2,
+        );
+        _expectSignedIn(played);
+        expect((played.method, played.url.path), ('GET', '/:/scrobble'));
+        expect(played.url.queryParameters, {
+          'key': '25',
+          'identifier': 'com.plexapp.plugins.library',
+        });
+        expect(unplayed.url.path, '/:/unscrobble');
+        expect(unplayed.url.queryParameters['key'], '1');
       },
     );
 
@@ -1156,6 +1353,7 @@ void main() {
           final streams = _streamsOf(_metadataOf(answer));
           (streams[4] as Map)['forced'] = true;
           (streams[5] as Map)['hearingImpaired'] = true;
+          (streams[2] as Map)['title'] = 'Commentary';
           return Future.value(jsonAnswer(answer));
         });
 
@@ -1168,9 +1366,9 @@ void main() {
         expect(
           [
             for (final track in playback.audio)
-              (track.codec, track.channels, track.isDefault),
+              (track.name, track.codec, track.channels, track.isDefault),
           ],
-          [('aac', 1, true), ('ac3', 1, false)],
+          [(null, 'aac', 1, true), ('Commentary', 'ac3', 1, false)],
         );
         expect(
           [
@@ -1285,6 +1483,7 @@ void main() {
           plexProfileExtra(maxBitrate: 200000),
         );
         expect(playback.transcoding, isTrue);
+        expect(playback.conversionReasons, {ConversionReason.quality});
         final start = Uri.parse(playback.path);
         expect(start.path, '/video/:/transcode/universal/start.m3u8');
         expect(start.queryParameters, query);
@@ -1310,6 +1509,7 @@ void main() {
         ).playback(_movie, maxBitrate: 459000);
 
         expect(playback.transcoding, isFalse);
+        expect(playback.conversionReasons, isEmpty);
         final decision = fake.requests.firstWhere(
           (request) => request.url.path.endsWith('/decision'),
         );
@@ -1320,9 +1520,9 @@ void main() {
       },
     );
 
-    for (final (field, value) in [
-      ('videoCodec', 'vc1'),
-      ('container', 'wtv'),
+    for (final (field, value, reason) in [
+      ('videoCodec', 'vc1', ConversionReason.video),
+      ('container', 'wtv', ConversionReason.container),
     ]) {
       test(
         'a file whose $field the player can\'t play is converted, uncapped',
@@ -1356,6 +1556,7 @@ void main() {
           expect(query['directPlay'], '0');
           expect(query['X-Plex-Client-Profile-Extra'], plexProfileExtra());
           expect(playback.transcoding, isTrue);
+          expect(playback.conversionReasons, {reason});
         },
       );
     }
@@ -1409,6 +1610,34 @@ void main() {
       expect(playback.transcoding, isFalse);
       expect(playback.audioIndex, 3);
     });
+
+    test(
+      'a conversion for an image subtitle and for TrueHD audio says so',
+      () async {
+        final fake = _fake((request) {
+          if (request.url.path != '/library/metadata/1') {
+            return null;
+          }
+          final answer = mediaFixtureMap('plex', 'item_movie');
+          final streams = _streamsOf(_metadataOf(answer));
+          (streams[2] as Map)['codec'] = 'truehd';
+          (streams[4] as Map)['codec'] = 'pgs';
+          return Future.value(jsonAnswer(answer));
+        });
+
+        final playback = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).playback(_movie, audioIndex: 3, subtitleIndex: 5);
+
+        expect(playback.transcoding, isTrue);
+        expect(playback.conversionReasons, {
+          ConversionReason.audio,
+          ConversionReason.subtitle,
+        });
+      },
+    );
 
     test('a subtitle the player can\'t show where the stream has it is burned into the picture, '
         'kept as the file\'s choice first', () async {

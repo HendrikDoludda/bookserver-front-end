@@ -389,7 +389,7 @@ void main() {
             'SortOrder': 'Ascending',
             'StartIndex': '0',
             'Limit': '200',
-            'Fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount',
+            'Fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount,SortName',
             'EnableImageTypes': 'Primary',
             'ImageTypeLimit': '1',
             'EnableUserData': 'true',
@@ -401,13 +401,110 @@ void main() {
             'sortOrder': 'Ascending',
             'startIndex': '0',
             'limit': '200',
-            'fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount',
+            'fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount,SortName',
             'enableImageTypes': 'Primary',
             'imageTypeLimit': '1',
             'enableUserData': 'true',
           },
         });
       });
+
+      test(
+        'a listing goes to the server as its sort — ties by the name — its direction, its '
+        'played filter and its genre; each item keeps the name it sorts by',
+        () async {
+          final (media, fake) = adapter(
+            (_) async =>
+                jsonAnswer(mediaFixture(server, 'items_sorted_filtered')),
+          );
+          const classics = MediaLibrary(
+            id: 'lib-3',
+            name: 'Classics',
+            kind: MediaLibraryKind.movies,
+          );
+          String? named(Map<String, String> query, String name) =>
+              query[emby ? name[0].toUpperCase() + name.substring(1) : name];
+
+          final [movie] = await media.items(
+            classics,
+            listing: const MediaListing(
+              order: MediaOrder.year,
+              descending: true,
+              watched: WatchedFilter.unwatched,
+              genre: MediaGenre(id: 'genre-9', name: 'Horror'),
+            ),
+          );
+
+          final query = fake.requests.last.url.queryParameters;
+          expect(named(query, 'sortBy'), 'ProductionYear,SortName');
+          expect(named(query, 'sortOrder'), 'Descending');
+          expect(named(query, 'filters'), 'IsUnplayed');
+          expect(named(query, 'genreIds'), 'genre-9');
+          expect(movie.title, 'Night of the Living Dead');
+          expect(movie.year, 1968);
+          expect(
+            movie.sortTitle,
+            emby ? 'Night of the Living Dead' : 'night of living dead',
+          );
+
+          for (final (listing, sortBy, order, filters) in [
+            (const MediaListing(), 'SortName', 'Ascending', null),
+            (
+              const MediaListing(order: MediaOrder.added, descending: true),
+              'DateCreated,SortName',
+              'Descending',
+              null,
+            ),
+            (
+              const MediaListing(
+                order: MediaOrder.rating,
+                watched: WatchedFilter.watched,
+              ),
+              'CommunityRating,SortName',
+              'Ascending',
+              'IsPlayed',
+            ),
+          ]) {
+            await media.items(classics, listing: listing);
+            final query = fake.requests.last.url.queryParameters;
+            expect(named(query, 'sortBy'), sortBy);
+            expect(named(query, 'sortOrder'), order);
+            expect(named(query, 'filters'), filters);
+            expect(named(query, 'genreIds'), isNull);
+          }
+        },
+      );
+
+      test(
+        "a library's genres come by name, with the ids a listing asks by",
+        () async {
+          final (media, fake) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'genres')),
+          );
+
+          final genres = await media.genres(
+            const MediaLibrary(
+              id: 'lib-3',
+              name: 'Classics',
+              kind: MediaLibraryKind.movies,
+            ),
+          );
+
+          final request = fake.requests.single;
+          expect(request.url.path, emby ? '/emby/Genres' : '/Genres');
+          expect(
+            request.url.queryParameters,
+            emby
+                ? {'ParentId': 'lib-3', 'UserId': 'user-a'}
+                : {'parentId': 'lib-3', 'userId': 'user-a'},
+          );
+          expect(
+            [for (final genre in genres) genre.name],
+            ['Horror', 'Science Fiction'],
+          );
+          expect(genres.map((genre) => genre.id).toSet(), hasLength(2));
+        },
+      );
 
       test('a movie shows its title, year, length, place and poster', () async {
         final (media, _) = adapter(
@@ -867,6 +964,98 @@ void main() {
         },
       );
 
+      String userKey() => emby ? 'UserId' : 'userId';
+      final show = MediaItem(
+        id: mediaFixtureMap(server, 'item_show')['Id']! as String,
+        kind: MediaItemKind.show,
+        title: 'The Beverly Hillbillies',
+      );
+
+      test("a show's episodes come all at once, season by season, from the show's own "
+          'route', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'all_episodes')),
+        );
+
+        final episodes = await media.allEpisodes(show);
+
+        expect(
+          [for (final e in episodes) (e.season, e.number, e.title, e.kind)],
+          [
+            (1, 1, 'The Clampetts Strike Oil', MediaItemKind.episode),
+            (1, 2, 'Getting Settled', MediaItemKind.episode),
+            (2, 1, 'Jed Gets the Misery', MediaItemKind.episode),
+          ],
+        );
+        final request = fake.requests.single;
+        expect(request.url.path, '${dialect.prefix}/Shows/${show.id}/Episodes');
+        expect(request.url.queryParameters[userKey()], 'user-a');
+        expect(
+          request.url.queryParameters.keys.map((key) => key.toLowerCase()),
+          isNot(contains('seasonid')),
+        );
+      });
+
+      test("a show's next episode is the server's; a show the server names none for has "
+          'none', () async {
+        var answer = mediaFixture(server, 'next_up');
+        final (media, fake) = adapter((_) async => jsonAnswer(answer));
+
+        final next = await media.nextUp(show);
+
+        expect(
+          (next?.season, next?.number, next?.title),
+          (1, 2, 'Getting Settled'),
+        );
+        final query = fake.requests.single.url.queryParameters;
+        expect(fake.requests.single.url.path, '${dialect.prefix}/Shows/NextUp');
+        expect(query[userKey()], 'user-a');
+        expect(query[emby ? 'SeriesId' : 'seriesId'], show.id);
+        expect(query[emby ? 'Limit' : 'limit'], '1');
+
+        // Recorded before any episode was watched: Jellyfin names the first, Emby none.
+        answer = mediaFixture(server, 'next_up_unstarted');
+        final unstarted = await media.nextUp(show);
+        expect(unstarted?.title, emby ? isNull : 'The Clampetts Strike Oil');
+      });
+
+      test("marking watched adds to the user's played items, and unmarking takes it out", () async {
+        final (media, fake) = adapter(
+          (request) async => jsonAnswer(
+            mediaFixture(
+              server,
+              request.method == 'POST' ? 'played' : 'unplayed',
+            ),
+          ),
+        );
+        const episode = MediaItem(
+          id: 'e1',
+          kind: MediaItemKind.episode,
+          title: 'E',
+        );
+
+        await media.setPlayed(episode, played: true);
+        await media.setPlayed(show, played: false);
+
+        final [played, unplayed] = fake.requests;
+        expect(played.method, 'POST');
+        expect(unplayed.method, 'DELETE');
+        if (emby) {
+          expect(played.url.path, '/emby/Users/user-a/PlayedItems/e1');
+          expect(jsonDecode(played.body), <String, Object?>{});
+          expect(
+            unplayed.url.path,
+            '/emby/Users/user-a/PlayedItems/${show.id}',
+          );
+        } else {
+          expect(played.url.path, '/UserPlayedItems/e1');
+          expect(played.url.queryParameters, {'userId': 'user-a'});
+          expect(played.body, isEmpty);
+          expect(unplayed.url.path, '/UserPlayedItems/${show.id}');
+        }
+        expect(unplayed.body, isEmpty);
+      });
+
       if (emby) {
         test("Emby's intro and credits markers become the parts to skip, the credits running to the end", () async {
           final item = mediaFixtureMap(server, 'item_movie')
@@ -1151,6 +1340,12 @@ void main() {
               ((answer['MediaSources']! as List).first as Map)['MediaStreams']!
                   as List;
           (streams.last as Map)['IsHearingImpaired'] = true;
+          final german = streams.firstWhere(
+            (stream) =>
+                (stream as Map)['Type'] == 'Audio' &&
+                stream['Language'] == 'deu',
+          );
+          (german as Map)['Title'] = 'Commentary';
           var (media, _) = adapter((_) async => jsonAnswer(answer));
           const movie = MediaItem(
             id: 'm',
@@ -1163,9 +1358,9 @@ void main() {
           expect(
             [
               for (final track in playback.audio)
-                (track.codec, track.channels, track.isDefault),
+                (track.name, track.codec, track.channels, track.isDefault),
             ],
-            [('aac', 2, true), ('ac3', 6, false)],
+            [(null, 'aac', 2, true), ('Commentary', 'ac3', 6, false)],
           );
           expect(
             [
@@ -1237,7 +1432,45 @@ void main() {
         );
         expect(playback.audioIndex, emby ? 1 : 2);
         expect('$playback', 'Playback(transcode)');
+        expect(playback.conversionReasons, {ConversionReason.quality});
       });
+
+      test(
+        "a conversion's reasons, listed or in its address, read as the app's; a reason the app "
+        'has no name for is left out, and a file played as it is has none',
+        () async {
+          final answer = mediaFixtureMap(server, 'playback_transcode');
+          final source = (answer['MediaSources']! as List).first as Map;
+          source['TranscodingUrl'] = (source['TranscodingUrl']! as String)
+              .replaceFirst(
+                'TranscodeReasons=ContainerBitrateExceedsLimit',
+                'TranscodeReasons=VideoCodecNotSupported,AudioChannelsNotSupported,DirectPlayError',
+              );
+          source['TranscodeReasons'] = [
+            'ContainerNotSupported',
+            'SubtitleCodecNotSupported',
+            'RefFramesNotSupported',
+          ];
+          var (media, _) = adapter((_) async => jsonAnswer(answer));
+          const movie = MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'T',
+          );
+
+          expect((await media.playback(movie)).conversionReasons, {
+            ConversionReason.container,
+            ConversionReason.subtitle,
+            ConversionReason.video,
+            ConversionReason.audio,
+          });
+
+          (media, _) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'playback_direct')),
+          );
+          expect((await media.playback(movie)).conversionReasons, isEmpty);
+        },
+      );
 
       test('another track asks for a new session of the same version, which then carries it', () async {
         final (media, fake) = adapter(

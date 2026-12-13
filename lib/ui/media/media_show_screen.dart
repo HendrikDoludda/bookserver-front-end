@@ -1,244 +1,428 @@
-import 'package:bookserver/data/account_controller.dart';
-import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/duration_text.dart';
-import 'package:bookserver/ui/library_sidebar.dart';
-import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/media/media_about.dart';
+import 'package:bookserver/ui/media/media_cast_reviews.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
+import 'package:bookserver/ui/media/media_menu.dart';
+import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/player/video_player_screen.dart';
+import 'package:bookserver/ui/sidebar_scaffold.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What the show and season screens share: the app's controllers, the server, the library the
-/// sidebar marks, and the book server's libraries it lists.
-@immutable
-class _Place {
-  const _Place({
-    required this.session,
-    required this.catalogs,
-    required this.account,
-    required this.downloads,
-    required this.mediaServers,
-    required this.record,
-    required this.library,
-    required this.libraries,
-  });
-
-  final SessionController session;
-  final CatalogController catalogs;
-  final AccountController account;
-  final DownloadsController downloads;
-  final MediaServersController mediaServers;
-  final MediaServerRecord record;
-  final MediaLibrary library;
-  final List<Library> libraries;
-
-  UserMenu userMenu() => UserMenu(
-    session: session,
-    catalogs: catalogs,
-    account: account,
-    downloads: downloads,
-    mediaServers: mediaServers,
-  );
-
-  LibrarySidebar sidebar() => LibrarySidebar(
-    session: session,
-    catalogs: catalogs,
-    account: account,
-    downloads: downloads,
-    mediaServers: mediaServers,
-    libraries: libraries,
-    currentMedia: (recordId: record.id, libraryId: library.id),
-  );
-}
-
-/// A show's seasons as posters, each with how many episodes it has and how many of them the user
-/// watched, and the libraries to switch to beside them. A season opens its episodes.
+/// A show's page: its poster beside what the server knows about it, and Play — or Resume — the
+/// episode it has next up, else the first regular season's first; under them a season to choose
+/// and that season's episodes — opening at next up's season, else at the first regular one — and
+/// tabs for its cast and crew and its reviews where the server has them.
 class MediaShowScreen extends StatefulWidget {
-  const MediaShowScreen({
-    super.key,
-    required this.session,
-    required this.catalogs,
-    required this.account,
-    required this.downloads,
-    required this.mediaServers,
-    required this.record,
-    required this.library,
-    required this.libraries,
-    required this.show,
-  });
+  const MediaShowScreen({super.key, required this.place, required this.show});
 
-  final SessionController session;
-  final CatalogController catalogs;
-  final AccountController account;
-  final DownloadsController downloads;
-  final MediaServersController mediaServers;
-
-  /// The account's record of the server [show] is on.
-  final MediaServerRecord record;
-
-  /// The library [show] is in, which the sidebar marks.
-  final MediaLibrary library;
-
-  /// The book server's libraries, as the library grid loaded them, for the sidebar.
-  final List<Library> libraries;
+  final MediaPlace place;
   final MediaItem show;
 
   @override
   State<MediaShowScreen> createState() => _MediaShowScreenState();
 }
 
-class _MediaShowScreenState extends State<MediaShowScreen> {
-  /// Loads the seasons again, keeping them on screen: a season's episodes were open, and what the
-  /// user watched there shows.
-  final _reloads = ValueNotifier(0);
+class _MediaShowScreenState extends State<MediaShowScreen>
+    with TickerProviderStateMixin, MediaSectionTabs {
+  MediaDetails? _details;
+  List<MediaItem>? _seasons;
+  String? _seasonId;
+  List<MediaItem>? _episodes;
+
+  /// The episode Play starts.
+  MediaItem? _start;
+  String? _errorKey;
+  String? _episodesErrorKey;
+  var _loading = true;
+  var _opening = false;
+
+  /// Count the loads asked for: an answer to any but the last one is out of date. A whole load
+  /// counts as an episodes load too.
+  var _loads = 0;
+  var _episodeLoads = 0;
 
   @override
-  void dispose() {
-    _reloads.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  _Place get _place => _Place(
-    session: widget.session,
-    catalogs: widget.catalogs,
-    account: widget.account,
-    downloads: widget.downloads,
-    mediaServers: widget.mediaServers,
-    record: widget.record,
-    library: widget.library,
-    libraries: widget.libraries,
-  );
+  Future<T> _ask<T>(Future<T> Function(MediaServer server) call) =>
+      widget.place.mediaServers.ask(widget.place.record.id, call);
 
-  Future<void> _openSeason(MediaItem season) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            _SeasonScreen(place: _place, show: widget.show, season: season),
-      ),
-    );
-    if (mounted) {
-      _reloads.value++;
+  void _reload() {
+    setState(() => _loading = true);
+    _load();
+  }
+
+  Future<void> _load() async {
+    final load = ++_loads;
+    final episodeLoad = ++_episodeLoads;
+    final show = widget.show;
+    try {
+      final answers = await Future.wait<Object?>([
+        _ask((server) => server.details(show)),
+        _ask((server) => server.seasons(show)),
+        _ask((server) => server.nextUp(show)),
+      ]);
+      final seasons = answers[1]! as List<MediaItem>;
+      final nextUp = answers[2] as MediaItem?;
+      final season = _seasonOf(seasons, nextUp);
+      final regular = _firstRegular(seasons);
+      final episodes = season == null
+          ? const <MediaItem>[]
+          : await _ask((server) => server.episodes(season));
+      final start =
+          nextUp ??
+          (regular == null || regular.id == season?.id
+                  ? episodes
+                  : await _ask((server) => server.episodes(regular)))
+              .firstOrNull;
+      if (mounted && load == _loads) {
+        final details = answers[0]! as MediaDetails;
+        setState(() {
+          _details = details;
+          showSections([
+            MediaSection.episodes,
+            if (details.people.isNotEmpty) MediaSection.cast,
+            if (details.reviews.isNotEmpty) MediaSection.reviews,
+          ]);
+          _seasons = seasons;
+          _seasonId = season?.id;
+          _start = start;
+          _errorKey = null;
+          if (episodeLoad == _episodeLoads) {
+            _episodes = episodes;
+            _episodesErrorKey = null;
+          }
+        });
+      }
+    } on Exception catch (error) {
+      if (mounted && load == _loads) {
+        setState(
+          () => _errorKey = errorTextKey(error, CatalogScope.of(context)),
+        );
+      }
+    } finally {
+      if (mounted && load == _loads) {
+        setState(() => _loading = false);
+      }
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final place = _place;
-    return ListScreen<MediaItem>(
-      title: widget.show.title,
-      emptyKey: 'media.show_empty',
-      reloadKey: 'home.reload',
-      reloadOn: _reloads,
-      load: () => widget.mediaServers.ask(
-        widget.record.id,
-        (server) => server.seasons(widget.show),
-      ),
-      actions: [place.userMenu()],
-      sidebar: place.sidebar(),
-      builder: (context, seasons) => CoverGrid(
-        itemCount: seasons.length,
-        withDetail: true,
-        itemBuilder: (context, index) {
-          final season = seasons[index];
-          final episodes = season.episodes;
-          return MediaItemCard(
-            mediaServers: widget.mediaServers,
-            recordId: widget.record.id,
-            item: season,
-            detail: episodes == null
-                ? null
-                : context.plural('media.episode_count', episodes),
-            onTap: () => _openSeason(season),
+  /// The season shown before: still there, it stays; else next up's, else the first regular one.
+  MediaItem? _seasonOf(List<MediaItem> seasons, MediaItem? nextUp) =>
+      seasons.where((season) => season.id == _seasonId).firstOrNull ??
+      seasons
+          .where((season) => nextUp != null && season.number == nextUp.season)
+          .firstOrNull ??
+      _firstRegular(seasons);
+
+  /// The first season that isn't the specials, which the servers number 0.
+  MediaItem? _firstRegular(List<MediaItem> seasons) =>
+      seasons.where((season) => season.number != 0).firstOrNull ??
+      seasons.firstOrNull;
+
+  Future<void> _chooseSeason(MediaItem season) async {
+    final load = ++_episodeLoads;
+    setState(() {
+      _seasonId = season.id;
+      _episodes = null;
+      _episodesErrorKey = null;
+    });
+    try {
+      final episodes = await _ask((server) => server.episodes(season));
+      if (mounted && load == _episodeLoads) {
+        setState(() => _episodes = episodes);
+      }
+    } on Exception catch (error) {
+      if (mounted && load == _episodeLoads) {
+        setState(
+          () =>
+              _episodesErrorKey = errorTextKey(error, CatalogScope.of(context)),
+        );
+      }
+    }
+  }
+
+  /// Opens a pushed page, then loads the show again: what the user watched there shows.
+  Future<void> _open(Widget page) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted) {
+      _reload();
+    }
+  }
+
+  void _openEpisode(MediaItem episode) =>
+      _open(MediaItemScreen(place: widget.place, item: episode));
+
+  /// Plays [episode] from [start] once its details are in; a failure says why.
+  Future<void> _play(MediaItem episode, Duration start) async {
+    setState(() => _opening = true);
+    final MediaDetails details;
+    try {
+      details = await _ask((server) => server.details(episode));
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() => _opening = false);
+        final catalog = CatalogScope.of(context);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
           );
-        },
-      ),
-    );
-  }
-}
-
-/// A season's episodes, one row each: its picture with how far the user watched it, its number and
-/// title, and how long it runs. An episode opens its details.
-class _SeasonScreen extends StatefulWidget {
-  const _SeasonScreen({
-    required this.place,
-    required this.show,
-    required this.season,
-  });
-
-  final _Place place;
-  final MediaItem show;
-  final MediaItem season;
-
-  @override
-  State<_SeasonScreen> createState() => _SeasonScreenState();
-}
-
-class _SeasonScreenState extends State<_SeasonScreen> {
-  /// Loads the episodes again, keeping them on screen: an episode's details were open, and it may
-  /// have played there.
-  final _reloads = ValueNotifier(0);
-
-  @override
-  void dispose() {
-    _reloads.dispose();
-    super.dispose();
-  }
-
-  Future<void> _openEpisode(MediaItem episode) async {
-    final place = widget.place;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MediaItemScreen(
-          mediaServers: place.mediaServers,
-          record: place.record,
-          item: episode,
-        ),
-      ),
-    );
-    if (mounted) {
-      _reloads.value++;
+      }
+      return;
     }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _opening = false);
+    await _open(
+      VideoPlayerScreen(
+        mediaServers: widget.place.mediaServers,
+        record: widget.place.record,
+        details: details,
+        start: start,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final place = widget.place;
-    return ListScreen<MediaItem>(
-      title: context.t('media.show_season', {
-        'show': widget.show.title,
-        'season': widget.season.title,
-      }),
-      emptyKey: 'media.season_empty',
-      reloadKey: 'home.reload',
-      reloadOn: _reloads,
-      load: () => place.mediaServers.ask(
-        place.record.id,
-        (server) => server.episodes(widget.season),
-      ),
-      actions: [place.userMenu()],
-      sidebar: place.sidebar(),
-      builder: (context, episodes) => ListView.builder(
-        padding: coverPagePadding(context),
-        itemCount: episodes.length,
-        itemBuilder: (context, index) => EpisodeRow(
-          mediaServers: place.mediaServers,
-          recordId: place.record.id,
-          episode: episodes[index],
-          onTap: () => _openEpisode(episodes[index]),
+    return SidebarScaffold(
+      title: widget.show.title,
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: context.t('home.reload'),
+          onPressed: _loading ? null : _reload,
         ),
+        place.userMenu(),
+      ],
+      sidebar: place.sidebar(),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _content(context),
+          if (_loading)
+            const Align(
+              alignment: Alignment.topCenter,
+              child: LinearProgressIndicator(),
+            ),
+        ],
       ),
     );
   }
+
+  Widget _content(BuildContext context) {
+    final padding = coverPagePadding(context);
+    final seasons = _seasons;
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: padding.copyWith(bottom: 0),
+          sliver: SliverToBoxAdapter(child: _header(context)),
+        ),
+        SliverPadding(
+          padding: padding.copyWith(top: Spacing.small),
+          sliver: switch ((section, seasons)) {
+            (MediaSection.episodes, []) => SliverToBoxAdapter(
+              child: Notice(text: context.t('media.show_empty')),
+            ),
+            (MediaSection.episodes, final seasons?) => _episodesPart(
+              context,
+              seasons,
+            ),
+            (MediaSection.cast, _) => CastGrid(
+              mediaServers: widget.place.mediaServers,
+              recordId: widget.place.record.id,
+              people: _details?.people ?? const [],
+            ),
+            (MediaSection.reviews, _) => ReviewList(
+              reviews: _details?.reviews ?? const [],
+            ),
+            _ => const SliverToBoxAdapter(),
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    final details = _details;
+    final show = details?.item ?? widget.show;
+    final place = widget.place;
+    final years = details?.status == ShowStatus.running
+        ? releaseYears(context, show.year, null)
+        : releaseYears(context, show.year, details?.endYear);
+    return DetailHeader(
+      picture: MediaCover(
+        mediaServers: place.mediaServers,
+        recordId: place.record.id,
+        path: show.image,
+        icon: mediaItemIcon(show.kind),
+      ),
+      title: show.title,
+      details: [
+        MediaAbout(
+          details: details,
+          line: [?years, ?details?.contentRating].join(' · '),
+          actions: switch ((_errorKey, details)) {
+            (final errorKey?, _) => DetailsFailure(
+              errorKey: errorKey,
+              onReload: _loading ? null : _reload,
+            ),
+            (null, _?) => _playButton(context),
+            (null, null) => null,
+          },
+          credits: [
+            if (details != null && details.studios.isNotEmpty)
+              details.studios.join(', '),
+          ],
+        ),
+      ],
+      heading: sectionHeading(context),
+      tabs: sectionTabs(context),
+    );
+  }
+
+  /// Play, or Resume where the server has the user's place in the episode.
+  Widget? _playButton(BuildContext context) {
+    final episode = _start;
+    if (episode == null) {
+      return null;
+    }
+    final position = episode.position;
+    final resume =
+        position != null && position > Duration.zero && !episode.played;
+    final name = episodeCode(context, episode);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.icon(
+        icon: _opening
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.play_arrow),
+        label: Text(
+          resume
+              ? context.t('media.resume_episode', {
+                  'episode': name,
+                  'time': durationText(position),
+                })
+              : context.t('media.play_episode', {'episode': name}),
+        ),
+        onPressed: _opening
+            ? null
+            : () => _play(episode, resume ? position : Duration.zero),
+      ),
+    );
+  }
+
+  /// The season to choose, and its episodes under it.
+  Widget _episodesPart(BuildContext context, List<MediaItem> seasons) {
+    final season = seasons
+        .where((season) => season.id == _seasonId)
+        .firstOrNull;
+    final episodes = _episodes;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: DropdownMenu<MediaItem>(
+              // A new selection from a load shows: the menu takes it only when first built.
+              key: ValueKey(season?.id),
+              initialSelection: season,
+              label: Text(context.t('media.season')),
+              onSelected: (chosen) {
+                if (chosen != null && chosen.id != _seasonId) {
+                  _chooseSeason(chosen);
+                }
+              },
+              dropdownMenuEntries: [
+                for (final season in seasons)
+                  DropdownMenuEntry(
+                    value: season,
+                    label: season.title,
+                    trailingIcon: switch (_seasonCount(context, season)) {
+                      final count? => Text(count),
+                      null => null,
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: Spacing.small)),
+        switch ((_episodesErrorKey, episodes)) {
+          (final errorKey?, _) => SliverToBoxAdapter(
+            child: DetailsFailure(
+              errorKey: errorKey,
+              onReload: season == null ? null : () => _chooseSeason(season),
+            ),
+          ),
+          (null, null) => const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(Spacing.large),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+          (null, []) => SliverToBoxAdapter(
+            child: Notice(text: context.t('media.season_empty')),
+          ),
+          (null, final episodes?) => SliverList.builder(
+            itemCount: episodes.length,
+            // The list builds every row in its own context: the menu needs the row's.
+            itemBuilder: (context, index) => Builder(
+              builder: (rowContext) => EpisodeRow(
+                mediaServers: widget.place.mediaServers,
+                recordId: widget.place.record.id,
+                episode: episodes[index],
+                onTap: () => _openEpisode(episodes[index]),
+                onLongPress: () => offerMediaMenu(
+                  rowContext,
+                  widget.place.mediaServers,
+                  widget.place.record.id,
+                  episodes[index],
+                  onChanged: _reload,
+                ),
+              ),
+            ),
+          ),
+        },
+      ],
+    );
+  }
+
+  /// How many of [season]'s episodes the user watched of how many, or how many it has.
+  String? _seasonCount(BuildContext context, MediaItem season) => switch ((
+    season.watched,
+    season.episodes,
+  )) {
+    (final watched?, final episodes?) => context.t('media.season_watched', {
+      'watched': context.number(watched),
+      'episodes': context.number(episodes),
+    }),
+    (null, final episodes?) => context.plural('media.episode_count', episodes),
+    _ => null,
+  };
 }
 
 /// An episode's title as its row and its screen show it: its number in the season first, where it
@@ -253,7 +437,7 @@ String episodeTitle(BuildContext context, MediaItem episode) =>
     };
 
 /// An episode in its season's list: its picture with how far the user watched it, its number and
-/// title, and how long it runs; tapped as one button.
+/// title, and how long it runs; tapped as one button, long-pressed for its menu.
 class EpisodeRow extends StatelessWidget {
   const EpisodeRow({
     super.key,
@@ -261,12 +445,16 @@ class EpisodeRow extends StatelessWidget {
     required this.recordId,
     required this.episode,
     required this.onTap,
+    this.onLongPress,
   });
 
   final MediaServersController mediaServers;
   final String recordId;
   final MediaItem episode;
   final VoidCallback onTap;
+
+  /// What a long press, or a secondary click, does: its menu.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -278,6 +466,8 @@ class EpisodeRow extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
+          onSecondaryTap: onLongPress,
           borderRadius: BorderRadius.circular(Radii.card),
           child: Padding(
             padding: const EdgeInsets.all(Spacing.small),

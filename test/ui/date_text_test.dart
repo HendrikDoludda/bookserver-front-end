@@ -64,4 +64,13 @@ void main() {
 
     expect(dateTimeText(context, afternoon.toUtc()), 'Dec 6, 2026 2:03 PM');
   });
+
+  testWidgets(
+    'a release day kept at midnight UTC is that day on any clock, west of Greenwich too',
+    (tester) async {
+      final context = await contextFor(tester);
+      expect(dayText(context, DateTime.utc(2016, 11, 11)), 'Nov 11, 2016');
+      expect(dayText(context, DateTime(2016, 11, 11)), 'Nov 11, 2016');
+    },
+  );
 }

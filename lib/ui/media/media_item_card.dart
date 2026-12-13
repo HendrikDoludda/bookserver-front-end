@@ -23,6 +23,7 @@ class MediaItemCard extends StatelessWidget {
     required this.item,
     required this.onTap,
     this.detail,
+    this.onLongPress,
   });
 
   final MediaServersController mediaServers;
@@ -32,6 +33,9 @@ class MediaItemCard extends StatelessWidget {
   final MediaItem item;
   final VoidCallback onTap;
   final String? detail;
+
+  /// What a long press, or a secondary click, does: its menu.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) => CoverCard(
@@ -47,5 +51,6 @@ class MediaItemCard extends StatelessWidget {
     finished: item.played,
     finishedLabel: context.t('media.watched'),
     onTap: onTap,
+    onLongPress: onLongPress,
   );
 }

@@ -10,11 +10,13 @@ import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/media_kit_engine.dart';
 import 'package:bookserver/ui/player/player_controller.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
+import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A movie or an episode playing from [start]: the video under the player's own controls, or why
-/// it doesn't play with Try again.
+/// it doesn't play with Try again. Next episode plays on in it; closing it answers the last item
+/// played.
 class VideoPlayerScreen extends StatefulWidget {
   const VideoPlayerScreen({
     super.key,
@@ -45,6 +47,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     recordId: widget.record.id,
     details: widget.details,
     engine: (VideoPlayerScreen.engineForTests ?? MediaKitEngine.new)(),
+    volume: PreferencesScope.read(context).preferences.videoVolume,
   );
 
   @override
@@ -61,31 +64,42 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.details.item;
-    final episode = item.kind == MediaItemKind.episode;
-    final title = episode ? item.showTitle ?? item.title : item.title;
-    final subheading = episode ? episodeTitle(context, item) : null;
-    return Theme(
-      data: darkTheme,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: ListenableBuilder(
-          listenable: _player,
-          builder: (context, _) => switch (_player.problem) {
-            final problem? => _Problem(
-              title: title,
-              problem: problem,
-              onRetry: _player.retry,
-            ),
-            null => _player.engine.view(
-              (view) => PlayerControls(
-                player: _player,
-                view: view,
-                title: title,
-                subheading: subheading,
-              ),
-            ),
-          },
+    // Any route type: a caller that doesn't need the item pushes a void route.
+    return PopScope<Object?>(
+      // Closing answers the item playing, which Next episode may have changed.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.of(context).pop(_player.item);
+        }
+      },
+      child: Theme(
+        data: darkTheme,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: ListenableBuilder(
+            listenable: _player,
+            builder: (context, _) {
+              final item = _player.item;
+              final episode = item.kind == MediaItemKind.episode;
+              final title = episode ? item.showTitle ?? item.title : item.title;
+              return switch (_player.problem) {
+                final problem? => _Problem(
+                  title: title,
+                  problem: problem,
+                  onRetry: _player.retry,
+                ),
+                null => _player.engine.view(
+                  (view) => PlayerControls(
+                    player: _player,
+                    view: view,
+                    title: title,
+                    subheading: episode ? episodeTitle(context, item) : null,
+                  ),
+                ),
+              };
+            },
+          ),
         ),
       ),
     );

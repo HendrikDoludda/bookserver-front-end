@@ -11,8 +11,13 @@ import 'package:material_ui/material_ui.dart';
 /// media_kit's does.
 class FakeVideoEngine implements VideoEngine {
   /// Every call, as `open <path> at <seconds>`, `play`, `pause`, `seek <seconds>`,
-  /// `audio <number>`, `subtitle <number or off>`, `subtitle file <path>` or `dispose`.
+  /// `audio <number>`, `subtitle <number or off>`, `subtitle file <path>`, `volume <level>`,
+  /// `rate <rate>`, `audio delay <milliseconds>`, `subtitle delay <milliseconds>`,
+  /// `preview open <path>`, `preview show <seconds>`, `preview dispose` or `dispose`.
   final calls = <String>[];
+
+  /// What [info] answers.
+  DecodeInfo? decoding;
 
   final _status = ValueNotifier(const EngineStatus());
 
@@ -104,7 +109,41 @@ class FakeVideoEngine implements VideoEngine {
   }) async => calls.add('subtitle file $path');
 
   @override
+  Future<void> setVolume(double volume) async => calls.add('volume $volume');
+
+  @override
+  Future<void> setRate(double rate) async => calls.add('rate $rate');
+
+  @override
+  Future<void> setAudioDelay(Duration delay) async =>
+      calls.add('audio delay ${delay.inMilliseconds}');
+
+  @override
+  Future<void> setSubtitleDelay(Duration delay) async =>
+      calls.add('subtitle delay ${delay.inMilliseconds}');
+
+  @override
+  Future<DecodeInfo?> info() async => decoding;
+
+  @override
   Widget view(PlayerControlsBuilder controls) => _FakeVideo(controls: controls);
+
+  /// While true, a preview's [FramePreview.show] waits for [showPreviews].
+  var holdPreviews = false;
+  var _previewsHeld = Completer<void>();
+
+  /// Lets the previews held go on.
+  void showPreviews() {
+    holdPreviews = false;
+    _previewsHeld.complete();
+    _previewsHeld = Completer<void>();
+  }
+
+  @override
+  FramePreview preview(String path, PlayerFetch fetch) {
+    calls.add('preview open $path');
+    return _FakePreview(this);
+  }
 
   @override
   Future<void> dispose() async {
@@ -164,4 +203,32 @@ class _FakeView implements VideoView {
       ),
     );
   }
+}
+
+class _FakePreview implements FramePreview {
+  _FakePreview(this.engine);
+
+  final FakeVideoEngine engine;
+
+  @override
+  Future<void> show(Duration position) async {
+    engine.calls.add('preview show ${position.inSeconds}');
+    if (engine.holdPreviews) {
+      await engine._previewsHeld.future;
+    }
+  }
+
+  @override
+  Widget view() => const FakePreviewPicture();
+
+  @override
+  Future<void> dispose() async => engine.calls.add('preview dispose');
+}
+
+/// What a fake preview shows in the seek bar's bubble.
+class FakePreviewPicture extends StatelessWidget {
+  const FakePreviewPicture({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

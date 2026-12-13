@@ -18,4 +18,13 @@ class PreferencesScope extends InheritedNotifier<PreferencesController> {
     }
     return scope.notifier!;
   }
+
+  /// The controller without rebuilding when it changes: for `initState` and for callbacks.
+  static PreferencesController read(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<PreferencesScope>();
+    if (scope == null) {
+      throw FlutterError('No PreferencesScope above this widget.');
+    }
+    return scope.notifier!;
+  }
 }

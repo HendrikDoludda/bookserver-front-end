@@ -217,7 +217,10 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
-  Future<List<MediaItem>> items(MediaLibrary library) async {
+  Future<List<MediaItem>> items(
+    MediaLibrary library, {
+    MediaListing listing = const MediaListing(),
+  }) async {
     final route = switch (dialect) {
       JellyfinDialect.jellyfin => '/Items',
       JellyfinDialect.emby => '/Users/$_userId/Items',
@@ -234,11 +237,23 @@ class JellyfinServer implements MediaServer {
                 ? 'Movie'
                 : 'Series',
             'recursive': 'true',
-            'sortBy': 'SortName',
-            'sortOrder': 'Ascending',
+            // Ties fall back to the name, as the server's own apps break them.
+            'sortBy': switch (listing.order) {
+              MediaOrder.name => 'SortName',
+              MediaOrder.year => 'ProductionYear,SortName',
+              MediaOrder.added => 'DateCreated,SortName',
+              MediaOrder.rating => 'CommunityRating,SortName',
+            },
+            'sortOrder': listing.descending ? 'Descending' : 'Ascending',
+            'filters': ?switch (listing.watched) {
+              WatchedFilter.all => null,
+              WatchedFilter.unwatched => 'IsUnplayed',
+              WatchedFilter.watched => 'IsPlayed',
+            },
+            'genreIds': ?listing.genre?.id,
             'startIndex': '$start',
             'limit': '$_pageSize',
-            'fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount',
+            'fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount,SortName',
             'enableImageTypes': 'Primary',
             'imageTypeLimit': '1',
             'enableUserData': 'true',
@@ -258,6 +273,19 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaGenre>> genres(MediaLibrary library) async {
+    final answer = await _get(
+      '/Genres',
+      query: _named({'parentId': library.id, 'userId': _userId}),
+    );
+    return [
+      for (final genre in _itemsOf(answer))
+        if (genre case {'Id': String id, 'Name': String name})
+          MediaGenre(id: id, name: name),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  @override
   Future<List<MediaItem>> seasons(MediaItem show) async {
     final answer = await _get(
       '/Shows/${show.id}/Seasons',
@@ -270,15 +298,22 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
-  Future<List<MediaItem>> episodes(MediaItem season) async {
-    final show =
-        season.showId ?? (throw ArgumentError('A season without its show.'));
+  Future<List<MediaItem>> episodes(MediaItem season) => _episodes(
+    season.showId ?? (throw ArgumentError('A season without its show.')),
+    seasonId: season.id,
+  );
+
+  @override
+  Future<List<MediaItem>> allEpisodes(MediaItem show) => _episodes(show.id);
+
+  /// Show [showId]'s episodes, all of them or [seasonId]'s.
+  Future<List<MediaItem>> _episodes(String showId, {String? seasonId}) async {
     final answer = await _get(
-      '/Shows/$show/Episodes',
+      '/Shows/$showId/Episodes',
       query: {
         ...dialect.user(_userId),
         ..._named({
-          'seasonId': season.id,
+          'seasonId': ?seasonId,
           'enableUserData': 'true',
           'fields': 'RunTimeTicks',
         }),
@@ -286,6 +321,37 @@ class JellyfinServer implements MediaServer {
     );
     return _itemsOf(answer).map(_item).nonNulls.toList();
   }
+
+  @override
+  Future<MediaItem?> nextUp(MediaItem show) async {
+    final answer = await _get(
+      '/Shows/NextUp',
+      query: {
+        ...dialect.user(_userId),
+        ..._named({
+          'seriesId': show.id,
+          'enableUserData': 'true',
+          'fields': 'RunTimeTicks',
+          'limit': '1',
+        }),
+      },
+    );
+    return _itemsOf(answer).map(_item).nonNulls.firstOrNull;
+  }
+
+  @override
+  Future<void> setPlayed(MediaItem item, {required bool played}) => _send(
+    played ? 'POST' : 'DELETE',
+    switch (dialect) {
+      JellyfinDialect.jellyfin => '/UserPlayedItems/${item.id}',
+      JellyfinDialect.emby => '/Users/$_userId/PlayedItems/${item.id}',
+    },
+    query: dialect == JellyfinDialect.jellyfin
+        ? dialect.user(_userId)
+        : const {},
+    // Emby was recorded taking its POST with a JSON body, as its own apps send it.
+    body: dialect == JellyfinDialect.emby && played ? const {} : null,
+  );
 
   @override
   Future<MediaDetails> details(MediaItem item) async {
@@ -614,6 +680,9 @@ class JellyfinServer implements MediaServer {
       path: path,
       headers: _signIn,
       transcoding: !direct,
+      conversionReasons: direct
+          ? const {}
+          : _conversionReasons(source['TranscodeReasons'], path),
       sessionId: sessionId,
       sourceId: sourceId,
       length: switch (source['RunTimeTicks']) {
@@ -672,6 +741,7 @@ class JellyfinServer implements MediaServer {
             _ => null,
           },
           place: place,
+          name: _text(stream['Title']),
           codec: _text(stream['Codec']),
           channels: _int(stream['Channels']),
           isDefault: stream['IsDefault'] == true,
@@ -682,6 +752,27 @@ class JellyfinServer implements MediaServer {
       );
     }
     return tracks;
+  }
+
+  /// The reasons for a conversion the source lists, or its address names: Jellyfin and Emby name
+  /// them by the limit of the player's they meet, such as `ContainerBitrateExceedsLimit`.
+  static Set<ConversionReason> _conversionReasons(Object? listed, String path) {
+    final names = [
+      if (listed case final List<Object?> listed) ...listed.whereType<String>(),
+      ...?Uri.tryParse(path)?.queryParameters['TranscodeReasons']?.split(','),
+    ];
+    return {
+      for (final name in names)
+        ?switch (name) {
+          _ when name.contains('Bitrate') => ConversionReason.quality,
+          _ when name.startsWith('Container') => ConversionReason.container,
+          _ when name.startsWith('Subtitle') => ConversionReason.subtitle,
+          _ when name.contains('Audio') => ConversionReason.audio,
+          _ when name.contains('Video') || name.startsWith('RefFrames') =>
+            ConversionReason.video,
+          _ => null,
+        },
+    };
   }
 
   TrackPlace _fileOrNew(Map<String, Object?> stream) =>
@@ -830,6 +921,7 @@ class JellyfinServer implements MediaServer {
         id: id,
         kind: kind,
         title: title,
+        sortTitle: _text(json['SortName']),
         year: _int(json['ProductionYear']),
         number: _int(json['IndexNumber']),
         season: _int(json['ParentIndexNumber']),

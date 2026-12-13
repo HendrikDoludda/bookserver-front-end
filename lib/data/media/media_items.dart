@@ -42,11 +42,15 @@ class MediaItem {
     this.watched,
     this.episodes,
     this.image,
+    this.sortTitle,
   });
 
   final String id;
   final MediaItemKind kind;
   final String title;
+
+  /// The title the server sorts it by — "Matrix" for "The Matrix" — where it sends one apart.
+  final String? sortTitle;
   final int? year;
 
   /// A season's or an episode's number.
@@ -91,6 +95,69 @@ class MediaItem {
     };
     return done > 0 && done < all ? done / all : null;
   }
+}
+
+/// What a library's items are ordered by.
+enum MediaOrder {
+  name(startsDescending: false),
+  year(startsDescending: true),
+  added(startsDescending: true),
+  rating(startsDescending: true);
+
+  const MediaOrder({required this.startsDescending});
+
+  /// Whether a new choice of it runs from the end: the newest, the best rated first.
+  final bool startsDescending;
+}
+
+/// Which of a library's items show, by whether the user watched them.
+enum WatchedFilter { all, unwatched, watched }
+
+/// A genre of a library's items, which a listing can keep to.
+@immutable
+class MediaGenre {
+  const MediaGenre({required this.id, required this.name});
+
+  /// The server's id for it, which a listing asks by.
+  final String id;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is MediaGenre && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// How a library's items are asked for: in [order], from the end when [descending], and only
+/// those [watched] and [genre] keep.
+@immutable
+class MediaListing {
+  const MediaListing({
+    this.order = MediaOrder.name,
+    this.descending = false,
+    this.watched = WatchedFilter.all,
+    this.genre,
+  });
+
+  final MediaOrder order;
+  final bool descending;
+  final WatchedFilter watched;
+  final MediaGenre? genre;
+
+  /// Whether a filter leaves items out.
+  bool get filtered => watched != WatchedFilter.all || genre != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MediaListing &&
+      other.order == order &&
+      other.descending == descending &&
+      other.watched == watched &&
+      other.genre == genre;
+
+  @override
+  int get hashCode => Object.hash(order, descending, watched, genre);
 }
 
 /// A stretch the player offers to skip.
@@ -324,6 +391,7 @@ class PlaybackTrack {
     required this.title,
     required this.place,
     this.language,
+    this.name,
     this.codec,
     this.channels,
     this.isDefault = false,
@@ -337,6 +405,9 @@ class PlaybackTrack {
   final String title;
   final String? language;
   final TrackPlace place;
+
+  /// The track's own name in the file, such as Commentary; null when it has none.
+  final String? name;
 
   /// Its format as the server names it, such as AC3 or SRT.
   final String? codec;
@@ -357,6 +428,24 @@ class PlaybackTrack {
   final bool isExternal;
 }
 
+/// Why a server converts an item rather than sending its file as it is.
+enum ConversionReason {
+  /// The quality chosen is lower than the file's.
+  quality,
+
+  /// The player doesn't read the file's container.
+  container,
+
+  /// Nor its video.
+  video,
+
+  /// Nor the audio track chosen.
+  audio,
+
+  /// A subtitle the player can't show goes into the picture.
+  subtitle,
+}
+
 /// What the server tells the player about an item's playing.
 enum PlaybackEvent { started, progress, paused, stopped }
 
@@ -370,6 +459,7 @@ class Playback {
     required this.path,
     required this.headers,
     required this.transcoding,
+    this.conversionReasons = const {},
     required this.sessionId,
     this.sourceId,
     this.length,
@@ -391,6 +481,9 @@ class Playback {
 
   /// Whether the server converts the item for the player, rather than sending its file.
   final bool transcoding;
+
+  /// Why it converts, as far as the server or the adapter says.
+  final Set<ConversionReason> conversionReasons;
 
   /// The server's id for the session, which its reports name.
   final String sessionId;

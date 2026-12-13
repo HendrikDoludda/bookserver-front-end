@@ -41,6 +41,22 @@ class EngineStatus {
       Object.hash(position, length, playing, buffering, completed, failed);
 }
 
+/// What the engine decodes of the stream playing: the picture's size, the codec and the hardware
+/// that decodes it.
+@immutable
+class DecodeInfo {
+  const DecodeInfo({this.width, this.height, this.codec, this.hardware});
+
+  final int? width;
+  final int? height;
+
+  /// The video codec as libmpv names it, such as hevc.
+  final String? codec;
+
+  /// The hardware decoder, such as videotoolbox; null when it decodes in software.
+  final String? hardware;
+}
+
 /// The video under the controls, in place or filling the screen.
 abstract interface class VideoView {
   /// Whether the controls at [context] are those over the full screen.
@@ -87,8 +103,40 @@ abstract interface class VideoEngine {
     String? language,
   });
 
+  /// Sets the sound's level, from 0, silent, to 1, as loud as the stream is.
+  Future<void> setVolume(double volume);
+
+  /// Plays at [rate] times the normal speed.
+  Future<void> setRate(double rate);
+
+  /// Plays the sound [delay] after the picture, or before it when negative; it holds for the
+  /// streams opened after.
+  Future<void> setAudioDelay(Duration delay);
+
+  /// Shows the subtitles [delay] after their time, or before it when negative; it holds for the
+  /// streams opened after.
+  Future<void> setSubtitleDelay(Duration delay);
+
+  /// What it decodes of the stream playing; null before a picture comes.
+  Future<DecodeInfo?> info();
+
   /// The video, with the controls [controls] builds over it.
   Widget view(PlayerControlsBuilder controls);
+
+  /// A second engine on [path], which [fetch] answers, for the pictures the seek bar shows.
+  FramePreview preview(String path, PlayerFetch fetch);
+
+  Future<void> dispose();
+}
+
+/// A silent engine on the stream playing that shows one picture: the one at a place on the seek
+/// bar. It reads only what that picture needs, and goes to the keyframe before a place.
+abstract interface class FramePreview {
+  /// Shows the picture at [position] of the stream, or at the keyframe before it.
+  Future<void> show(Duration position);
+
+  /// The picture it shows.
+  Widget view();
 
   Future<void> dispose();
 }

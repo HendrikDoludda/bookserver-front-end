@@ -16,27 +16,39 @@ class PlayerFailed implements Exception {
   String toString() => 'PlayerFailed()';
 }
 
-/// One item playing: the session the server gives it, the tracks chosen, the engine playing its
-/// stream and the reports on it. A track the stream doesn't carry, and a subtitle to take out of
-/// the picture, take a new session at the same place.
+/// One item playing: the session the server gives it, the tracks chosen, the sound level, the
+/// engine playing its stream and the reports on it. A track the stream doesn't carry, and a
+/// subtitle to take out of the picture, take a new session at the same place.
 class PlayerController extends ChangeNotifier {
   PlayerController({
     required this.mediaServers,
     required this.recordId,
-    required this.details,
+    required this._details,
     required this.engine,
     this.reportEvery = const Duration(seconds: 10),
+    this._volume = 1,
   }) {
     engine.status.addListener(_onStatus);
   }
 
   final MediaServersController mediaServers;
   final String recordId;
-  final MediaDetails details;
   final VideoEngine engine;
   final Duration reportEvery;
 
+  /// The item playing, which Next episode changes.
+  MediaDetails get details => _details;
+  MediaDetails _details;
+
   MediaItem get item => details.item;
+
+  /// The episode after the one playing in its show, once the server named it; null for a movie,
+  /// the last episode, and until the show's episodes are in.
+  MediaItem? get nextEpisode => _nextEpisode;
+  MediaItem? _nextEpisode;
+
+  /// The item's chapters as its server lists them, in order.
+  List<MediaChapter> get chapters => details.chapters;
 
   /// The session playing; null until the server gives the first.
   Playback? get playback => _playback;
@@ -79,11 +91,143 @@ class PlayerController extends ChangeNotifier {
         null => null,
       };
 
+  /// The sound level, from 0 to 1, kept while muted for unmuting.
+  double get volume => _volume;
+  double _volume;
+  bool get muted => _muted;
+  var _muted = false;
+
+  /// Whether nothing is heard: muted, or the level at 0.
+  bool get silent => _muted || _volume == 0;
+
+  /// What unmuting a level of 0 sets: unmuting to nothing would stay silent, and half is heard
+  /// without a blast.
+  static const unmutedLevel = 0.5;
+
+  /// How much later than the picture the sound plays, and the subtitles show; earlier when
+  /// negative. They hold while the player is open, new sessions too, as libmpv keeps them across
+  /// streams.
+  Duration get audioDelay => _audioDelay;
+  var _audioDelay = Duration.zero;
+  Duration get subtitleDelay => _subtitleDelay;
+  var _subtitleDelay = Duration.zero;
+
+  /// How fast it plays, 1 the normal speed. It holds while the player is open, new sessions too,
+  /// as libmpv keeps it across streams.
+  double get rate => _rate;
+  var _rate = 1.0;
+
+  /// The furthest an offset goes either way, and its step.
+  static const maxDelay = Duration(seconds: 10);
+  static const delayStep = Duration(milliseconds: 100);
+
+  /// The seek bar's pictures: a second engine on the file the server sends as it is, made on the
+  /// first ask and closed with its session; none for a stream the server converts.
+  FramePreview? get preview => _preview;
+  FramePreview? _preview;
+
+  /// The place the preview shows a picture of, once it has shown one.
+  final previewShown = ValueNotifier<Duration?>(null);
+
+  /// The place to show next, while the preview still goes to another.
+  Duration? _previewWanted;
+  var _previewBusy = false;
+
+  /// Whether the seek bar can show pictures of the stream playing.
+  bool get previews {
+    final playback = _playback;
+    return playback != null && !playback.transcoding && !_opening;
+  }
+
   List<PlaybackTrack> get audio => _playback?.audio ?? const [];
   List<PlaybackTrack> get subtitles => _playback?.subtitles ?? const [];
 
   /// Plays the item from [at].
-  Future<void> start(Duration at) => _open(at);
+  Future<void> start(Duration at) async {
+    unawaited(_findNext());
+    // The engine starts at full sound, and keeps a level it is given across streams.
+    if (_volume != 1) {
+      await engine.setVolume(_volume);
+    }
+    await _open(at);
+  }
+
+  /// Plays [details]' item in place of the one playing, from [at]: the same engine, so full
+  /// screen, the sound, the speed and the offsets stay; the old session stops where it is.
+  Future<void> switchTo(MediaDetails details, {Duration at = Duration.zero}) {
+    _details = details;
+    _nextEpisode = null;
+    unawaited(_findNext());
+    return _open(at);
+  }
+
+  /// Plays the next episode, from where the user stopped in it unless they watched it.
+  Future<void> playNext() async {
+    final next = _nextEpisode;
+    if (next == null || _opening) {
+      return;
+    }
+    _opening = true;
+    notifyListeners();
+    final opens = _opens;
+    final MediaDetails details;
+    try {
+      details = await mediaServers.ask(
+        recordId,
+        (server) => server.details(next),
+      );
+    } on Exception catch (error) {
+      if (!_disposed && opens == _opens) {
+        _opening = false;
+        _problem = error;
+        notifyListeners();
+      }
+      return;
+    }
+    if (_disposed) {
+      return;
+    }
+    if (opens != _opens) {
+      // Another item took its place meanwhile, and opens it itself.
+      return;
+    }
+    final place = details.item.position;
+    await switchTo(
+      details,
+      at: !details.item.played && place != null ? place : Duration.zero,
+    );
+  }
+
+  /// Asks the server for the episode after the one playing.
+  Future<void> _findNext() async {
+    final episode = item;
+    final showId = episode.showId;
+    if (episode.kind != MediaItemKind.episode || showId == null) {
+      return;
+    }
+    final List<MediaItem> episodes;
+    try {
+      episodes = await mediaServers.ask(
+        recordId,
+        (server) => server.allEpisodes(
+          MediaItem(
+            id: showId,
+            kind: MediaItemKind.show,
+            title: episode.showTitle ?? '',
+          ),
+        ),
+      );
+    } on Exception {
+      // Without it, the episode ends as a movie does.
+      return;
+    }
+    final at = episodes.indexWhere((other) => other.id == episode.id);
+    if (_disposed || item.id != episode.id || at < 0) {
+      return;
+    }
+    _nextEpisode = episodes.elementAtOrNull(at + 1);
+    notifyListeners();
+  }
 
   /// Asks for a session again where the last one stopped.
   Future<void> retry() => _open(
@@ -101,6 +245,7 @@ class PlayerController extends ChangeNotifier {
   }) async {
     final open = ++_opens;
     _at = at;
+    _closePreview();
     _reports?.stop(position);
     _reports = null;
     _opening = true;
@@ -257,6 +402,59 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Has the preview show the picture at [at] in the item. While it still goes to another place,
+  /// only the latest asked for follows.
+  Future<void> previewAt(Duration at) async {
+    final playback = _playback;
+    if (!previews || playback == null) {
+      return;
+    }
+    final preview = _preview ??= engine.preview(
+      playback.path,
+      _previewFetchFor(playback),
+    );
+    _previewWanted = at;
+    if (_previewBusy) {
+      return;
+    }
+    _previewBusy = true;
+    try {
+      while (_previewWanted != null && identical(_preview, preview)) {
+        final wanted = _previewWanted!;
+        _previewWanted = null;
+        await preview.show(wanted);
+        if (identical(_preview, preview)) {
+          previewShown.value = wanted;
+        }
+      }
+    } on Exception {
+      // A picture that doesn't come leaves the bubble with its time alone.
+      if (identical(_preview, preview)) {
+        _closePreview();
+      }
+    } finally {
+      _previewBusy = false;
+    }
+  }
+
+  /// Fetches the preview's parts as the session's own, without a failure counting as the video's.
+  PlayerFetch _previewFetchFor(Playback playback) =>
+      (method, path, {String? range, Future<void>? abort}) => mediaServers.ask(
+        recordId,
+        (server) =>
+            server.fetch(playback, method, path, range: range, abort: abort),
+      );
+
+  void _closePreview() {
+    final preview = _preview;
+    _preview = null;
+    _previewWanted = null;
+    previewShown.value = null;
+    if (preview != null) {
+      unawaited(preview.dispose());
+    }
+  }
+
   /// Goes to [at] in the item.
   Future<void> seek(Duration at) {
     final offset = _playback?.offset ?? Duration.zero;
@@ -269,6 +467,67 @@ class PlayerController extends ChangeNotifier {
 
   /// Goes [by] forward, or back for a negative one.
   Future<void> seekBy(Duration by) => seek(position + by);
+
+  /// Sets the sound level from 0 to 1, to a whole percent, and unmutes.
+  Future<void> setVolume(double level) {
+    _volume = (level.clamp(0, 1) * 100).round() / 100;
+    _muted = false;
+    notifyListeners();
+    return engine.setVolume(_volume);
+  }
+
+  /// Mutes, or unmutes at the level before.
+  Future<void> toggleMute() {
+    if (silent) {
+      _muted = false;
+      if (_volume == 0) {
+        _volume = unmutedLevel;
+      }
+    } else {
+      _muted = true;
+    }
+    notifyListeners();
+    return engine.setVolume(_muted ? 0 : _volume);
+  }
+
+  /// Plays at [rate] times the normal speed.
+  Future<void> setRate(double rate) {
+    _rate = rate;
+    notifyListeners();
+    return engine.setRate(rate);
+  }
+
+  /// What the device decodes of the stream playing; null before a picture comes.
+  Future<DecodeInfo?> decodeInfo() => engine.info();
+
+  /// Plays the sound [delay] later than the picture, earlier when negative.
+  Future<void> setAudioDelay(Duration delay) {
+    _audioDelay = _delay(delay);
+    notifyListeners();
+    return engine.setAudioDelay(_audioDelay);
+  }
+
+  /// Shows the subtitles [delay] later than the picture, earlier when negative.
+  Future<void> setSubtitleDelay(Duration delay) {
+    _subtitleDelay = _delay(delay);
+    notifyListeners();
+    return engine.setSubtitleDelay(_subtitleDelay);
+  }
+
+  /// [delay] within [maxDelay] either way, to a whole [delayStep].
+  static Duration _delay(Duration delay) {
+    final step = delayStep.inMilliseconds;
+    final max = maxDelay.inMilliseconds;
+    final steps = (delay.inMilliseconds.clamp(-max, max) / step).round();
+    return Duration(milliseconds: steps * step);
+  }
+
+  /// The subtitle showing, if the server doesn't draw it into the picture: only such a subtitle
+  /// can show earlier or later.
+  PlaybackTrack? get movableSubtitle {
+    final track = _track(subtitles, _subtitleIndex);
+    return track?.place is InPicture ? null : track;
+  }
 
   /// Plays [track] as the sound.
   Future<void> chooseAudio(PlaybackTrack track) async {
@@ -342,6 +601,8 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _closePreview();
+    previewShown.dispose();
     engine.status.removeListener(_onStatus);
     _reports?.stop(position);
     unawaited(engine.dispose());

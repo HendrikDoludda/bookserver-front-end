@@ -1,6 +1,7 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/sidebar_scaffold.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,8 +58,7 @@ class ListScreen<T> extends StatefulWidget {
   /// More app bar buttons, after Reload.
   final List<Widget> actions;
 
-  /// A panel beside the list from [Breakpoints.sidebarBeside] wide, shown until its button hides
-  /// it; narrower, a drawer its button opens over the list.
+  /// A panel beside the list, as [SidebarScaffold] lays it.
   final Widget? sidebar;
 
   /// Loads the list again whenever it notifies, as Reload does: the list on screen stays until
@@ -78,7 +78,6 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
   var _loading = true;
   List<T>? _items;
   String? _errorKey;
-  var _sidebarShown = true;
 
   /// Counts the loads asked for: an answer to any but the last one is out of date.
   var _loads = 0;
@@ -134,11 +133,20 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final sidebar = widget.sidebar;
-    final beside =
-        MediaQuery.sizeOf(context).width >= Breakpoints.sidebarBeside;
-    final list = Stack(
+  Widget build(BuildContext context) => SidebarScaffold(
+    title: widget.title,
+    actions: [
+      if (widget.reloadInAppBar)
+        // A button rather than pull-to-refresh, which a mouse can't do.
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: context.t(widget.reloadKey),
+          onPressed: _loading ? null : _reload,
+        ),
+      ...widget.actions,
+    ],
+    sidebar: widget.sidebar,
+    body: Stack(
       fit: StackFit.expand,
       children: [
         _content(context),
@@ -148,56 +156,7 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
             child: LinearProgressIndicator(),
           ),
       ],
-    );
-    return Scaffold(
-      appBar: AppBar(
-        leading: sidebar == null ? null : _sidebarButtons(context, beside),
-        leadingWidth: sidebar == null
-            ? null
-            : 2 * kMinInteractiveDimension + Spacing.small,
-        title: Text(widget.title),
-        actions: [
-          if (widget.reloadInAppBar)
-            // A button rather than pull-to-refresh, which a mouse can't do.
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: context.t(widget.reloadKey),
-              onPressed: _loading ? null : _reload,
-            ),
-          ...widget.actions,
-        ],
-      ),
-      drawer: sidebar != null && !beside ? Drawer(child: sidebar) : null,
-      // Only the button opens the drawer: on iOS a drag from the left edge goes back.
-      drawerEnableOpenDragGesture: false,
-      body: sidebar != null && beside && _sidebarShown
-          ? Row(
-              children: [
-                SizedBox(width: Widths.sidebar, child: sidebar),
-                const VerticalDivider(),
-                Expanded(child: list),
-              ],
-            )
-          : list,
-    );
-  }
-
-  /// Back, and the sidebar's button beside it: with a drawer, the app bar would otherwise show the
-  /// drawer's button in place of Back.
-  Widget _sidebarButtons(BuildContext context, bool beside) => Row(
-    mainAxisAlignment: MainAxisAlignment.end,
-    children: [
-      if (Navigator.of(context).canPop()) const BackButton(),
-      Builder(
-        builder: (context) => IconButton(
-          icon: const Icon(Icons.menu),
-          tooltip: context.t('menu.libraries'),
-          onPressed: beside
-              ? () => setState(() => _sidebarShown = !_sidebarShown)
-              : () => Scaffold.of(context).openDrawer(),
-        ),
-      ),
-    ],
+    ),
   );
 
   Widget _content(BuildContext context) {

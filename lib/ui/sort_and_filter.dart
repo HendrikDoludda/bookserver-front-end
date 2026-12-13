@@ -1,5 +1,6 @@
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/library_type.dart';
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
@@ -80,6 +81,24 @@ Future<void> showBookOptions(
     onOrder: onOrder,
     onDirection: onDirection,
     onRead: onRead,
+  ),
+);
+
+/// Shows the sort and filter sheet of a media library's movies or shows: [listing]'s order, its
+/// direction and its filters at once, the library's genres to keep to once [loadGenres] has them.
+/// Each choice goes to [onListing] as it is made; a new order runs the way it starts.
+Future<void> showMediaOptions(
+  BuildContext context, {
+  required MediaListing listing,
+  required Future<List<MediaGenre>> Function() loadGenres,
+  required ValueChanged<MediaListing> onListing,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  builder: (_) => _MediaOptions(
+    listing: listing,
+    loadGenres: loadGenres,
+    onListing: onListing,
   ),
 );
 
@@ -308,6 +327,135 @@ class _BookOptionsState extends State<_BookOptions> {
   }
 }
 
+class _MediaOptions extends StatefulWidget {
+  const _MediaOptions({
+    required this.listing,
+    required this.loadGenres,
+    required this.onListing,
+  });
+
+  final MediaListing listing;
+  final Future<List<MediaGenre>> Function() loadGenres;
+  final ValueChanged<MediaListing> onListing;
+
+  @override
+  State<_MediaOptions> createState() => _MediaOptionsState();
+}
+
+class _MediaOptionsState extends State<_MediaOptions> {
+  late var _listing = widget.listing;
+
+  /// The library's genres; null while they load.
+  List<MediaGenre>? _genres;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _reload() {
+    setState(() => _failed = false);
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final genres = await widget.loadGenres();
+      if (mounted) {
+        setState(() => _genres = genres);
+      }
+    } on Exception {
+      if (mounted) {
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  void _list({
+    MediaOrder? order,
+    bool? descending,
+    WatchedFilter? watched,
+    MediaGenre? genre,
+    bool anyGenre = false,
+  }) {
+    final listing = MediaListing(
+      order: order ?? _listing.order,
+      descending: descending ?? order?.startsDescending ?? _listing.descending,
+      watched: watched ?? _listing.watched,
+      genre: anyGenre ? genre : _listing.genre,
+    );
+    setState(() => _listing = listing);
+    widget.onListing(listing);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final genres = _genres;
+    return _Sheet(
+      children: [
+        _Ordering(
+          orders: _Choices<MediaOrder>(
+            titleKey: 'browse.sort_by',
+            values: MediaOrder.values,
+            labelOf: (order) => context.t(switch (order) {
+              MediaOrder.name => 'browse.sort_name',
+              MediaOrder.year => 'browse.sort_year',
+              MediaOrder.added => 'browse.sort_added',
+              MediaOrder.rating => 'media.sort_rating',
+            }),
+            chosen: _listing.order,
+            onChosen: (order) {
+              if (order != null) {
+                _list(order: order);
+              }
+            },
+          ),
+          direction: _listing.descending
+              ? SortDirection.descending
+              : SortDirection.ascending,
+          onDirection: (direction) =>
+              _list(descending: direction == SortDirection.descending),
+        ),
+        _Choices<WatchedFilter>(
+          titleKey: 'browse.show',
+          values: WatchedFilter.values,
+          labelOf: (watched) => context.t(switch (watched) {
+            WatchedFilter.all => 'browse.show_all',
+            WatchedFilter.unwatched => 'media.show_unwatched',
+            WatchedFilter.watched => 'media.show_watched',
+          }),
+          chosen: _listing.watched,
+          onChosen: (watched) {
+            if (watched != null) {
+              _list(watched: watched);
+            }
+          },
+        ),
+        if (_failed)
+          _NotLoaded(textKey: 'media.genres_not_loaded', onReload: _reload)
+        else if (genres == null)
+          const LinearProgressIndicator()
+        else if (genres.isNotEmpty)
+          _Choices<MediaGenre>(
+            titleKey: 'media.genre',
+            values: genres,
+            labelOf: (genre) => genre.name,
+            chosen: _listing.genre,
+            canUnselect: true,
+            onChosen: (genre) => _list(genre: genre, anyGenre: true),
+          ),
+        _ClearFilters(
+          onPressed: _listing.filtered
+              ? () => _list(watched: WatchedFilter.all, anyGenre: true)
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
 /// The [orders] to choose from, with the way the chosen one runs under them.
 class _Ordering extends StatelessWidget {
   const _Ordering({
@@ -444,11 +592,16 @@ class _Choices<T> extends StatelessWidget {
   );
 }
 
-/// Why the tags and authors aren't there, with Reload under it.
+/// Why the choices to filter by aren't there — the tags and authors, unless [textKey] says
+/// otherwise — with Reload under it.
 class _NotLoaded extends StatelessWidget {
-  const _NotLoaded({required this.onReload});
+  const _NotLoaded({
+    required this.onReload,
+    this.textKey = 'browse.filters_not_loaded',
+  });
 
   final VoidCallback onReload;
+  final String textKey;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -456,7 +609,7 @@ class _NotLoaded extends StatelessWidget {
     spacing: Spacing.small,
     children: [
       Text(
-        context.t('browse.filters_not_loaded'),
+        context.t(textKey),
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
       TextButton(onPressed: onReload, child: Text(context.t('browse.reload'))),

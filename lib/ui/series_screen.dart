@@ -15,12 +15,10 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_menu.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
-import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -105,27 +103,14 @@ class _SeriesScreenState extends State<SeriesScreen> {
         series.any((one) => one.initial == null)) {
       return grid;
     }
-    final onLeft =
-        isPhoneOrTablet() && preferences.handedness == Handedness.left;
-    final bar = SafeArea(
-      left: onLeft,
-      right: !onLeft,
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Spacing.small),
-        child: AToZBar(
-          firstIndex: _firstIndexIn(series),
-          onJump: _grid.jumpToIndex,
-          reversed: preferences.seriesDirection == SortDirection.descending,
-        ),
+    return BesideLetters(
+      grid: grid,
+      handedness: preferences.handedness,
+      bar: AToZBar(
+        firstIndex: _firstIndexIn(series),
+        onJump: _grid.jumpToIndex,
+        reversed: preferences.seriesDirection == SortDirection.descending,
       ),
-    );
-    return Row(
-      textDirection: TextDirection.ltr,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: onLeft
-          ? [bar, Expanded(child: grid)]
-          : [Expanded(child: grid), bar],
     );
   }
 

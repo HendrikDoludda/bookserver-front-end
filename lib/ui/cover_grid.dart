@@ -281,6 +281,7 @@ class CoverCard extends StatelessWidget {
     this.onLongPress,
     this.badge,
     this.finishedLabel,
+    this.button = true,
   });
 
   /// The cover, as wide as the card inside its border and padding.
@@ -289,6 +290,9 @@ class CoverCard extends StatelessWidget {
 
   /// What a tap does; null shows the card can't be tapped.
   final VoidCallback? onTap;
+
+  /// Whether the card is something to tap at all; a person in a cast isn't, and reads as text.
+  final bool button;
 
   /// One line under the name, such as how many books a series holds; its [CoverGrid] needs
   /// `withDetail`.
@@ -321,8 +325,8 @@ class CoverCard extends StatelessWidget {
     );
     return MergeSemantics(
       child: Semantics(
-        button: true,
-        enabled: onTap != null,
+        button: button,
+        enabled: button ? onTap != null : null,
         child: Material(
           color: colors.surfaceContainer,
           shape: shape,

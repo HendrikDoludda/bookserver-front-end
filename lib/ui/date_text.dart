@@ -5,6 +5,12 @@ import 'package:material_ui/material_ui.dart';
 String dateText(BuildContext context, DateTime time) =>
     MaterialLocalizations.of(context).formatShortDate(time.toLocal());
 
+/// A calendar [day] that the server keeps at midnight UTC — a release date — as [dateText]
+/// writes it, the same day on every device's clock.
+String dayText(BuildContext context, DateTime day) =>
+    MaterialLocalizations.of(context)
+        .formatShortDate(DateTime(day.year, day.month, day.day));
+
 /// [time]'s day as [dateText] writes it, then its time of day in the language's form — on a
 /// 24-hour clock wherever the device is set to one.
 String dateTimeText(BuildContext context, DateTime time) {
