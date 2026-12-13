@@ -228,6 +228,9 @@ class ManageServer {
       ('POST', ['directories', final id, 'scan']) => switch (directories
           .where((one) => '${one['id']}' == id)
           .firstOrNull) {
+        {'scanned': false} => jsonAnswer({
+          'error': 'directory_not_scanned',
+        }, 409),
         final folder? => _requestScan({
           'folders': [folder['path']],
         }),
@@ -671,10 +674,14 @@ class ManageServer {
     return http.Response('', 204);
   }
 
-  /// Adds the folder, and with `create_library` its library: named `library_name`, else after
-  /// the folder.
+  /// Adds the folder, scanned unless `scanned` is false, and with `create_library` its library:
+  /// named `library_name`, else after the folder. A folder that isn't scanned takes no library.
   http.Response _addDirectory(Map<String, Object?> body) {
     final path = body['path']! as String;
+    final scanned = body['scanned'] ?? true;
+    if (scanned == false && body['create_library'] == true) {
+      return jsonAnswer({'error': 'invalid_request'}, 400);
+    }
     Object? libraryId;
     if (body['create_library'] == true) {
       libraryId = _nextLibraryId++;
@@ -693,6 +700,7 @@ class ManageServer {
       'id': _nextDirectoryId++,
       'path': path,
       'library_id': libraryId,
+      'scanned': scanned,
     };
     directories.add(directory);
     return jsonAnswer(directory, 201);
@@ -880,11 +888,12 @@ const defaultProviders = [
 ];
 
 /// A folder as `GET /api/v1/directories` sends it.
-Map<String, Object?> directoryJson(int id, String path, {int? libraryId}) => {
-  'id': id,
-  'path': path,
-  'library_id': libraryId,
-};
+Map<String, Object?> directoryJson(
+  int id,
+  String path, {
+  int? libraryId,
+  bool scanned = true,
+}) => {'id': id, 'path': path, 'library_id': libraryId, 'scanned': scanned};
 
 /// The signed-in account of a [ManageServer], unless a test gives it others.
 const yourAccount = <String, Object?>{

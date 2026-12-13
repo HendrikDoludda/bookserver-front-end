@@ -202,6 +202,36 @@ void main() {
       },
     );
 
+    test('reads a media file, in a folder the server does not scan', () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer(
+          previewJson(
+            files: [
+              {
+                'name': 'Berserk (1997).mkv',
+                'kind': 'media',
+                'title': 'Berserk (1997).mkv',
+                'series': null,
+                'volume': null,
+                'chapter': null,
+              },
+            ],
+          ),
+        ),
+      );
+
+      final preview = await apiFor(server)
+          .preview('session-1', 5, folder: '', names: ['Berserk (1997).mkv']);
+
+      expect(
+        preview.files.single,
+        isA<AcceptedFile>()
+            .having((f) => f.kind, 'kind', UploadKind.media)
+            .having((f) => f.title, 'title', 'Berserk (1997).mkv')
+            .having((f) => f.series, 'series', isNull),
+      );
+    });
+
     test('a problem with the folder refuses the whole preview', () async {
       final server = FakeServer(
         (_) async => jsonAnswer({'error': 'folder_ambiguous'}, 409),

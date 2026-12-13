@@ -7,9 +7,10 @@ import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Adds a folder for the server to scan: its full path on the server, and whether it gets a library
-/// of its own — of the type chosen, named after the folder unless another name is typed. Adding
-/// closes the form with `true`.
+/// Adds a folder: its full path on the server, whether the server scans it for books — one it
+/// doesn't holds another media server's files, uploaded into it — and whether a scanned one gets a
+/// library of its own, of the type chosen, named after the folder unless another name is typed.
+/// Adding closes the form with `true`.
 class DirectoryFormScreen extends StatefulWidget {
   const DirectoryFormScreen({super.key, required this.session});
 
@@ -22,6 +23,7 @@ class DirectoryFormScreen extends StatefulWidget {
 class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
   final _path = TextEditingController();
   final _name = TextEditingController();
+  var _scanned = true;
   var _ownLibrary = true;
   var _type = LibraryType.books;
 
@@ -48,7 +50,8 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
   Future<void> _add() async {
     final path = _path.text;
     final name = _name.text.trim();
-    final type = _ownLibrary ? _type : null;
+    final scanned = _scanned;
+    final type = scanned && _ownLibrary ? _type : null;
     setState(() {
       _busy = true;
       _errorKey = null;
@@ -58,6 +61,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
         (api, token) => ManageApi(api).addDirectory(
           token,
           path: path,
+          scanned: scanned,
           libraryType: type,
           // Without one, the server names the library after the folder.
           libraryName: type != null && name.isNotEmpty ? name : null,
@@ -122,21 +126,37 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                   ),
                   const SizedBox(height: Spacing.medium),
                   SwitchListTile(
-                    value: _ownLibrary,
+                    value: _scanned,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(context.t('manage.own_library')),
+                    title: Text(context.t('manage.scan_for_books')),
                     subtitle: Text(
                       context.t(
-                        _ownLibrary
-                            ? 'manage.own_library_on'
-                            : 'manage.own_library_off',
+                        _scanned
+                            ? 'manage.scan_for_books_on'
+                            : 'manage.scan_for_books_off',
                       ),
                     ),
                     onChanged: _busy
                         ? null
-                        : (on) => setState(() => _ownLibrary = on),
+                        : (on) => setState(() => _scanned = on),
                   ),
-                  if (_ownLibrary) ...[
+                  if (_scanned)
+                    SwitchListTile(
+                      value: _ownLibrary,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.t('manage.own_library')),
+                      subtitle: Text(
+                        context.t(
+                          _ownLibrary
+                              ? 'manage.own_library_on'
+                              : 'manage.own_library_off',
+                        ),
+                      ),
+                      onChanged: _busy
+                          ? null
+                          : (on) => setState(() => _ownLibrary = on),
+                    ),
+                  if (_scanned && _ownLibrary) ...[
                     const SizedBox(height: Spacing.medium),
                     TextField(
                       controller: _name,
@@ -164,11 +184,13 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                           : (type) => setState(() => _type = type ?? _type),
                     ),
                   ],
-                  const SizedBox(height: Spacing.large),
-                  Text(
-                    context.t('manage.folder_scanned'),
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  if (_scanned) ...[
+                    const SizedBox(height: Spacing.large),
+                    Text(
+                      context.t('manage.folder_scanned'),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ],
               ),
             ),

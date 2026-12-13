@@ -9,10 +9,11 @@ import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/directory_form_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A folder the server scans, with the name of the library its series join; null for none.
+/// An added folder, with the name of the library its series join; null for none.
 typedef ListedDirectory = ({ManagedDirectory directory, String? libraryName});
 
-/// Every folder the server scans, to add or remove one, or to scan one now.
+/// Every added folder, to add or remove one, or to scan one now; a folder the server doesn't scan
+/// says so, and has no scan.
 class ManageDirectoriesScreen extends StatefulWidget {
   const ManageDirectoriesScreen({super.key, required this.session});
 
@@ -138,20 +139,22 @@ class _ManageDirectoriesScreenState extends State<ManageDirectoriesScreen> {
             ListTile(
               leading: const Icon(Icons.folder),
               title: Text(directory.path),
-              subtitle: Text(switch (libraryName) {
-                final name? => context.t('manage.folder_library', {
+              subtitle: Text(switch ((directory.scanned, libraryName)) {
+                (false, _) => context.t('manage.folder_not_scanned'),
+                (true, final name?) => context.t('manage.folder_library', {
                   'library': name,
                 }),
-                null => context.t('manage.folder_no_library'),
+                (true, null) => context.t('manage.folder_no_library'),
               }),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.sync),
-                    tooltip: context.t('manage.scan_now'),
-                    onPressed: _scanning ? null : () => _scan(directory),
-                  ),
+                  if (directory.scanned)
+                    IconButton(
+                      icon: const Icon(Icons.sync),
+                      tooltip: context.t('manage.scan_now'),
+                      onPressed: _scanning ? null : () => _scan(directory),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.remove_circle_outline),
                     tooltip: context.t('manage.remove'),

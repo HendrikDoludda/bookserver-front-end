@@ -60,6 +60,33 @@ void main() {
     expect(find.text(english.text('manage.folder_no_library')), findsOneWidget);
   });
 
+  testWidgets('a folder the server does not scan says so, and has no scan', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      directories: [
+        directoryJson(2, '/books/manga'),
+        directoryJson(3, '/media/movies', scanned: false),
+      ],
+    );
+    await openFolders(tester, server);
+
+    Finder inLine(String path, Finder finder) => find.descendant(
+      of: find.widgetWithText(ListTile, path),
+      matching: finder,
+    );
+    final scan = find.byTooltip(english.text('manage.scan_now'));
+    expect(
+      inLine(
+        '/media/movies',
+        find.text(english.text('manage.folder_not_scanned')),
+      ),
+      findsOne,
+    );
+    expect(inLine('/media/movies', scan), findsNothing);
+    expect(inLine('/books/manga', scan), findsOne);
+  });
+
   testWidgets('without folders, the list says how to start', (tester) async {
     await openFolders(tester, ManageServer());
 

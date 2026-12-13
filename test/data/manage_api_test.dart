@@ -791,22 +791,30 @@ void main() {
   });
 
   /// A folder exactly as `GET /api/v1/directories` sends one.
-  Map<String, Object?> directory({Object? libraryId = 3}) => {
+  Map<String, Object?> directory({
+    Object? libraryId = 3,
+    Object? scanned = true,
+  }) => {
     'id': 7,
     'path': '/books/Manga',
     'library_id': libraryId,
+    'scanned': scanned,
   };
 
-  test('directories reads each folder and its library, or none', () async {
+  test('directories reads each folder, its library or none, and whether it is scanned', () async {
     final server = FakeServer(
-      (_) async => jsonAnswer([directory(), directory(libraryId: null)]),
+      (_) async =>
+          jsonAnswer([directory(), directory(libraryId: null, scanned: false)]),
     );
 
     final directories = await apiFor(server).directories('session-1');
 
     expect(
-      [for (final one in directories) (one.id, one.path, one.libraryId)],
-      [(7, '/books/Manga', 3), (7, '/books/Manga', null)],
+      [
+        for (final one in directories)
+          (one.id, one.path, one.libraryId, one.scanned),
+      ],
+      [(7, '/books/Manga', 3, true), (7, '/books/Manga', null, false)],
     );
     expect(onlyRequest(server).url.path, '/api/v1/directories');
     expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
@@ -830,27 +838,35 @@ void main() {
         libraryType: LibraryType.books,
       );
       await api.addDirectory('session-1', path: '/books/inbox');
+      await api.addDirectory(
+        'session-1',
+        path: '/media/movies',
+        scanned: false,
+      );
 
       expect((added.id, added.libraryId), (7, 3));
       expect(
         [for (final request in server.requests) request.method],
-        ['POST', 'POST', 'POST'],
+        ['POST', 'POST', 'POST', 'POST'],
       );
       expect(
         [for (final request in server.requests) jsonDecode(request.body)],
         [
           {
             'path': '/books/Manga',
+            'scanned': true,
             'create_library': true,
             'library_type': 'comics',
             'library_name': 'Manga',
           },
           {
             'path': '/books/Manga',
+            'scanned': true,
             'create_library': true,
             'library_type': 'books',
           },
-          {'path': '/books/inbox', 'create_library': false},
+          {'path': '/books/inbox', 'scanned': true, 'create_library': false},
+          {'path': '/media/movies', 'scanned': false, 'create_library': false},
         ],
       );
     },
@@ -871,6 +887,7 @@ void main() {
         <String, Object?>{'id': 7, 'path': '/books/Manga'},
       ],
       [directory(libraryId: 'Manga')],
+      [directory(scanned: null)],
       [
         {...directory(), 'id': '7'},
       ],

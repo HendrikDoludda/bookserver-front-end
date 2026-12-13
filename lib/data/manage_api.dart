@@ -76,6 +76,7 @@ class ManagedDirectory {
     required this.id,
     required this.path,
     required this.libraryId,
+    this.scanned = true,
   });
 
   final int id;
@@ -85,6 +86,10 @@ class ManagedDirectory {
 
   /// The library its series join; null for none.
   final int? libraryId;
+
+  /// Whether the server scans it for books. One it doesn't holds media files for another server,
+  /// such as a Plex library's folder, which admins upload into.
+  final bool scanned;
 }
 
 /// An online source the server can look series up through, as an admin picks one.
@@ -805,16 +810,18 @@ class ManageApi {
         );
   }
 
-  /// The folders the server scans, by path.
+  /// The folders added to the server, by path.
   Future<List<ManagedDirectory>> directories(String sessionToken) =>
       _list('/api/v1/directories', sessionToken, _directory);
 
   /// Adds the folder at [path], a full path on the server, and answers it; the server then scans
-  /// it in the background. With [libraryType], a new library of that type receives its series,
-  /// named [libraryName] or, without one, after the folder.
+  /// it in the background, unless [scanned] is false. With [libraryType], a new library of that
+  /// type receives its series, named [libraryName] or, without one, after the folder; a folder that
+  /// isn't scanned takes none, refused with `invalid_request`.
   Future<ManagedDirectory> addDirectory(
     String sessionToken, {
     required String path,
+    bool scanned = true,
     LibraryType? libraryType,
     String? libraryName,
   }) async => _directory(
@@ -822,6 +829,7 @@ class ManageApi {
       '/api/v1/directories',
       body: {
         'path': path,
+        'scanned': scanned,
         'create_library': libraryType != null,
         'library_type': ?libraryType?.name,
         'library_name': ?libraryName,
@@ -977,8 +985,14 @@ class ManageApi {
       'id': final int id,
       'path': final String path,
       'library_id': final int? libraryId,
+      'scanned': final bool scanned,
     } =>
-      ManagedDirectory(id: id, path: path, libraryId: libraryId),
+      ManagedDirectory(
+        id: id,
+        path: path,
+        libraryId: libraryId,
+        scanned: scanned,
+      ),
     _ => throw const FormatException('Not a folder.'),
   };
 

@@ -69,7 +69,7 @@ void main() {
 
       expect(server.changes, [
         'POST /api/v1/directories '
-            '{"path":"/books/Manga","create_library":true,"library_type":"comics",'
+            '{"path":"/books/Manga","scanned":true,"create_library":true,"library_type":"comics",'
             '"library_name":"Manga"}',
       ]);
       // Back on the list, which loaded again.
@@ -107,7 +107,7 @@ void main() {
 
     expect(server.changes, [
       'POST /api/v1/directories '
-          '{"path":"/books/Manga","create_library":true,"library_type":"books"}',
+          '{"path":"/books/Manga","scanned":true,"create_library":true,"library_type":"books"}',
     ]);
   });
 
@@ -124,12 +124,35 @@ void main() {
       await add(tester);
 
       expect(server.changes, [
-        'POST /api/v1/directories {"path":"/books/inbox","create_library":false}',
+        'POST /api/v1/directories {"path":"/books/inbox","scanned":true,"create_library":false}',
       ]);
       expect(
         find.text(english.text('manage.folder_no_library')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'a folder the server does not scan is sent without a library, and the list says so',
+    (tester) async {
+      final server = ManageServer();
+      await newFolder(tester, server, '/media/Movies');
+
+      await tester.tap(find.text(english.text('manage.scan_for_books')));
+      await tester.pump();
+      expect(find.text(english.text('manage.scan_for_books_off')), findsOne);
+      expect(find.text(english.text('manage.own_library')), findsNothing);
+      expect(field('manage.library_name'), findsNothing);
+      expect(find.text(english.text('manage.folder_scanned')), findsNothing);
+      await add(tester);
+
+      expect(server.changes, [
+        'POST /api/v1/directories '
+            '{"path":"/media/Movies","scanned":false,"create_library":false}',
+      ]);
+      expect(find.text(english.text('manage.folder_not_scanned')), findsOne);
+      expect(find.byTooltip(english.text('manage.scan_now')), findsNothing);
     },
   );
 

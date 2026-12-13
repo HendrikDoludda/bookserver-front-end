@@ -323,6 +323,65 @@ void main() {
     },
   );
 
+  testWidgets(
+    'in a folder the server does not scan, media files are stored as they are',
+    (tester) async {
+      final server = UploadServer(
+        directories: [directoryJson(5, '/media/movies', scanned: false)],
+        previews: {
+          'Berserk (1997).mkv': bookPreviewJson(
+            'Berserk (1997).mkv',
+            kind: 'media',
+          ),
+          'Berserk (1997).en.srt': bookPreviewJson(
+            'Berserk (1997).en.srt',
+            kind: 'media',
+          ),
+          'notes.txt': refusedPreviewJson('not_a_media_file'),
+        },
+      );
+      const names = [
+        'Berserk (1997).mkv',
+        'Berserk (1997).en.srt',
+        'notes.txt',
+      ];
+      await openUpload(
+        tester,
+        server,
+        picks: [
+          [for (final name in names) picked(name)],
+        ],
+      );
+      expect(
+        find.text(english.text('manage.upload_files_empty_media')),
+        findsOne,
+      );
+
+      await addFiles(tester);
+
+      for (final name in names.take(2)) {
+        expect(lineSays(name, english.text('manage.upload_media')), findsOne);
+      }
+      expect(
+        find.byTooltip(english.text('manage.file_media')),
+        findsNWidgets(2),
+      );
+      expect(
+        lineSays('notes.txt', english.text('errors.not_a_media_file')),
+        findsOne,
+      );
+
+      await upload(tester, 2);
+
+      expect(server.stored.keys, [
+        '5:Berserk (1997).mkv',
+        '5:Berserk (1997).en.srt',
+      ]);
+      expect(find.text(english.text('manage.upload_media_note')), findsOne);
+      expect(find.text(english.text('manage.upload_scan_note')), findsNothing);
+    },
+  );
+
   testWidgets('pages and the book details beside them say what they are', (
     tester,
   ) async {

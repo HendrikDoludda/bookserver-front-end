@@ -1,6 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
 
-/// What a file is to the scan.
+/// What a file is to the scan, or, in a folder it doesn't scan, to another media server.
 enum UploadKind {
   /// A PDF, EPUB or CBZ: a book of its own.
   book,
@@ -10,6 +10,9 @@ enum UploadKind {
 
   /// The `ComicInfo.xml` of a folder of pages, read with its pages.
   comicInfo,
+
+  /// A video, subtitle, artwork or `.nfo` file, in a folder the server doesn't scan.
+  media,
 }
 
 /// The series a previewed book joins: its id and its current name.
@@ -42,7 +45,8 @@ final class AcceptedFile extends FilePreview {
 
   final UploadKind kind;
 
-  /// The book's title as the scan reads it from the names; a new series is named after it.
+  /// The book's title as the scan reads it from the names; a new series is named after it. A
+  /// media file's name.
   final String title;
 
   /// The series the book joins, under its current name; null when it starts a new one.
@@ -198,6 +202,7 @@ class UploadApi {
           'book' => UploadKind.book,
           'page' => UploadKind.page,
           'comic_info' => UploadKind.comicInfo,
+          'media' => UploadKind.media,
           _ => throw const FormatException('Not a kind of file.'),
         },
         title: title,

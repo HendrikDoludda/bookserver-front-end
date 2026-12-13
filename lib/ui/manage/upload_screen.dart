@@ -554,6 +554,7 @@ class _UploadScreenState extends State<UploadScreen> {
   Widget _form(BuildContext context, List<ManagedDirectory> directories) {
     final theme = Theme.of(context);
     final preview = _preview;
+    final media = _directory?.scanned == false;
     final need = _lines
         .where((line) => line.sendable)
         .fold(0, (sum, line) => sum + line.file.size!);
@@ -642,14 +643,24 @@ class _UploadScreenState extends State<UploadScreen> {
             else if (_lines.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
-                child: Text(context.t('manage.upload_files_empty')),
+                child: Text(
+                  context.t(
+                    media
+                        ? 'manage.upload_files_empty_media'
+                        : 'manage.upload_files_empty',
+                  ),
+                ),
               ),
             for (final line in _lines) _lineTile(context, line),
             if (_lines.any((line) => line.storedAt != null))
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.medium),
                 child: Text(
-                  context.t('manage.upload_scan_note'),
+                  context.t(
+                    media
+                        ? 'manage.upload_media_note'
+                        : 'manage.upload_scan_note',
+                  ),
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -826,8 +837,12 @@ String _folderLine(BuildContext context, UploadPreview preview) =>
       }),
     };
 
-/// The series an accepted file's book joins, or the one it starts, with its volume and chapter.
+/// The series an accepted file's book joins, or the one it starts, with its volume and chapter; a
+/// media file is stored as it is.
 String _destination(BuildContext context, AcceptedFile file) {
+  if (file.kind == UploadKind.media) {
+    return context.t('manage.upload_media');
+  }
   final name = numbersName(context, file.volume, file.chapter);
   return switch ((file.series, name)) {
     (final series?, final name?) => context.t('manage.upload_joins_as', {
@@ -851,12 +866,14 @@ String _kindKey(UploadKind kind) => switch (kind) {
   UploadKind.book => 'manage.file_book',
   UploadKind.page => 'manage.file_page',
   UploadKind.comicInfo => 'manage.file_comic_info',
+  UploadKind.media => 'manage.file_media',
 };
 
 IconData _kindIcon(UploadKind kind) => switch (kind) {
   UploadKind.book => Icons.menu_book,
   UploadKind.page => Icons.image_outlined,
   UploadKind.comicInfo => Icons.description_outlined,
+  UploadKind.media => Icons.movie_outlined,
 };
 
 /// Asks for a file's new name: the old one, its part before the extension selected.
