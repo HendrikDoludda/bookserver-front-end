@@ -11,6 +11,7 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/continue_series.dart';
+import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
@@ -231,49 +232,58 @@ class _SeriesScreenState extends State<SeriesScreen> {
         current: widget.library,
       ),
       builder: (context, series) => _withLetters(
-        CoverGrid(
-          controller: _grid,
-          itemCount: series.length,
-          withDetail: true,
-          itemBuilder: (context, index) {
-            final one = series[index];
-            final read = finishedShare(one.finishedCount, one.bookCount);
-            // The grid builds every card in its own context: the menu needs the card's.
-            return Builder(
-              builder: (cardContext) => CoverCard(
-                cover: Cover(
-                  session: session,
-                  kind: CoverKind.series,
-                  id: one.id,
+        withCountLine(
+          [
+            context.plural('browse.series_count', series.length),
+            context.plural(
+              'browse.book_count',
+              series.fold(0, (books, one) => books + one.bookCount),
+            ),
+          ].join(' · '),
+          CoverGrid(
+            controller: _grid,
+            itemCount: series.length,
+            withDetail: true,
+            itemBuilder: (context, index) {
+              final one = series[index];
+              final read = finishedShare(one.finishedCount, one.bookCount);
+              // The grid builds every card in its own context: the menu needs the card's.
+              return Builder(
+                builder: (cardContext) => CoverCard(
+                  cover: Cover(
+                    session: session,
+                    kind: CoverKind.series,
+                    id: one.id,
+                  ),
+                  name: one.name,
+                  detail: context.plural('browse.book_count', one.bookCount),
+                  progress: read.progress,
+                  finished: read.finished,
+                  badge: DownloadBadge.series(
+                    downloads: widget.downloads,
+                    seriesId: one.id,
+                  ),
+                  onTap: () => _open(one),
+                  onLongPress: () => offerSeriesMenu(
+                    cardContext,
+                    session,
+                    one,
+                    isAdmin: widget.account.isAdmin,
+                    onChanged: _reload,
+                    downloads: widget.downloads,
+                  ),
+                  action: continueSeries(
+                    this.context,
+                    session: session,
+                    seriesId: one.id,
+                    account: widget.account,
+                    downloads: widget.downloads,
+                    onClosed: _reload,
+                  ),
                 ),
-                name: one.name,
-                detail: context.plural('browse.book_count', one.bookCount),
-                progress: read.progress,
-                finished: read.finished,
-                badge: DownloadBadge.series(
-                  downloads: widget.downloads,
-                  seriesId: one.id,
-                ),
-                onTap: () => _open(one),
-                onLongPress: () => offerSeriesMenu(
-                  cardContext,
-                  session,
-                  one,
-                  isAdmin: widget.account.isAdmin,
-                  onChanged: _reload,
-                  downloads: widget.downloads,
-                ),
-                action: continueSeries(
-                  this.context,
-                  session: session,
-                  seriesId: one.id,
-                  account: widget.account,
-                  downloads: widget.downloads,
-                  onClosed: _reload,
-                ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
         series,
       ),

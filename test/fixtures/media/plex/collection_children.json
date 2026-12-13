@@ -1,0 +1,170 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Collection": [
+          {
+            "tag": "Palace and morning"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "Russian Federation"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Svetlana Druzhinina"
+          }
+        ],
+        "Genre": [
+          {
+            "tag": "Drama"
+          },
+          {
+            "tag": "History"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Secrets of Palace coup d'etat. Russia, 18th century. Film №5. Second Bride of the Emperor",
+            "type": "coverPoster",
+            "url": "/library/metadata/3/thumb/1797157121"
+          },
+          {
+            "alt": "Secrets of Palace coup d'etat. Russia, 18th century. Film №5. Second Bride of the Emperor",
+            "type": "background",
+            "url": "/library/metadata/3/art/1797157121"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mp4",
+                "duration": 60000,
+                "file": "/media/movies/Second Film (2003)/Second Film (2003).mp4",
+                "has64bitOffsets": false,
+                "id": 3,
+                "key": "/library/parts/3/1797108010/file.mp4",
+                "optimizedForStreaming": true,
+                "size": 911885,
+                "videoProfile": "high 4:4:4 predictive"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 122,
+            "container": "mp4",
+            "duration": 60000,
+            "has64bitOffsets": false,
+            "height": 360,
+            "id": 3,
+            "optimizedForStreaming": 1,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high 4:4:4 predictive",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "762b2d",
+          "bottomRight": "332623",
+          "topLeft": "561013",
+          "topRight": "9c3635"
+        },
+        "addedAt": 1797108010,
+        "art": "/library/metadata/3/art/1797157121",
+        "audienceRating": 6.2,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "duration": 60000,
+        "guid": "plex://movie/649a351334b38ce6ad5fa971",
+        "key": "/library/metadata/3",
+        "librarySectionID": 1,
+        "librarySectionKey": "/library/sections/1",
+        "librarySectionTitle": "Movies",
+        "originalTitle": "Тайны дворцовых переворотов. Россия, век XVIII-ый. Фильм 5-й. Вторая невеста императора",
+        "originallyAvailableAt": "2003-06-08",
+        "ratingKey": "3",
+        "slug": "secrets-of-palace-coup-detat-russia-18th-century-film-no5-second-bride-of-the-emperor-2003",
+        "summary": "As a result of a successful conspiracy against Menshikov, Peter II is prematurely recognized as an adult and is in a hurry to be crowned in Moscow. The Dolgoruky brothers gather for this celebration. There were eight of them - all-powerful and influential representatives of the ancient Rurikovich family - and among them the beautiful Ekaterina, the daughter of the huntsman Alexei.",
+        "thumb": "/library/metadata/3/thumb/1797157121",
+        "title": "Secrets of Palace coup d'etat. Russia, 18th century. Film №5. Second Bride of the Emperor",
+        "type": "movie",
+        "updatedAt": 1797157121,
+        "year": 2003
+      },
+      {
+        "Collection": [
+          {
+            "tag": "Palace and morning"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Morning Light",
+            "type": "coverPoster",
+            "url": "/library/metadata/1/thumb/1797157118"
+          },
+          {
+            "alt": "Morning Light",
+            "type": "background",
+            "url": "/library/metadata/1/art/1797157118"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 360023,
+                "file": "/media/movies/Morning Light (2001)/Morning Light (2001).mkv",
+                "id": 1,
+                "key": "/library/parts/1/1797108512/file.mkv",
+                "size": 20676454,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 459,
+            "container": "mkv",
+            "duration": 360023,
+            "height": 360,
+            "id": 1,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108512,
+        "art": "/library/metadata/1/art/1797157118",
+        "duration": 360023,
+        "guid": "local://1",
+        "key": "/library/metadata/1",
+        "librarySectionID": 1,
+        "librarySectionKey": "/library/sections/1",
+        "librarySectionTitle": "Movies",
+        "ratingKey": "1",
+        "summary": "",
+        "thumb": "/library/metadata/1/thumb/1797157118",
+        "title": "Morning Light",
+        "type": "movie",
+        "updatedAt": 1797157118,
+        "year": 2001
+      }
+    ],
+    "offset": 0,
+    "size": 2,
+    "totalSize": 2
+  }
+}

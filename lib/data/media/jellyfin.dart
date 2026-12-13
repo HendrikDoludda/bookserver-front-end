@@ -286,6 +286,14 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaCollection>> collections(MediaLibrary library) async =>
+      const [];
+
+  @override
+  Future<List<MediaItem>> collectionItems(MediaCollection collection) async =>
+      const [];
+
+  @override
   Future<List<MediaItem>> seasons(MediaItem show) async {
     final answer = await _get(
       '/Shows/${show.id}/Seasons',

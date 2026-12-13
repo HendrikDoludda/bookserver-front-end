@@ -7,6 +7,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/manage/series_form_screen.dart';
@@ -223,11 +224,90 @@ void main() {
     }
   });
 
+  testWidgets(
+    'starts with how many series it lists and how many books they hold',
+    (tester) async {
+      await openManga(
+        tester,
+        mangaServer(
+          () async => series(
+            {4: 'alpha', 5: 'beta', 6: 'gamma'},
+            bookCounts: {4: 1, 5: 0, 6: 3},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final line = find.byType(CountLine);
+      expect(
+        tester.widget<CountLine>(line).text,
+        '${english.plural('browse.series_count', 3)} · '
+        '${english.plural('browse.book_count', 4)}',
+      );
+      expect(
+        tester.getBottomLeft(line).dy,
+        lessThan(tester.getTopLeft(cardNamed('alpha')).dy),
+        reason: 'the line is above the cards',
+      );
+      expect(
+        tester.getTopLeft(find.text(tester.widget<CountLine>(line).text)).dx,
+        tester.getTopLeft(cardNamed('alpha')).dx,
+        reason: 'the line starts where the first card does',
+      );
+    },
+  );
+
+  testWidgets('one series with one book says so in the singular', (
+    tester,
+  ) async {
+    await openManga(tester, mangaServer(() async => series({4: 'alpha'})));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<CountLine>(find.byType(CountLine)).text,
+      '${english.plural('browse.series_count', 1)} · '
+      '${english.plural('browse.book_count', 1)}',
+    );
+  });
+
+  testWidgets('with a filter on, the count is what the filter leaves', (
+    tester,
+  ) async {
+    final server = filteringServer(
+      (query) => query.containsKey('tag')
+          ? series({5: 'beta'}, bookCounts: {5: 2})
+          : series({4: 'alpha', 5: 'beta'}, bookCounts: {4: 5, 5: 2}),
+      tags: () async => jsonAnswer(['Horror']),
+    );
+    await openManga(tester, server);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CountLine>(find.byType(CountLine)).text,
+      '${english.plural('browse.series_count', 2)} · '
+      '${english.plural('browse.book_count', 7)}',
+    );
+
+    await openOptions(tester);
+    await choose(tester, 'Horror');
+    await closeOptions(tester);
+
+    expect(
+      tester.widget<CountLine>(find.byType(CountLine)).text,
+      '${english.plural('browse.series_count', 1)} · '
+      '${english.plural('browse.book_count', 2)}',
+    );
+  });
+
   testWidgets('says so when the library has no series', (tester) async {
     await openManga(tester, mangaServer(() async => series({})));
     await tester.pumpAndSettle();
 
     expect(find.text(english.text('browse.series_empty')), findsOneWidget);
+    expect(
+      find.byType(CountLine),
+      findsNothing,
+      reason: 'the notice says so instead',
+    );
   });
 
   testWidgets('shows progress while the series load', (tester) async {

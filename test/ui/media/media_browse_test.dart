@@ -6,6 +6,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
+import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/error_text.dart';
@@ -722,6 +723,48 @@ void main() {
       );
     },
   );
+
+  testWidgets('a library starts with how many movies or shows it lists, above the first card; with a '
+      'filter on, what the filter leaves', (tester) async {
+    String count(WidgetTester tester) =>
+        tester.widget<CountLine>(find.byType(CountLine)).text;
+
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+
+    expect(count(tester), english.plural('media.movie_count', 2));
+    expect(
+      tester.getTopLeft(find.text(count(tester))).dx,
+      tester.getTopLeft(cardNamed('Arrival')).dx,
+      reason: 'the line starts where the first card does',
+    );
+    expect(
+      tester.getBottomLeft(find.byType(CountLine)).dy,
+      lessThan(tester.getTopLeft(cardNamed('Arrival')).dy),
+    );
+
+    adapters.contentOf('a').items['movies'] = [arrival];
+    await tapAndSettle(
+      tester,
+      find.byTooltip(english.text('browse.sort_and_filter')),
+    );
+    await tapAndSettle(
+      tester,
+      find.widgetWithText(ChoiceChip, english.text('media.show_unwatched')),
+    );
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    expect(itemsAsked().last, contains('unwatched'));
+    expect(count(tester), english.plural('media.movie_count', 1));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tapAndSettle(tester, cardNamed('Shows'));
+
+    expect(count(tester), english.plural('media.show_count', 1));
+    expect(count(tester), '1 show', reason: 'one show, in the singular');
+  });
 
   testWidgets("filters that leave a library empty say so, with Clear filters; genres that don't load say "
       'why with Reload', (tester) async {

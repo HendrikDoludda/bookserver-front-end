@@ -739,6 +739,305 @@ void main() {
       },
     );
 
+    group('collections', () {
+      const films = MediaLibrary(
+        id: '1',
+        name: 'Films',
+        kind: MediaLibraryKind.movies,
+      );
+      const series = MediaLibrary(
+        id: '2',
+        name: 'Series',
+        kind: MediaLibraryKind.shows,
+      );
+      const palace = MediaCollection(id: '41', title: 'Palace and morning');
+
+      /// [_plex], with the recorded collections and a collection's children.
+      FakeServer collectionsFake() => _fake(
+        (request) => switch (request.url.path) {
+          '/library/sections/1/collections' => Future.value(
+            _fixture('collections'),
+          ),
+          '/library/sections/2/collections' => Future.value(
+            _fixture('collections_shows'),
+          ),
+          '/library/collections/41/children' => Future.value(
+            _fixture('collection_children'),
+          ),
+          _ => null,
+        },
+      );
+
+      test("a library's collections come in Plex's order — a smart one too — with their counts "
+          'and posters, signed in', () async {
+        final fake = collectionsFake();
+
+        final collections = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).collections(films);
+
+        final request = fake.requests.last;
+        _expectSignedIn(request);
+        expect(request.url.path, '/library/sections/1/collections');
+        expect(request.url.queryParameters, isEmpty);
+        expect(request.headers['x-plex-container-start'], '0');
+        expect(request.headers['x-plex-container-size'], '200');
+        expect(
+          [
+            for (final collection in collections)
+              (
+                collection.id,
+                collection.title,
+                collection.count,
+                collection.image,
+              ),
+          ],
+          [
+            (
+              '42',
+              'Every movie',
+              2,
+              '/library/collections/42/composite/1797195034?width=400&height=600',
+            ),
+            (
+              '41',
+              'Palace and morning',
+              2,
+              '/library/collections/41/composite/1797195034?width=400&height=600',
+            ),
+          ],
+        );
+      });
+
+      test(
+        'a collection of episodes is left out; one of shows is kept',
+        () async {
+          final collections = await PlexServer(
+            _record(),
+            collectionsFake().client,
+            _app,
+          ).collections(series);
+
+          expect(
+            [for (final collection in collections) collection.title],
+            ['Sixties and nineties'],
+          );
+        },
+      );
+
+      test('an entry that is no collection, or lacks its key or title, is left out', () async {
+        final fake = _fake((request) {
+          if (request.url.path != '/library/sections/1/collections') {
+            return null;
+          }
+          final answer = mediaFixtureMap('plex', 'collections');
+          final [
+            smart,
+            palace,
+          ] = ((answer['MediaContainer']! as Map)['Metadata']! as List)
+              .cast<Map<String, Object?>>();
+          smart.remove('ratingKey');
+          palace.remove('childCount');
+          palace.remove('thumb');
+          ((answer['MediaContainer']! as Map)['Metadata']! as List).addAll([
+            {'ratingKey': '50', 'type': 'collection', 'subtype': 'movie'},
+            {
+              'ratingKey': '51',
+              'title': 'A movie',
+              'type': 'movie',
+              'subtype': 'movie',
+            },
+          ]);
+          return Future.value(jsonAnswer(answer));
+        });
+
+        final [collection] = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).collections(films);
+
+        expect(collection.id, '41');
+        expect(collection.count, isNull);
+        expect(collection.image, isNull);
+      });
+
+      test("a collection's movies come in its own order, signed in", () async {
+        final fake = collectionsFake();
+
+        final items = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).collectionItems(palace);
+
+        final request = fake.requests.last;
+        _expectSignedIn(request);
+        expect(request.url.path, '/library/collections/41/children');
+        expect(request.url.queryParameters, isEmpty);
+        expect(request.headers['x-plex-container-start'], '0');
+        expect(
+          [for (final item in items) (item.id, item.kind, item.year)],
+          [('3', MediaItemKind.movie, 2003), ('1', MediaItemKind.movie, 2001)],
+          reason:
+              'the collection is ordered by hand: not by title, not by year',
+        );
+        expect(items.last.title, 'Morning Light');
+      });
+
+      test('a collection keeps only its movies and shows', () async {
+        final fake = _fake(
+          (request) => request.url.path == '/library/collections/41/children'
+              ? Future.value(
+                  jsonAnswer({
+                    'MediaContainer': {
+                      'size': 5,
+                      'totalSize': 5,
+                      'Metadata': [
+                        for (final type in [
+                          'episode',
+                          'show',
+                          'season',
+                          'movie',
+                          'clip',
+                        ])
+                          {'ratingKey': type, 'title': type, 'type': type},
+                      ],
+                    },
+                  }),
+                )
+              : null,
+        );
+
+        final items = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).collectionItems(palace);
+
+        expect([for (final item in items) item.id], ['show', 'movie']);
+      });
+
+      test("a library's collections and a collection's items are read 200 at a time, until "
+          'their size', () async {
+        final asked = <String>[];
+        final fake = _fake((request) {
+          final path = request.url.path;
+          if (path != '/library/sections/1/collections' &&
+              path != '/library/collections/41/children') {
+            return null;
+          }
+          final start = int.parse(request.headers['x-plex-container-start']!);
+          asked.add('$path $start ${request.headers['x-plex-container-size']}');
+          final collections = path.endsWith('/collections');
+          return Future.value(
+            jsonAnswer({
+              'MediaContainer': {
+                'size': start == 200 ? 30 : 200,
+                'offset': start,
+                'totalSize': 230,
+                'Metadata': [
+                  for (var i = start; i < (start == 200 ? 230 : 200); i++)
+                    collections
+                        ? {
+                            'ratingKey': '$i',
+                            'title': 'Collection $i',
+                            'type': 'collection',
+                            'subtype': 'movie',
+                          }
+                        : {
+                            'ratingKey': '$i',
+                            'title': 'Film $i',
+                            'type': 'movie',
+                          },
+                ],
+              },
+            }),
+          );
+        });
+        final server = PlexServer(_record(), fake.client, _app);
+
+        final collections = await server.collections(films);
+        final items = await server.collectionItems(palace);
+
+        expect(collections, hasLength(230));
+        expect(collections.last.title, 'Collection 229');
+        expect(items, hasLength(230));
+        expect(items.last.title, 'Film 229');
+        expect(asked, [
+          '/library/sections/1/collections 0 200',
+          '/library/sections/1/collections 200 200',
+          '/library/collections/41/children 0 200',
+          '/library/collections/41/children 200 200',
+        ]);
+      });
+
+      test('an empty library has no collections', () async {
+        final fake = _fake(
+          (request) => request.url.path == '/library/sections/1/collections'
+              ? Future.value(
+                  jsonAnswer({
+                    'MediaContainer': {'size': 0},
+                  }),
+                )
+              : null,
+        );
+
+        expect(
+          await PlexServer(_record(), fake.client, _app).collections(films),
+          isEmpty,
+        );
+        expect(fake.requests.last.url.path, '/library/sections/1/collections');
+      });
+
+      test('a refused token is a signed-out record; an answer that is not Plex\'s is a format '
+          'error', () async {
+        for (final (answer, matcher) in [
+          (http.Response('', 401), isA<MediaServerSignedOut>()),
+          (jsonAnswer(['not', 'a', 'container']), isA<FormatException>()),
+        ]) {
+          final server = PlexServer(
+            _record(),
+            _fake(
+              (request) =>
+                  request.url.path == '/identity' ? null : Future.value(answer),
+            ).client,
+            _app,
+          );
+
+          await expectLater(
+            server.collections(films),
+            throwsA(matcher),
+            reason: '${answer.statusCode}',
+          );
+          await expectLater(
+            server.collectionItems(palace),
+            throwsA(matcher),
+            reason: '${answer.statusCode}',
+          );
+        }
+      });
+
+      test("a collection's poster loads through Plex's picture conversion, its query kept", () async {
+        final fake = collectionsFake();
+        final server = PlexServer(_record(), fake.client, _app);
+        final [_, collection] = await server.collections(films);
+
+        await server.image(collection.image!, width: 300);
+
+        final request = fake.requests.last;
+        _expectSignedIn(request);
+        expect(request.url.path, '/photo/:/transcode');
+        expect(
+          request.url.queryParameters['url'],
+          '/library/collections/41/composite/1797195034?width=400&height=600',
+        );
+        expect(request.url.queryParameters['width'], '300');
+      });
+    });
+
     test('a movie has its length, year, place and poster; one seen has been played', () async {
       final fake = _fake((request) {
         if (request.url.path != '/library/sections/1/all') {

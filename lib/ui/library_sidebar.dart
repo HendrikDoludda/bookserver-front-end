@@ -19,6 +19,13 @@ import 'package:material_ui/material_ui.dart';
 /// A media server's library being browsed: [libraryId] of record [recordId].
 typedef CurrentMediaLibrary = ({String recordId, String libraryId});
 
+/// The padding of a row under a heading: one step further in than the heading, so it reads as
+/// the heading's.
+const _underHeading = EdgeInsetsDirectional.only(
+  start: Spacing.medium * 2,
+  end: Spacing.large,
+);
+
 /// The shortcuts, then the libraries by name, the one being browsed marked: [current], or
 /// [currentShortcut] on a shortcut's screen, or [currentMedia]. Once media servers show, the
 /// libraries come in a group per server, each under its name with a fold button: the book
@@ -132,6 +139,7 @@ class LibrarySidebar extends StatelessWidget {
   List<Widget> _bookLibraries(BuildContext context) => [
     for (final library in libraries)
       ListTile(
+        contentPadding: _underHeading,
         title: Text(library.name),
         selected: library.id == current?.id,
         onTap: () => _choose(context, library),
@@ -141,18 +149,27 @@ class LibrarySidebar extends StatelessWidget {
   /// Record [record]'s libraries as the app last loaded them, or why there are none.
   List<Widget> _mediaLibraries(BuildContext context, MediaServerRecord record) {
     if (!record.signedIn) {
-      return [ListTile(title: Text(context.t('media.signed_out')))];
+      return [
+        ListTile(
+          contentPadding: _underHeading,
+          title: Text(context.t('media.signed_out')),
+        ),
+      ];
     }
     final state = mediaServers.librariesOf(record.id);
     final libraries = state.libraries;
     return [
       if (state.loading)
         const Padding(
-          padding: EdgeInsets.symmetric(horizontal: Spacing.medium),
+          padding: EdgeInsetsDirectional.only(
+            start: Spacing.medium * 2,
+            end: Spacing.medium,
+          ),
           child: LinearProgressIndicator(),
         ),
       if (state.error != null)
         ListTile(
+          contentPadding: _underHeading,
           title: Text(context.t('menu.media_failed')),
           trailing: IconButton(
             icon: const Icon(Icons.refresh),
@@ -161,10 +178,14 @@ class LibrarySidebar extends StatelessWidget {
           ),
         )
       else if (libraries != null && libraries.isEmpty)
-        ListTile(title: Text(context.t('home.media_empty')))
+        ListTile(
+          contentPadding: _underHeading,
+          title: Text(context.t('home.media_empty')),
+        )
       else
         for (final library in libraries ?? const <MediaLibrary>[])
           ListTile(
+            contentPadding: _underHeading,
             title: Text(library.name),
             selected:
                 currentMedia?.recordId == record.id &&

@@ -13,6 +13,7 @@ import 'package:bookserver/ui/player/tracks_panel.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1303,6 +1304,47 @@ void main() {
     expect(controlsShown(tester), isTrue);
     expect(button('player.play'), findsOneWidget);
   });
+
+  testWidgets(
+    'a mouse pointer over the video hides with the controls and comes back when it moves',
+    (tester) async {
+      await openArrival(tester);
+      await play(tester);
+      await load(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(600, 400));
+      await tester.pump();
+
+      // A test's mouse is device 1, whatever its pointer.
+      MouseCursor pointer() =>
+          RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1)!;
+
+      expect(pointer(), isNot(SystemMouseCursors.none));
+
+      await tester.pump(PlayerControls.hideAfter);
+      await tester.pumpAndSettle();
+
+      expect(controlsShown(tester), isFalse);
+      expect(pointer(), SystemMouseCursors.none);
+
+      await mouse.moveTo(const Offset(610, 405));
+      await tester.pumpAndSettle();
+
+      expect(controlsShown(tester), isTrue);
+      expect(pointer(), isNot(SystemMouseCursors.none));
+
+      await tester.tap(button('player.pause'));
+      await tester.pump(PlayerControls.hideAfter * 2);
+      await tester.pumpAndSettle();
+
+      expect(
+        pointer(),
+        isNot(SystemMouseCursors.none),
+        reason: 'paused, the controls and the pointer stay',
+      );
+    },
+  );
 
   testWidgets(
     "an item the server won't play in the app says so, and Try again asks for it again",

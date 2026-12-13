@@ -21,6 +21,27 @@ class MediaLibrary {
   final String? image;
 }
 
+/// A group of a library's movies or shows that the server keeps, in an order of its own: Plex's
+/// collections.
+@immutable
+class MediaCollection {
+  const MediaCollection({
+    required this.id,
+    required this.title,
+    this.count,
+    this.image,
+  });
+
+  final String id;
+  final String title;
+
+  /// How many movies or shows it holds, as the server counts them.
+  final int? count;
+
+  /// Its poster: a path on the media server, which `MediaServer.image` loads.
+  final String? image;
+}
+
 /// What a media item is.
 enum MediaItemKind { movie, show, season, episode }
 

@@ -1,0 +1,53 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "addedAt": 1797195053,
+        "childCount": 1,
+        "guid": "collection://dbbc0541-1cdc-440e-bc2c-2714c727bf19",
+        "index": 355,
+        "key": "/library/collections/44/children",
+        "ratingCount": 4,
+        "ratingKey": "44",
+        "subtype": "episode",
+        "summary": "",
+        "thumb": "/library/collections/44/composite/1797195053?width=400&height=600",
+        "title": "Episode test",
+        "type": "collection",
+        "updatedAt": 1797195053
+      },
+      {
+        "addedAt": 1797195034,
+        "childCount": 2,
+        "guid": "collection://312b01e8-4c93-461e-ae0c-dce4137238df",
+        "index": 354,
+        "key": "/library/collections/43/children",
+        "maxYear": "1999",
+        "minYear": "1962",
+        "ratingCount": 2,
+        "ratingKey": "43",
+        "subtype": "show",
+        "summary": "",
+        "thumb": "/library/collections/43/composite/1797195034?width=400&height=600",
+        "title": "Sixties and nineties",
+        "type": "collection",
+        "updatedAt": 1797195034
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/show-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 2,
+    "librarySectionTitle": "Shows",
+    "librarySectionUUID": "aceb0a2c-13f6-4d5d-b611-1b246df4593d",
+    "nocache": true,
+    "offset": 0,
+    "size": 2,
+    "thumb": "/:/resources/show.png",
+    "title1": "Shows",
+    "title2": "All Shows",
+    "totalSize": 2,
+    "viewGroup": "show",
+    "viewMode": 65592
+  }
+}

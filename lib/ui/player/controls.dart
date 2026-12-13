@@ -197,6 +197,8 @@ class _PlayerControlsState extends State<PlayerControls> {
         onKeyEvent: _onKey,
         child: MouseRegion(
           onHover: (_) => _poke(),
+          // The pointer hides with the controls and comes back with them on the next move.
+          cursor: _shown ? MouseCursor.defer : SystemMouseCursors.none,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _toggleShown,

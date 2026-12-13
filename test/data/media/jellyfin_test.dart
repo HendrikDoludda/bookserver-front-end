@@ -506,6 +506,30 @@ void main() {
         },
       );
 
+      test('a library has no collections, and a collection no items, without a request', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'genres')),
+        );
+
+        expect(
+          await media.collections(
+            const MediaLibrary(
+              id: 'lib-3',
+              name: 'Classics',
+              kind: MediaLibraryKind.movies,
+            ),
+          ),
+          isEmpty,
+        );
+        expect(
+          await media.collectionItems(
+            const MediaCollection(id: 'box-1', title: 'Box set'),
+          ),
+          isEmpty,
+        );
+        expect(fake.requests, isEmpty);
+      });
+
       test('a movie shows its title, year, length, place and poster', () async {
         final (media, _) = adapter(
           (_) async => jsonAnswer(mediaFixture(server, 'items_movies')),

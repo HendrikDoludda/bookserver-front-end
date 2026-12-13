@@ -149,6 +149,13 @@ abstract interface class MediaServer {
   /// The genres of a library's movies or shows, by name.
   Future<List<MediaGenre>> genres(MediaLibrary library);
 
+  /// The collections of a library's movies or of its shows, in the server's order; none from
+  /// Jellyfin and Emby, whose collections the app doesn't list.
+  Future<List<MediaCollection>> collections(MediaLibrary library);
+
+  /// A collection's movies and shows, in the collection's own order.
+  Future<List<MediaItem>> collectionItems(MediaCollection collection);
+
   /// A show's seasons, in order.
   Future<List<MediaItem>> seasons(MediaItem show);
 

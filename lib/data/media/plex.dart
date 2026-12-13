@@ -466,9 +466,8 @@ class PlexServer implements MediaServer {
     MediaListing listing = const MediaListing(),
   }) async {
     final direction = listing.descending ? ':desc' : '';
-    final found = <MediaItem>[];
-    for (var start = 0; ; start += _pageSize) {
-      final answer = await _get(
+    return [
+      ...(await _paged(
         '/library/sections/${library.id}/all',
         query: {
           'type': library.kind == MediaLibraryKind.movies ? '1' : '2',
@@ -486,13 +485,59 @@ class PlexServer implements MediaServer {
           },
           'genre': ?listing.genre?.id,
         },
+      )).map(_item).nonNulls,
+    ];
+  }
+
+  @override
+  Future<List<MediaCollection>> collections(MediaLibrary library) async => [
+    for (final json in await _paged(
+      '/library/sections/${library.id}/collections',
+    ))
+      if (json case {
+        'ratingKey': String id,
+        'title': String title,
+        'type': 'collection',
+        // A collection of seasons or episodes is left out: its screen lists only movies and shows,
+        // so its count would promise what it doesn't show.
+        'subtype': 'movie' || 'show',
+      })
+        MediaCollection(
+          id: id,
+          title: title,
+          count: _id(json['childCount']),
+          image: _string(json['thumb']),
+        ),
+  ];
+
+  @override
+  Future<List<MediaItem>> collectionItems(MediaCollection collection) async => [
+    for (final json in await _paged(
+      '/library/collections/${collection.id}/children',
+    ))
+      if (_item(json) case final item?
+          when item.kind == MediaItemKind.movie ||
+              item.kind == MediaItemKind.show)
+        item,
+  ];
+
+  /// Every entry of [path]'s answer, asked for a page at a time.
+  Future<List<Map<String, Object?>>> _paged(
+    String path, {
+    Map<String, String> query = const {},
+  }) async {
+    final found = <Map<String, Object?>>[];
+    for (var start = 0; ; start += _pageSize) {
+      final answer = await _get(
+        path,
+        query: query,
         headers: {
           'x-plex-container-start': '$start',
           'x-plex-container-size': '$_pageSize',
         },
       );
       final page = _listed(answer, 'Metadata');
-      found.addAll(page.map(_item).nonNulls);
+      found.addAll(page);
       final total = switch (answer) {
         {'MediaContainer': {'totalSize': int total}} => total,
         _ => 0,

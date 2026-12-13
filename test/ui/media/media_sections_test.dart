@@ -455,6 +455,34 @@ void main() {
         find.descendant(of: sidebar, matching: text('menu.libraries')),
         findsNothing,
       );
+      double left(String name) => tester
+          .getTopLeft(find.descendant(of: sidebar, matching: find.text(name)))
+          .dx;
+      final headings = {
+        for (final name in [
+          testOrigin.authority,
+          'Living room',
+          'Attic',
+          'Cellar',
+        ])
+          left(name),
+      };
+      expect(headings, {
+        tester.getTopLeft(sidebar).dx + Spacing.medium,
+      }, reason: 'the headings stay at the sidebar edge, one step in');
+      for (final name in [
+        'Manga',
+        'Movies',
+        'Shows',
+        english.text('menu.media_failed'),
+        english.text('media.signed_out'),
+      ]) {
+        expect(
+          left(name),
+          headings.single + Spacing.medium,
+          reason: '$name sits one step further in than its heading',
+        );
+      }
 
       adapters.contentOf('b')
         ..failure = null

@@ -1,0 +1,55 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "addedAt": 1797195034,
+        "childCount": 2,
+        "content": "server://plex-server-1/com.plexapp.plugins.library/library/sections/1/all?type=1",
+        "guid": "collection://ee1aa67a-2f00-4e79-b5f0-794e522ab4a7",
+        "index": 353,
+        "key": "/library/collections/42/children",
+        "ratingCount": 101,
+        "ratingKey": "42",
+        "smart": "1",
+        "subtype": "movie",
+        "summary": "",
+        "thumb": "/library/collections/42/composite/1797195034?width=400&height=600",
+        "title": "Every movie",
+        "type": "collection",
+        "updatedAt": 1797195034
+      },
+      {
+        "addedAt": 1797195033,
+        "childCount": 2,
+        "collectionSort": "2",
+        "guid": "collection://c5ea7267-8eb8-48d1-b3a0-f301eec95ac4",
+        "index": 352,
+        "key": "/library/collections/41/children",
+        "maxYear": "2003",
+        "minYear": "2001",
+        "ratingCount": 1,
+        "ratingKey": "41",
+        "subtype": "movie",
+        "summary": "",
+        "thumb": "/library/collections/41/composite/1797195034?width=400&height=600",
+        "title": "Palace and morning",
+        "type": "collection",
+        "updatedAt": 1797195034
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/movie-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 1,
+    "librarySectionTitle": "Movies",
+    "librarySectionUUID": "ca7d35f8-ddf2-4280-80b2-a87d87a22982",
+    "offset": 0,
+    "size": 2,
+    "thumb": "/:/resources/movie.png",
+    "title1": "Movies",
+    "title2": "All Movies",
+    "totalSize": 2,
+    "viewGroup": "movie",
+    "viewMode": 65592
+  }
+}

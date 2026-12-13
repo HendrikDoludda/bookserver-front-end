@@ -11,22 +11,21 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
+import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/media/media_item_card.dart';
-import 'package:bookserver/ui/media/media_item_screen.dart';
-import 'package:bookserver/ui/media/media_menu.dart';
+import 'package:bookserver/ui/media/media_collections_screen.dart';
+import 'package:bookserver/ui/media/media_item_grid.dart';
 import 'package:bookserver/ui/media/media_place.dart';
-import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
-import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A media server's library: its movies or shows as posters, each with its year and how far the
-/// user watched it — in the device's order, filtered by the sheet the top bar opens, with the A–Z
-/// bar beside them while by name — and the libraries to switch to beside them. A movie opens its
-/// details, a show its page; a long press offers marking either watched or unwatched.
+/// A media server's library: how many movies or shows it lists, then each as a poster with its
+/// year and how far the user watched it — in the device's order, filtered by the sheet the top bar
+/// opens, with the A–Z bar beside them while by name — and the libraries to switch to beside them.
+/// A movie opens its details, a show its page; a long press offers marking either watched or
+/// unwatched. While the library has collections, the top bar opens them.
 class MediaLibraryScreen extends StatefulWidget {
   const MediaLibraryScreen({
     super.key,
@@ -74,6 +73,30 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   /// The list the A–Z bar's letters were last found in, and each letter's first item in it.
   List<MediaItem>? _lettered;
   var _firstIndex = const <String, int>{};
+
+  /// Whether the library has collections, which the top bar then opens; false until they load,
+  /// and when they don't.
+  var _hasCollections = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_findCollections());
+  }
+
+  Future<void> _findCollections() async {
+    try {
+      final collections = await widget.mediaServers.ask(
+        widget.record.id,
+        (server) => server.collections(widget.library),
+      );
+      if (mounted && collections.isNotEmpty) {
+        setState(() => _hasCollections = true);
+      }
+    } on Exception {
+      // The library lists its items without them; only the Collections button stays away.
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -148,12 +171,21 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     );
   }
 
-  Future<void> _open(Widget screen) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => screen));
+  /// Loads the items again once a page, the player or a menu opened from here is done with them.
+  void _changed() {
     if (mounted) {
       _reloads.value++;
     }
+  }
+
+  Future<void> _openCollections() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            MediaCollectionsScreen(place: _place, library: widget.library),
+      ),
+    );
+    _changed();
   }
 
   MediaPlace get _place => MediaPlace(
@@ -165,12 +197,6 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     record: widget.record,
     library: widget.library,
     libraries: widget.libraries,
-  );
-
-  void _openItem(MediaItem item) => _open(
-    item.kind == MediaItemKind.show
-        ? MediaShowScreen(place: _place, show: item)
-        : MediaItemScreen(place: _place, item: item),
   );
 
   @override
@@ -201,46 +227,28 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
         (server) => server.items(widget.library, listing: _listing),
       ),
       actions: [
+        if (_hasCollections)
+          IconButton(
+            icon: const Icon(Icons.collections_bookmark),
+            tooltip: context.t('media.collections'),
+            onPressed: _openCollections,
+          ),
         SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         place.userMenu(),
       ],
       sidebar: place.sidebar(),
       builder: (context, items) => _withLetters(
-        CoverGrid(
-          controller: _grid,
-          itemCount: items.length,
-          withDetail: true,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            // The grid builds every card in its own context: the menu needs the card's.
-            return Builder(
-              builder: (cardContext) => MediaItemCard(
-                mediaServers: mediaServers,
-                recordId: record.id,
-                item: item,
-                // A year is a name, not an amount: no digit grouping.
-                detail: item.year?.toString(),
-                onTap: () => _openItem(item),
-                onLongPress: () => offerMediaMenu(
-                  cardContext,
-                  mediaServers,
-                  record.id,
-                  item,
-                  onChanged: () => _reloads.value++,
-                ),
-                action: mediaPlayAction(
-                  this.context,
-                  place,
-                  item,
-                  onClosed: () {
-                    if (mounted) {
-                      _reloads.value++;
-                    }
-                  },
-                ),
-              ),
-            );
-          },
+        withCountLine(
+          context.plural(switch (widget.library.kind) {
+            MediaLibraryKind.movies => 'media.movie_count',
+            MediaLibraryKind.shows => 'media.show_count',
+          }, items.length),
+          MediaItemGrid(
+            controller: _grid,
+            place: place,
+            items: items,
+            onChanged: _changed,
+          ),
         ),
         items,
       ),

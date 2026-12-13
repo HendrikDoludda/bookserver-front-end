@@ -364,11 +364,29 @@ class _MediaKitPreview implements FramePreview {
     }
   }
 
+  // Drawn from the texture itself, not through media_kit's Video: a Video inside the player's
+  // controls takes the player's own view settings, its controls with them, and drew those in.
   @override
-  Widget view() => kit_video.Video(
-    controller: _controller,
-    controls: kit_video.NoVideoControls,
-    fit: BoxFit.cover,
+  Widget view() => ValueListenableBuilder<int?>(
+    valueListenable: _controller.id,
+    builder: (context, id, _) => ValueListenableBuilder<Rect?>(
+      valueListenable: _controller.rect,
+      builder: (context, rect, _) => switch ((id, rect)) {
+        // A texture of a pixel only starts the decoder: there is no picture in it yet.
+        (final id?, final rect?) when rect.width > 1 && rect.height > 1 =>
+          ClipRect(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: rect.width,
+                height: rect.height,
+                child: Texture(textureId: id),
+              ),
+            ),
+          ),
+        _ => const SizedBox.shrink(),
+      },
+    ),
   );
 
   @override

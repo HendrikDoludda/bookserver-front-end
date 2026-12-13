@@ -5,6 +5,7 @@ import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/planned_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -309,6 +310,14 @@ void main() {
       tester.getTopLeft(find.byType(LibrarySidebar)).dy,
       reason: 'beside the series, nothing sits above the shortcuts',
     );
+    final headingLeft = tester.getTopLeft(heading).dx;
+    for (final name in ['Manga', 'Comics']) {
+      expect(
+        tester.getTopLeft(inSidebar(find.text(name))).dx,
+        headingLeft + Spacing.medium,
+        reason: '$name sits one step further in than Libraries',
+      );
+    }
   });
 
   testWidgets('over the series, the close button sits above Continue reading', (

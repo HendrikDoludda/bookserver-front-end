@@ -59,6 +59,12 @@ class FakeMediaContent {
   /// Each library's genres, by its id.
   final genres = <String, List<MediaGenre>>{};
 
+  /// Each library's collections, by its id.
+  final collections = <String, List<MediaCollection>>{};
+
+  /// Each collection's movies and shows, by its id.
+  final collectionItems = <String, List<MediaItem>>{};
+
   /// What every call throws while set.
   Exception? failure;
 
@@ -127,6 +133,19 @@ class _FakeMediaServer implements MediaServer {
     'genres ${library.id}',
     () => _content.genres[library.id] ?? const [],
   );
+
+  @override
+  Future<List<MediaCollection>> collections(MediaLibrary library) => _answer(
+    'collections ${library.id}',
+    () => _content.collections[library.id] ?? const [],
+  );
+
+  @override
+  Future<List<MediaItem>> collectionItems(MediaCollection collection) =>
+      _answer(
+        'collection ${collection.id}',
+        () => _content.collectionItems[collection.id] ?? const [],
+      );
 
   @override
   Future<List<MediaItem>> seasons(MediaItem show) => _answer(
