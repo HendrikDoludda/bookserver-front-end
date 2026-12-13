@@ -242,6 +242,9 @@ void main() {
 
   testWidgets('with books downloaded and the libraries failed, the Downloads card lies between why and the '
       'sections', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     var offline = false;
     adapters.contentOf('a').libraries = [movies];
     store.stored = StoredMediaServers(

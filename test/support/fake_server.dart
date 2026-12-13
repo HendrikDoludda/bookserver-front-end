@@ -4,17 +4,44 @@ import 'package:bookserver/data/api_version.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-/// Stands in for the server: answers each request with [answer] and keeps every request it got.
+/// Stands in for the server: answers each request with [answer] and keeps every request it got. A
+/// request [streamed] answers gets that answer instead, its body arriving as the test sends it,
+/// as an event stream's does.
 class FakeServer {
-  FakeServer(this.answer);
+  FakeServer(this.answer, {this.streamed});
 
   final Future<http.Response> Function(http.Request request) answer;
+  final Future<http.StreamedResponse>? Function(http.Request request)? streamed;
   final requests = <http.Request>[];
 
-  late final http.Client client = MockClient((request) {
+  late final http.Client client = switch (streamed) {
+    null => _answers,
+    final streamed => _WithStreams(_answers, (request) {
+      final answer = streamed(request);
+      if (answer != null) {
+        requests.add(request);
+      }
+      return answer;
+    }),
+  };
+
+  late final _answers = MockClient((request) {
     requests.add(request);
     return answer(request);
   });
+}
+
+/// Sends a request [streamed] answers to it, and every other to [_inner].
+class _WithStreams extends http.BaseClient {
+  _WithStreams(this._inner, this._streamed);
+
+  final http.Client _inner;
+  final Future<http.StreamedResponse>? Function(http.Request request) _streamed;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      (request is http.Request ? _streamed(request) : null) ??
+      _inner.send(request);
 }
 
 /// Stands in for the server with answers whose body arrives in chunks, as a download's does.

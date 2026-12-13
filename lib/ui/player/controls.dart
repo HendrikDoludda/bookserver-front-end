@@ -7,6 +7,8 @@ import 'package:bookserver/ui/player/chapters.dart';
 import 'package:bookserver/ui/player/player_controller.dart';
 import 'package:bookserver/ui/player/info_panel.dart';
 import 'package:bookserver/ui/player/player_menu.dart';
+import 'package:bookserver/data/watch_room.dart';
+import 'package:bookserver/ui/player/room_panel.dart';
 import 'package:bookserver/ui/player/seek_bar.dart';
 import 'package:bookserver/ui/player/skip_button.dart';
 import 'package:bookserver/ui/player/tracks_panel.dart';
@@ -27,6 +29,8 @@ class PlayerControls extends StatefulWidget {
     required this.view,
     required this.title,
     this.subheading,
+    this.room,
+    this.onLeaveRoom,
   });
 
   final PlayerController player;
@@ -35,6 +39,10 @@ class PlayerControls extends StatefulWidget {
 
   /// A line under the title, such as an episode's number and name.
   final String? subheading;
+
+  /// The watch room the player plays in, shown as a chip; its panel's Leave calls [onLeaveRoom].
+  final RoomConnection? room;
+  final VoidCallback? onLeaveRoom;
 
   static const hideAfter = Duration(seconds: 3);
   static const back = Duration(seconds: 10);
@@ -284,6 +292,20 @@ class _PlayerControlsState extends State<PlayerControls> {
             ],
           ),
         ),
+        if (widget.room case final room?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.small),
+            child: RoomChip(
+              room: room,
+              onPressed: () => _openPanel(
+                (context, _) => showRoomPanel(
+                  context,
+                  room,
+                  onLeave: widget.onLeaveRoom ?? () {},
+                ),
+              ),
+            ),
+          ),
         if (_player.chapters.length > 1)
           IconButton(
             icon: const Icon(Icons.list),
@@ -301,7 +323,10 @@ class _PlayerControlsState extends State<PlayerControls> {
           onOpen: () => _hide?.cancel(),
           onClose: _poke,
           onQuality: (bitrate) => _do(() => _player.chooseQuality(bitrate)),
-          onRate: (rate) => _do(() => _player.setRate(rate)),
+          // A room plays everyone at the normal speed.
+          onRate: widget.room == null
+              ? (rate) => _do(() => _player.setRate(rate))
+              : null,
           onInfo: () => _openPanel(showInfoPanel),
         ),
       ],

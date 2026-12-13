@@ -32,7 +32,9 @@ class PlayerMenu extends StatelessWidget {
 
   /// Takes the cap chosen in bits a second; null is the original.
   final ValueChanged<int?> onQuality;
-  final ValueChanged<double> onRate;
+
+  /// Takes the speed chosen; null leaves Speed out.
+  final ValueChanged<double>? onRate;
   final VoidCallback onInfo;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
@@ -66,19 +68,20 @@ class PlayerMenu extends StatelessWidget {
           ],
           child: Text(context.t('player.quality')),
         ),
-        SubmenuButton(
-          leadingIcon: const Icon(Icons.speed),
-          menuChildren: [
-            for (final rate in rates)
-              RadioMenuButton<double>(
-                value: rate,
-                groupValue: player.rate,
-                onChanged: (chosen) => onRate(chosen ?? 1),
-                child: Text(rateText(context, rate)),
-              ),
-          ],
-          child: Text(context.t('player.speed')),
-        ),
+        if (onRate case final onRate?)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.speed),
+            menuChildren: [
+              for (final rate in rates)
+                RadioMenuButton<double>(
+                  value: rate,
+                  groupValue: player.rate,
+                  onChanged: (chosen) => onRate(chosen ?? 1),
+                  child: Text(rateText(context, rate)),
+                ),
+            ],
+            child: Text(context.t('player.speed')),
+          ),
         MenuItemButton(
           leadingIcon: const Icon(Icons.info_outline),
           onPressed: onInfo,

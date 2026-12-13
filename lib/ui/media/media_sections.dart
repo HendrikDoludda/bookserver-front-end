@@ -11,6 +11,7 @@ import 'package:bookserver/ui/media/continue_watching.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sign_in.dart';
+import 'package:bookserver/ui/media/watch_together.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,9 +60,10 @@ IconData mediaLibraryIcon(MediaLibraryKind kind) => switch (kind) {
   MediaLibraryKind.shows => Icons.tv,
 };
 
-/// Home's sections of the media servers, one sliver under the book server's part: for each media
-/// server its name with a fold button, its Continue watching, then its libraries' cards — or why
-/// they aren't there, with what brings them back.
+/// Home's sections of the media servers, one sliver under the book server's part: Join watch
+/// together while the account has a media server, then for each media server its name with a fold
+/// button, its Continue watching, then its libraries' cards — or why they aren't there, with what
+/// brings them back.
 class MediaSections extends StatelessWidget {
   const MediaSections({
     super.key,
@@ -85,6 +87,25 @@ class MediaSections extends StatelessWidget {
     listenable: mediaServers,
     builder: (context, _) => SliverMainAxisGroup(
       slivers: [
+        if (mediaServers.servers.isNotEmpty)
+          SliverPadding(
+            padding: coverPagePadding(context)
+                .copyWith(top: Spacing.large, bottom: 0),
+            sliver: SliverToBoxAdapter(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.groups),
+                  label: Text(context.t('media.watch_together_join')),
+                  onPressed: () => joinWatchRoom(
+                    context,
+                    session: session,
+                    mediaServers: mediaServers,
+                  ),
+                ),
+              ),
+            ),
+          ),
         for (final record in mediaServers.servers)
           _MediaSection(
             key: ValueKey(record.id),

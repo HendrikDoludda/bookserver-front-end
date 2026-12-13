@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/watch_room.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/media_kit_engine.dart';
 import 'package:bookserver/ui/player/player_controller.dart';
+import 'package:bookserver/ui/player/room_panel.dart';
+import 'package:bookserver/ui/player/room_sync.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -16,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// A movie or an episode playing from [start]: the video under the player's own controls, or why
 /// it doesn't play with Try again. Next episode plays on in it; closing it answers the last item
-/// played.
+/// played. In a watch [room], it plays as the room does, and closing it leaves the room.
 class VideoPlayerScreen extends StatefulWidget {
   const VideoPlayerScreen({
     super.key,
@@ -24,6 +27,8 @@ class VideoPlayerScreen extends StatefulWidget {
     required this.record,
     required this.details,
     required this.start,
+    this.room,
+    this.showRoomCode = false,
   });
 
   final MediaServersController mediaServers;
@@ -32,6 +37,12 @@ class VideoPlayerScreen extends StatefulWidget {
   final MediaServerRecord record;
   final MediaDetails details;
   final Duration start;
+
+  /// The watch room the player plays in, open; the screen leaves and closes it as it closes.
+  final RoomConnection? room;
+
+  /// Whether the room's code shows as the player opens, for the one who started the room.
+  final bool showRoomCode;
 
   /// Makes the engine in place of media_kit's, which tests can't load.
   @visibleForTesting
@@ -50,14 +61,48 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     volume: PreferencesScope.read(context).preferences.videoVolume,
   );
 
+  RoomSync? _sync;
+
+  /// The room the player follows; null once it ended or the user left it.
+  RoomConnection? _room;
+
   @override
   void initState() {
     super.initState();
     unawaited(_player.start(widget.start));
+    if (widget.room case final room?) {
+      _room = room;
+      _sync = RoomSync(room: room, player: _player, onEnded: _roomEnded)
+        ..start();
+      if (widget.showRoomCode) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(showRoomCodeDialog(context, room.code));
+          }
+        });
+      }
+    }
+  }
+
+  void _roomEnded() {
+    setState(() => _room = null);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(context.t('player.room_ended'))));
+  }
+
+  void _leaveRoom() {
+    _sync?.stop();
+    setState(() => _room = null);
+    unawaited(widget.room?.leave());
   }
 
   @override
   void dispose() {
+    _sync?.stop();
+    if (widget.room case final room?) {
+      unawaited(room.leave().whenComplete(room.dispose));
+    }
     _player.dispose();
     super.dispose();
   }
@@ -95,6 +140,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     view: view,
                     title: title,
                     subheading: episode ? episodeTitle(context, item) : null,
+                    room: _room,
+                    onLeaveRoom: _leaveRoom,
                   ),
                 ),
               };

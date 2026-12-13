@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/watch_room.dart';
+import 'package:bookserver/data/watch_room_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/date_text.dart';
@@ -20,8 +24,9 @@ import 'package:material_ui/material_ui.dart';
 /// A movie's or an episode's page: its poster or still beside its title, its year or its place in
 /// its show, how long it runs and what the server knows about it — from its list entry at once,
 /// the rest once the server answers — with Play, or Resume from where the user stopped and Play
-/// from the start beside it, then tabs for its cast and crew — an episode's guest stars among them
-/// — and its reviews where the server has them. It has the sidebar when opened from a library.
+/// from the start beside it, and Watch together, then tabs for its cast and crew — an episode's
+/// guest stars among them — and its reviews where the server has them. It has the sidebar when
+/// opened from a library.
 class MediaItemScreen extends StatefulWidget {
   const MediaItemScreen({super.key, required this.place, required this.item});
 
@@ -39,6 +44,9 @@ class _MediaItemScreenState extends State<MediaItemScreen>
   MediaDetails? _details;
   String? _errorKey;
   var _loading = true;
+
+  /// Whether a watch room is being started.
+  var _starting = false;
 
   /// Counts the loads asked for: an answer to any but the last one is out of date.
   var _loads = 0;
@@ -84,9 +92,15 @@ class _MediaItemScreenState extends State<MediaItemScreen>
     }
   }
 
-  /// Plays the item from [start], then shows the place the server keeps once the player closes —
-  /// of the last episode played, if Next episode went on.
-  Future<void> _play(MediaDetails details, Duration start) async {
+  /// Plays the item from [start] — in [room], its code shown first if [showRoomCode] — then shows
+  /// the place the server keeps once the player closes: of the last episode played, if Next
+  /// episode went on.
+  Future<void> _play(
+    MediaDetails details,
+    Duration start, {
+    RoomConnection? room,
+    bool showRoomCode = false,
+  }) async {
     final last = await Navigator.of(context).push(
       MaterialPageRoute<MediaItem>(
         builder: (_) => VideoPlayerScreen(
@@ -94,6 +108,8 @@ class _MediaItemScreenState extends State<MediaItemScreen>
           record: widget.place.record,
           details: details,
           start: start,
+          room: room,
+          showRoomCode: showRoomCode,
         ),
       ),
     );
@@ -108,6 +124,53 @@ class _MediaItemScreenState extends State<MediaItemScreen>
       });
     }
     _reload();
+  }
+
+  /// Starts a watch room on the item, paused where Resume would play it, and opens the player in
+  /// it with its code to hand on.
+  Future<void> _watchTogether(MediaDetails details) async {
+    final place = widget.place;
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    setState(() => _starting = true);
+    final WatchRoom room;
+    try {
+      room = await place.session.authorized(
+        (api, token) => WatchRoomApi(api).start(
+          token,
+          serverId: place.record.serverId,
+          serverName: place.record.name,
+          item: RoomItem.of(details.item),
+          position: details.item.resumeAt ?? Duration.zero,
+        ),
+      );
+    } on Exception catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
+        );
+      return;
+    } finally {
+      if (mounted) {
+        setState(() => _starting = false);
+      }
+    }
+    final connection = RoomConnection(
+      authorized: place.session.authorized,
+      room: room,
+    );
+    if (!mounted) {
+      unawaited(connection.leave().whenComplete(connection.dispose));
+      return;
+    }
+    connection.open();
+    await _play(
+      details,
+      room.state.position,
+      room: connection,
+      showRoomCode: true,
+    );
   }
 
   @override
@@ -226,7 +289,8 @@ class _MediaItemScreenState extends State<MediaItemScreen>
     );
   }
 
-  /// Play, or Resume where the server has the user's place, with Play from the start beside it.
+  /// Play, or Resume where the server has the user's place with Play from the start beside it; and
+  /// Watch together.
   Widget _actions(BuildContext context, MediaDetails details) {
     final position = details.item.resumeAt;
     return Wrap(
@@ -251,6 +315,11 @@ class _MediaItemScreenState extends State<MediaItemScreen>
             label: Text(context.t('media.play')),
             onPressed: () => _play(details, Duration.zero),
           ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.groups),
+          label: Text(context.t('media.watch_together')),
+          onPressed: _starting ? null : () => _watchTogether(details),
+        ),
       ],
     );
   }

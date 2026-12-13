@@ -16,6 +16,15 @@ class PlayerFailed implements Exception {
   String toString() => 'PlayerFailed()';
 }
 
+/// Where the user's own play, pause, seeks and episode changes go while the player is in a watch
+/// room, besides the engine: the room plays them on every member's player.
+abstract interface class PlayerSteering {
+  void play(Duration at);
+  void pause(Duration at);
+  void seek(Duration at);
+  void switchTo(MediaItem item, Duration at);
+}
+
 /// One item playing: the session the server gives it, the tracks chosen, the sound level, the
 /// engine playing its stream and the reports on it. A track the stream doesn't carry, and a
 /// subtitle to take out of the picture, take a new session at the same place.
@@ -35,6 +44,10 @@ class PlayerController extends ChangeNotifier {
   final String recordId;
   final VideoEngine engine;
   final Duration reportEvery;
+
+  /// While the player is in a watch room: what the user's own play, pause, seeks and episode
+  /// changes go to.
+  PlayerSteering? steering;
 
   /// The item playing, which Next episode changes.
   MediaDetails get details => _details;
@@ -68,6 +81,11 @@ class PlayerController extends ChangeNotifier {
   /// Whether a session is being asked for.
   bool get opening => _opening;
   var _opening = false;
+
+  /// Whether the engine has opened the latest session's stream: until then, its position is the
+  /// last stream's.
+  bool get streamOpen => _streamOpen;
+  var _streamOpen = false;
 
   /// Counts the sessions asked for: an answer to any but the last is out of date.
   var _opens = 0;
@@ -192,10 +210,9 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     final place = details.item.position;
-    await switchTo(
-      details,
-      at: !details.item.played && place != null ? place : Duration.zero,
-    );
+    final at = !details.item.played && place != null ? place : Duration.zero;
+    await switchTo(details, at: at);
+    steering?.switchTo(details.item, at);
   }
 
   /// Asks the server for the episode after the one playing.
@@ -249,6 +266,7 @@ class PlayerController extends ChangeNotifier {
     _reports?.stop(position);
     _reports = null;
     _opening = true;
+    _streamOpen = false;
     _problem = null;
     _fetchFailure = null;
     notifyListeners();
@@ -302,6 +320,8 @@ class PlayerController extends ChangeNotifier {
       start: at > offset ? at - offset : Duration.zero,
     );
     if (open == _opens && !_disposed) {
+      _streamOpen = true;
+      notifyListeners();
       await _showChosen(playback);
     }
   }
@@ -385,9 +405,19 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays, or pauses; at the end, plays the item again from its start.
+  /// Plays, or pauses; at the end, plays the item again from its start. In a watch room, a play
+  /// waits for the room.
   Future<void> playOrPause() async {
     final status = engine.status.value;
+    if (steering case final steering?) {
+      if (status.playing) {
+        steering.pause(position);
+        await engine.pause();
+      } else {
+        steering.play(status.completed ? Duration.zero : position);
+      }
+      return;
+    }
     if (status.completed) {
       await _open(
         Duration.zero,
@@ -455,8 +485,37 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// Goes to [at] in the item.
-  Future<void> seek(Duration at) {
+  /// Goes to [at] in the item; in a watch room, the room goes there too.
+  Future<void> seek(Duration at) async {
+    // The room hears first: the engine's move would otherwise read as drift from the room.
+    if (steering case final steering?) {
+      final length = this.length;
+      steering.seek(
+        at < Duration.zero
+            ? Duration.zero
+            : length != null && at > length
+            ? length
+            : at,
+      );
+    }
+    await _seekEngine(at);
+  }
+
+  /// Goes to [at] in the item, without telling a watch room: once the stream has ended, in a new
+  /// session, as Play does at the end.
+  Future<void> jumpTo(Duration at) {
+    if (engine.status.value.completed) {
+      return _open(
+        at,
+        audioIndex: _audioIndex,
+        subtitleIndex: _subtitleIndex,
+        sourceId: _playback?.sourceId,
+      );
+    }
+    return _seekEngine(at);
+  }
+
+  Future<void> _seekEngine(Duration at) {
     final offset = _playback?.offset ?? Duration.zero;
     var target = at > offset ? at - offset : Duration.zero;
     if (engine.status.value.length case final length? when target > length) {
