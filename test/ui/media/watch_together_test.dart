@@ -183,161 +183,166 @@ void main() {
 
   const leaveRequest = 'DELETE /api/v1/watch_rooms/room-1/my_membership';
 
-  Map<String, Object?> bodyOf(String path) =>
-      jsonDecode(
-            server.requests
-                .lastWhere((request) => request.url.path == path)
-                .body,
-          )
-          as Map<String, Object?>;
+  Map<String, Object?> bodyOf(String path) => jsonDecode(
+    server.requests.lastWhere((request) => request.url.path == path).body,
+  ) as Map<String, Object?>;
 
-  testWidgets('Watch together starts a room on the item, paused where Resume would play it, and '
-      'opens the player in it with the room\'s code to copy; closing the player leaves the room', (
-    tester,
-  ) async {
-    String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+  testWidgets(
+    'Watch together starts a room on the item, paused where Resume would play it, and '
+    'opens the player in it with the room\'s code to copy; closing the player leaves the room',
+    (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
-        null,
-      ),
-    );
-    await openArrival(tester);
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await openArrival(tester);
 
-    await tester.tap(text('media.watch_together'));
-    await tester.pumpAndSettle();
+      await tester.tap(text('media.watch_together'));
+      await tester.pumpAndSettle();
 
-    expect(bodyOf('/api/v1/watch_rooms'), {
-      'server_id': 'server-a',
-      'server_name': 'Living room',
-      'item': {
-        'id': 'arrival',
-        'kind': 'movie',
-        'title': 'Arrival',
-        'show_title': null,
-      },
-      'position_ms': 5025000,
-    });
-    expect(find.byType(VideoPlayerScreen), findsOneWidget);
-    expect(engine().calls.first, 'open /play/arrival/session-1 at 5025');
-    final dialog = find.byType(AlertDialog);
-    expect(
-      find.descendant(of: dialog, matching: find.text('ABCD-2345')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: dialog, matching: text('player.room_code_note')),
-      findsOneWidget,
-    );
+      expect(bodyOf('/api/v1/watch_rooms'), {
+        'server_id': 'server-a',
+        'server_name': 'Living room',
+        'item': {
+          'id': 'arrival',
+          'kind': 'movie',
+          'title': 'Arrival',
+          'show_title': null,
+        },
+        'position_ms': 5025000,
+      });
+      expect(find.byType(VideoPlayerScreen), findsOneWidget);
+      expect(engine().calls.first, 'open /play/arrival/session-1 at 5025');
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.text('ABCD-2345')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: text('player.room_code_note')),
+        findsOneWidget,
+      );
 
-    await tester.tap(text('player.room_copy'));
-    await tester.pumpAndSettle();
-    expect(copied, 'ABCD-2345');
-    expect(text('player.room_copied'), findsOneWidget);
-    await tester.tap(text('player.room_done'));
-    await tester.pumpAndSettle();
+      await tester.tap(text('player.room_copy'));
+      await tester.pumpAndSettle();
+      expect(copied, 'ABCD-2345');
+      expect(text('player.room_copied'), findsOneWidget);
+      await tester.tap(text('player.room_done'));
+      await tester.pumpAndSettle();
 
-    engine().load(length);
-    await tester.pump();
-    expect(
-      engine().status.value.playing,
-      isFalse,
-      reason: 'the room starts paused, so the player holds',
-    );
-    expect(rooms.openStreams, 1);
+      engine().load(length);
+      await tester.pump();
+      expect(
+        engine().status.value.playing,
+        isFalse,
+        reason: 'the room starts paused, so the player holds',
+      );
+      expect(rooms.openStreams, 1);
 
-    await close(tester);
-    expect(rooms.requests.last, leaveRequest);
-    expect(rooms.openStreams, 0);
-  });
+      await close(tester);
+      expect(rooms.requests.last, leaveRequest);
+      expect(rooms.openStreams, 0);
+    },
+  );
 
-  testWidgets('in a room Play waits for everyone, and the chip\'s panel tells who is ready, who '
-      'loads and who is away; it plays once the room does, with no Speed to choose', (
-    tester,
-  ) async {
-    await startRoom(tester);
-    engine().load(length);
-    await tester.pump();
-    rooms
-      ..othersLoading = true
-      ..setMembers([
-        {'user_id': 1, 'username': 'alice', 'ready': true, 'connected': true},
-        {'user_id': 2, 'username': 'bob', 'ready': false, 'connected': true},
-        {'user_id': 3, 'username': 'carol', 'ready': false, 'connected': false},
-      ]);
+  testWidgets(
+    'in a room Play waits for everyone, and the chip\'s panel tells who is ready, who '
+    'loads and who is away; it plays once the room does, with no Speed to choose',
+    (tester) async {
+      await startRoom(tester);
+      engine().load(length);
+      await tester.pump();
+      rooms
+        ..othersLoading = true
+        ..setMembers([
+          {'user_id': 1, 'username': 'alice', 'ready': true, 'connected': true},
+          {'user_id': 2, 'username': 'bob', 'ready': false, 'connected': true},
+          {
+            'user_id': 3,
+            'username': 'carol',
+            'ready': false,
+            'connected': false,
+          },
+        ]);
 
-    await tester.tap(button('player.play'));
-    await tester.pumpAndSettle();
-    expect(commands(), ['play 5025000', 'ready 2']);
-    expect(engine().status.value.playing, isFalse);
+      await tester.tap(button('player.play'));
+      await tester.pumpAndSettle();
+      expect(commands(), ['play 5025000', 'ready 2']);
+      expect(engine().status.value.playing, isFalse);
 
-    await openRoomPanel(tester);
-    Finder member(String name, String status) => find.byWidgetPredicate(
-      (widget) => switch (widget) {
-        ListTile(
-          title: Text(data: final title),
-          subtitle: Text(data: final subtitle),
-        ) =>
-          title == name && subtitle == english.text(status),
-        _ => false,
-      },
-    );
-    expect(member('alice', 'player.room_member_ready'), findsOneWidget);
-    expect(member('bob', 'player.room_member_loading'), findsOneWidget);
-    expect(member('carol', 'player.room_member_away'), findsOneWidget);
+      await openRoomPanel(tester);
+      Finder member(String name, String status) => find.byWidgetPredicate(
+        (widget) => switch (widget) {
+          ListTile(
+            title: Text(data: final title),
+            subtitle: Text(data: final subtitle),
+          ) =>
+            title == name && subtitle == english.text(status),
+          _ => false,
+        },
+      );
+      expect(member('alice', 'player.room_member_ready'), findsOneWidget);
+      expect(member('bob', 'player.room_member_loading'), findsOneWidget);
+      expect(member('carol', 'player.room_member_away'), findsOneWidget);
 
-    rooms.endWait();
-    await tester.pump();
-    expect(engine().status.value.playing, isTrue);
-    await tester.pump();
-    expect(member('alice', 'player.room_member_watching'), findsOneWidget);
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
+      rooms.endWait();
+      await tester.pump();
+      expect(engine().status.value.playing, isTrue);
+      await tester.pump();
+      expect(member('alice', 'player.room_member_watching'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-    await showControls(tester);
-    await tester.tap(button('player.more'));
-    await tester.pumpAndSettle();
-    expect(text('player.quality'), findsOneWidget);
-    expect(text('player.speed'), findsNothing);
-    await tester.tap(button('player.more'));
-    await tester.pumpAndSettle();
-    await close(tester);
-  });
+      await showControls(tester);
+      await tester.tap(button('player.more'));
+      await tester.pumpAndSettle();
+      expect(text('player.quality'), findsOneWidget);
+      expect(text('player.speed'), findsNothing);
+      await tester.tap(button('player.more'));
+      await tester.pumpAndSettle();
+      await close(tester);
+    },
+  );
 
-  testWidgets('Leave in the room\'s panel leaves the room, and the video plays on alone', (
-    tester,
-  ) async {
-    await startRoom(tester);
-    engine().load(length);
-    await tester.pump();
+  testWidgets(
+    'Leave in the room\'s panel leaves the room, and the video plays on alone',
+    (tester) async {
+      await startRoom(tester);
+      engine().load(length);
+      await tester.pump();
 
-    await openRoomPanel(tester);
-    await tester.tap(text('player.room_leave'));
-    await tester.pumpAndSettle();
+      await openRoomPanel(tester);
+      await tester.tap(text('player.room_leave'));
+      await tester.pumpAndSettle();
 
-    expect(rooms.requests.last, leaveRequest);
-    expect(rooms.openStreams, 0);
-    expect(button('player.room'), findsNothing);
+      expect(rooms.requests.last, leaveRequest);
+      expect(rooms.openStreams, 0);
+      expect(button('player.room'), findsNothing);
 
-    await showControls(tester);
-    await tester.tap(button('player.play'));
-    await tester.pump();
-    expect(engine().status.value.playing, isTrue);
-    expect(commands(), isEmpty);
+      await showControls(tester);
+      await tester.tap(button('player.play'));
+      await tester.pump();
+      expect(engine().status.value.playing, isTrue);
+      expect(commands(), isEmpty);
 
-    final asked = rooms.requests.length;
-    await close(tester);
-    expect(rooms.requests.length, asked, reason: 'it left already');
-  });
+      final asked = rooms.requests.length;
+      await close(tester);
+      expect(rooms.requests.length, asked, reason: 'it left already');
+    },
+  );
 
   testWidgets('when the room ends the player says so and plays on alone', (
     tester,
@@ -435,11 +440,12 @@ void main() {
     expect(find.byType(VideoPlayerScreen), findsNothing);
   });
 
-  testWidgets('Home offers Join watch together only with a media server added', (
-    tester,
-  ) async {
-    await openHome(tester, records: []);
+  testWidgets(
+    'Home offers Join watch together only with a media server added',
+    (tester) async {
+      await openHome(tester, records: []);
 
-    expect(text('media.watch_together_join'), findsNothing);
-  });
+      expect(text('media.watch_together_join'), findsNothing);
+    },
+  );
 }

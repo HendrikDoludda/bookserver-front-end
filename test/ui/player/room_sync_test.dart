@@ -186,11 +186,10 @@ void main() {
     expect(playing(), isFalse, reason: 'it holds while the others load');
 
     await tester.pump(const Duration(seconds: 3));
-    expect(
-      commands(),
-      ['play 720000', 'ready 3'],
-      reason: 'ready is said once for each wait',
-    );
+    expect(commands(), [
+      'play 720000',
+      'ready 3',
+    ], reason: 'ready is said once for each wait');
 
     rooms.endWait();
     await tester.pump();
@@ -286,7 +285,9 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('Next episode makes the next episode the room\'s item', (tester) async {
+  testWidgets('Next episode makes the next episode the room\'s item', (
+    tester,
+  ) async {
     await join(tester, item: first, playing: true);
     expect(player.nextEpisode?.id, 'e2');
 
@@ -310,19 +311,20 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('once the room ends the player plays on alone, telling it nothing', (
-    tester,
-  ) async {
-    await join(tester, playing: true);
+  testWidgets(
+    'once the room ends the player plays on alone, telling it nothing',
+    (tester) async {
+      await join(tester, playing: true);
 
-    rooms.end();
-    await tester.pump();
+      rooms.end();
+      await tester.pump();
 
-    expect(ended, 1);
-    expect(player.steering, isNull);
-    await player.playOrPause();
-    expect(engine.calls.last, 'pause');
-    expect(commands(), isEmpty);
-    await close(tester);
-  });
+      expect(ended, 1);
+      expect(player.steering, isNull);
+      await player.playOrPause();
+      expect(engine.calls.last, 'pause');
+      expect(commands(), isEmpty);
+      await close(tester);
+    },
+  );
 }

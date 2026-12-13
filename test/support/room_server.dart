@@ -56,12 +56,14 @@ class RoomServer {
     this.clock = DateTime.now,
     this.serverId = 'server-a',
     Map<String, Object?>? item,
-  }) : _item = item ?? {
-         'id': 'arrival',
-         'kind': 'movie',
-         'title': 'Arrival',
-         'show_title': null,
-       };
+  }) : _item =
+           item ??
+           {
+             'id': 'arrival',
+             'kind': 'movie',
+             'title': 'Arrival',
+             'show_title': null,
+           };
 
   final DateTime Function() clock;
   final String serverId;

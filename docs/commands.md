@@ -6,7 +6,7 @@
 | `flutter pub add <package>` | Add a dependency from [pub.dev](https://pub.dev) | no |
 | `flutter test` | Run the automated tests | no |
 | `flutter analyze` | Static analysis with the lint rules in `analysis_options.yaml` | no |
-| `dart format lib test` | Format the code | no |
+| `dart format lib test tool` | Format the code: the folders CI checks | no |
 | `python3 -c "import json, urllib.request; texts = json.load(urllib.request.urlopen('http://localhost:8080/api/v1/locales/en/translations')); open('assets/translations/en.json', 'w', encoding='utf-8').write(json.dumps(texts, indent=2, sort_keys=True, ensure_ascii=False) + '\n')"` | Refresh the built-in English from the local server, once the backend's English texts changed and the server restarted; a failed fetch leaves the file as it was | no |
 | `flutter upgrade` | Update the Flutter SDK — deliberately, since every build then uses the new version | no |
 | `docker run -d --name jf108 -p 127.0.0.1:18096:8096 -v <dir>/jf-config:/config -v <dir>/jf-cache:/cache -v <dir>/media:/media:ro jellyfin/jellyfin` | A test Jellyfin at `http://127.0.0.1:18096`, reachable from this computer only, for recording fixtures and live checks; `<dir>` holds its folders and `media/` | no |
