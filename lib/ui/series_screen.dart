@@ -10,6 +10,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/continue_series.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
@@ -261,6 +262,14 @@ class _SeriesScreenState extends State<SeriesScreen> {
                   isAdmin: widget.account.isAdmin,
                   onChanged: _reload,
                   downloads: widget.downloads,
+                ),
+                action: continueSeries(
+                  this.context,
+                  session: session,
+                  seriesId: one.id,
+                  account: widget.account,
+                  downloads: widget.downloads,
+                  onClosed: _reload,
                 ),
               ),
             );

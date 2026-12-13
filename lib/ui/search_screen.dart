@@ -10,6 +10,7 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/book_menu.dart';
 import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/continue_series.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
@@ -235,6 +236,14 @@ class _SearchScreenState extends State<SearchScreen> {
                           isAdmin: widget.account.isAdmin,
                           onChanged: _searchAgain,
                           downloads: widget.downloads,
+                        ),
+                        action: continueSeries(
+                          this.context,
+                          session: session,
+                          seriesId: series.id,
+                          account: widget.account,
+                          downloads: widget.downloads,
+                          onClosed: _searchAgain,
                         ),
                       ),
                     );

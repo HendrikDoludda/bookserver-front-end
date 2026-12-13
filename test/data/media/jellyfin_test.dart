@@ -1019,6 +1019,84 @@ void main() {
         expect(unstarted?.title, emby ? isNull : 'The Clampetts Strike Oil');
       });
 
+      test('Continue watching is Resume, then Next up, at most 20 of each, an item in both once', () async {
+        final (media, fake) = adapter(
+          (request) async => jsonAnswer(
+            mediaFixture(
+              server,
+              request.url.path.endsWith('/NextUp') ? 'next_up_all' : 'resume',
+            ),
+          ),
+        );
+
+        final items = await media.continueWatching();
+
+        // Emby's Resume holds the episode next up, and its Next up without a show is empty.
+        expect(
+          [for (final item in items) (item.kind, item.title)],
+          [
+            (MediaItemKind.movie, 'Night of the Living Dead'),
+            if (emby) (MediaItemKind.episode, 'Getting Settled'),
+            (
+              MediaItemKind.movie,
+              emby ? 'Morning Light' : 'Morning Light (2001)',
+            ),
+            if (!emby) (MediaItemKind.episode, 'Getting Settled'),
+          ],
+        );
+        expect(items.first.position, const Duration(minutes: 2));
+        final [resume, nextUp] = fake.requests;
+        expect(
+          resume.url.path,
+          emby ? '/emby/Users/user-a/Items/Resume' : '/UserItems/Resume',
+        );
+        expect(resume.url.queryParameters, {
+          if (!emby) 'userId': 'user-a',
+          emby ? 'EnableUserData' : 'enableUserData': 'true',
+          emby ? 'Fields' : 'fields': 'RunTimeTicks',
+          emby ? 'Limit' : 'limit': '20',
+          emby ? 'MediaTypes' : 'mediaTypes': 'Video',
+        });
+        expect(nextUp.url.path, '${dialect.prefix}/Shows/NextUp');
+        expect(nextUp.url.queryParameters[userKey()], 'user-a');
+        expect(nextUp.url.queryParameters[emby ? 'Limit' : 'limit'], '20');
+
+        final (twice, _) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'resume')),
+        );
+        final once = await twice.continueWatching();
+        expect(once.map((item) => item.id).toSet(), hasLength(once.length));
+        expect(once, hasLength(emby ? 3 : 2));
+      });
+
+      test("an item's wide picture is its thumb, else its first backdrop, else none", () async {
+        final answer = mediaFixtureMap(server, 'resume');
+        final (media, _) = adapter((request) async {
+          final nextUp = request.url.path.endsWith('/NextUp');
+          return jsonAnswer(nextUp ? {'Items': <Object?>[]} : answer);
+        });
+        final first = (answer['Items']! as List).first as Map<String, Object?>;
+        final id = first['Id']! as String;
+
+        final thumb = (await media.continueWatching()).first.backdrop;
+        expect(
+          thumb,
+          '${dialect.prefix}/Items/$id/Images/Thumb?tag='
+          '${(first['ImageTags']! as Map)['Thumb']}',
+        );
+
+        (first['ImageTags']! as Map).remove('Thumb');
+        final backdrop = (await media.continueWatching()).first.backdrop;
+        expect(
+          backdrop,
+          '${dialect.prefix}/Items/$id/Images/Backdrop?tag='
+          '${Uri.encodeQueryComponent((first['BackdropImageTags']! as List).first as String)}',
+        );
+
+        first['BackdropImageTags'] = <Object?>[];
+        expect((await media.continueWatching()).first.backdrop, isNull);
+      });
+
       test("marking watched adds to the user's played items, and unmarking takes it out", () async {
         final (media, fake) = adapter(
           (request) async => jsonAnswer(

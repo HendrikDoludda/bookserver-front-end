@@ -14,6 +14,7 @@ import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
@@ -80,7 +81,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
       final seasons = answers[1]! as List<MediaItem>;
       final nextUp = answers[2] as MediaItem?;
       final season = _seasonOf(seasons, nextUp);
-      final regular = _firstRegular(seasons);
+      final regular = firstRegularSeason(seasons);
       final episodes = season == null
           ? const <MediaItem>[]
           : await _ask((server) => server.episodes(season));
@@ -128,12 +129,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
       seasons
           .where((season) => nextUp != null && season.number == nextUp.season)
           .firstOrNull ??
-      _firstRegular(seasons);
-
-  /// The first season that isn't the specials, which the servers number 0.
-  MediaItem? _firstRegular(List<MediaItem> seasons) =>
-      seasons.where((season) => season.number != 0).firstOrNull ??
-      seasons.firstOrNull;
+      firstRegularSeason(seasons);
 
   Future<void> _chooseSeason(MediaItem season) async {
     final load = ++_episodeLoads;
@@ -307,9 +303,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
     if (episode == null) {
       return null;
     }
-    final position = episode.position;
-    final resume =
-        position != null && position > Duration.zero && !episode.played;
+    final position = episode.resumeAt;
     final name = episodeCode(context, episode);
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -321,7 +315,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
               )
             : const Icon(Icons.play_arrow),
         label: Text(
-          resume
+          position != null
               ? context.t('media.resume_episode', {
                   'episode': name,
                   'time': durationText(position),
@@ -330,7 +324,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
         ),
         onPressed: _opening
             ? null
-            : () => _play(episode, resume ? position : Duration.zero),
+            : () => _play(episode, position ?? Duration.zero),
       ),
     );
   }
@@ -403,6 +397,16 @@ class _MediaShowScreenState extends State<MediaShowScreen>
                   episodes[index],
                   onChanged: _reload,
                 ),
+                play: mediaPlayAction(
+                  this.context,
+                  widget.place,
+                  episodes[index],
+                  onClosed: () {
+                    if (mounted) {
+                      _reload();
+                    }
+                  },
+                ),
               ),
             ),
           ),
@@ -437,7 +441,8 @@ String episodeTitle(BuildContext context, MediaItem episode) =>
     };
 
 /// An episode in its season's list: its picture with how far the user watched it, its number and
-/// title, and how long it runs; tapped as one button, long-pressed for its menu.
+/// title, and how long it runs; tapped as one button, long-pressed for its menu, with [play] at
+/// its end if given.
 class EpisodeRow extends StatelessWidget {
   const EpisodeRow({
     super.key,
@@ -446,11 +451,15 @@ class EpisodeRow extends StatelessWidget {
     required this.episode,
     required this.onTap,
     this.onLongPress,
+    this.play,
   });
 
   final MediaServersController mediaServers;
   final String recordId;
   final MediaItem episode;
+
+  /// Its play button, a button of its own beside the row's; null for none.
+  final CardAction? play;
   final VoidCallback onTap;
 
   /// What a long press, or a secondary click, does: its menu.
@@ -461,7 +470,8 @@ class EpisodeRow extends StatelessWidget {
     final theme = Theme.of(context);
     final progress = episode.progress;
     final length = episode.length;
-    return MergeSemantics(
+    final play = this.play;
+    final row = MergeSemantics(
       child: Semantics(
         button: true,
         child: InkWell(
@@ -527,6 +537,19 @@ class EpisodeRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (play == null) {
+      return row;
+    }
+    // Outside the row's merged semantics, which would swallow the button's own.
+    return Row(
+      children: [
+        Expanded(child: row),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: Spacing.small),
+          child: CardActionButton(action: play),
+        ),
+      ],
     );
   }
 }

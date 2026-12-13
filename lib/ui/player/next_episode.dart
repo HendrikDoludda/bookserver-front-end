@@ -6,12 +6,6 @@ import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// [episode] as Next episode names it: its season and number, and its title.
-String nextEpisodeName(BuildContext context, MediaItem episode) =>
-    episode.season != null && episode.number != null
-    ? '${episodeCode(context, episode)} · ${episode.title}'
-    : episode.title;
-
 /// At an episode's end: the next one, which plays when the count reaches 0, with Play now and
 /// Cancel.
 class NextEpisodeCountdown extends StatefulWidget {
@@ -71,7 +65,7 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown> {
               Text(context.t('player.next_episode'), style: text.titleSmall),
               const SizedBox(height: Spacing.small),
               Text(
-                nextEpisodeName(context, widget.episode),
+                episodeName(context, widget.episode),
                 style: text.titleMedium,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

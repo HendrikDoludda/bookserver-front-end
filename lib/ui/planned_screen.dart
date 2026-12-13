@@ -5,6 +5,7 @@ import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/continue_series.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
@@ -138,6 +139,14 @@ class _PlannedScreenState extends State<PlannedScreen> {
                 isAdmin: widget.account.isAdmin,
                 onChanged: _reload,
                 downloads: widget.downloads,
+              ),
+              action: continueSeries(
+                this.context,
+                session: session,
+                seriesId: one.id,
+                account: widget.account,
+                downloads: widget.downloads,
+                onClosed: _reload,
               ),
             ),
           );

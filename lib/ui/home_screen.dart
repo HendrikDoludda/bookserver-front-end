@@ -15,6 +15,7 @@ import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/library_menu.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
+import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/search_screen.dart';
@@ -252,6 +253,15 @@ class _HomeScreenState extends State<HomeScreen> {
             session: widget.session,
             mediaServers: widget.mediaServers,
             onOpen: _openMedia,
+            placeOf: (record) => MediaPlace(
+              session: widget.session,
+              catalogs: widget.catalogs,
+              account: widget.account,
+              downloads: widget.downloads,
+              mediaServers: widget.mediaServers,
+              record: record,
+              libraries: _bookLibraries,
+            ),
           ),
           SliverToBoxAdapter(
             child: SizedBox(height: coverPagePadding(context).bottom),

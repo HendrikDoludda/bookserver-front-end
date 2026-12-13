@@ -17,6 +17,7 @@ import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
@@ -226,6 +227,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   record.id,
                   item,
                   onChanged: () => _reloads.value++,
+                ),
+                action: mediaPlayAction(
+                  this.context,
+                  place,
+                  item,
+                  onClosed: () {
+                    if (mounted) {
+                      _reloads.value++;
+                    }
+                  },
                 ),
               ),
             );

@@ -1057,6 +1057,33 @@ void main() {
       expect(await plex.nextUp(show), isNull);
     });
 
+    test("Continue watching is the server's On deck, at most 20, with the user's places", () async {
+      final fake = _fake(
+        (request) => request.url.path == '/library/onDeck'
+            ? Future.value(
+                jsonAnswer(mediaFixtureMap('plex', 'library_on_deck')),
+              )
+            : null,
+      );
+      final plex = PlexServer(_record(), fake.client, _app);
+
+      final items = await plex.continueWatching();
+
+      expect(
+        [for (final item in items) (item.kind, item.title, item.showTitle)],
+        [
+          (MediaItemKind.movie, 'Night of the Living Dead', null),
+          (MediaItemKind.episode, 'Getting Settled', 'The Beverly Hillbillies'),
+        ],
+      );
+      expect(items.first.position, const Duration(minutes: 2));
+      expect(items.first.backdrop, '/library/metadata/24/art/1797157166');
+      final request = fake.requests.last;
+      _expectSignedIn(request);
+      expect(request.headers['x-plex-container-start'], '0');
+      expect(request.headers['x-plex-container-size'], '20');
+    });
+
     test(
       'marking watched scrobbles the item, and unmarking unscrobbles it',
       () async {

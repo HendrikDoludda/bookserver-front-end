@@ -67,8 +67,8 @@ void main() {
     List<Map<String, Object?>> books = const [],
   }) => jsonAnswer({'series': series, 'books': books});
 
-  /// A server whose library "Manga" (id 3) holds Berserk (id 4), and whose searches [answer]
-  /// answers by their query.
+  /// A server whose library "Manga" (id 3) holds Berserk (id 4), at volume 2 for the user, and
+  /// whose searches [answer] answers by their query.
   FakeServer searchServer(
     Future<http.Response> Function(String query) answer,
   ) => bookServer(
@@ -87,6 +87,27 @@ void main() {
         jsonAnswer({'id': 4, 'name': 'Berserk', 'book_count': 3}),
       ),
       '/api/v1/series/4/books' => Future.value(jsonAnswer([])),
+      '/api/v1/series/4/current_book' => Future.value(
+        jsonAnswer({
+          'id': 8,
+          'title': 'Berserk',
+          'display_title': null,
+          'author': 'Unknown Author',
+          'format': 'cbz',
+          'tags': <String>[],
+          'has_description': false,
+          'language': null,
+          'page_count': null,
+          'word_count': null,
+          'series': 4,
+          'volume_number': 2,
+          'chapter_number': null,
+          'page_number': null,
+          'last_modified': null,
+          'file_size': null,
+          'progress': {'position': 3, 'total': 10, 'finished': false},
+        }),
+      ),
       '/api/v1/search' => answer(request.url.queryParameters['query']!),
       _ => Future.value(notFound()),
     },
@@ -302,6 +323,24 @@ void main() {
 
     expect(find.byType(BooksScreen), findsNothing);
     expect(find.text(english.text('errors.not_found')), findsOneWidget);
+  });
+
+  testWidgets("a found series' Continue opens the book the user is on, and the search runs "
+      'again once the reader closes', (tester) async {
+    final server = searchServer(
+      (_) async => found(series: [seriesJson(4, 'Berserk')]),
+    );
+    await openSearch(tester, server);
+    await search(tester, 'berserk');
+
+    await tester.tap(find.byTooltip(english.text('browse.continue_series')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PageReader), findsOneWidget);
+    expect(requestedPaths(server), contains('/api/v1/series/4/current_book'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(searched(server), ['berserk', 'berserk']);
   });
 
   testWidgets('a book opens in its reader', (tester) async {

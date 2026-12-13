@@ -228,14 +228,12 @@ class _MediaItemScreenState extends State<MediaItemScreen>
 
   /// Play, or Resume where the server has the user's place, with Play from the start beside it.
   Widget _actions(BuildContext context, MediaDetails details) {
-    final position = details.item.position;
-    final resume =
-        position != null && position > Duration.zero && !details.item.played;
+    final position = details.item.resumeAt;
     return Wrap(
       spacing: Spacing.small,
       runSpacing: Spacing.small,
       children: [
-        if (resume) ...[
+        if (position != null) ...[
           FilledButton.icon(
             icon: const Icon(Icons.play_arrow),
             label: Text(

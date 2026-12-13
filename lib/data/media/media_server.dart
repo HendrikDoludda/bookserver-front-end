@@ -133,6 +133,9 @@ class MediaServerRecord {
 ///
 /// Every call throws `ConnectionException` when the server doesn't answer, [MediaServerSignedOut]
 /// when it no longer takes the sign-in, and `FormatException` for an answer it can't read.
+// A Home row's worth: an item further back than this is one nobody picks up again from Home.
+const continueWatchingLimit = 20;
+
 abstract interface class MediaServer {
   /// The libraries of movies and of shows, in the server's order.
   Future<List<MediaLibrary>> libraries();
@@ -159,6 +162,11 @@ abstract interface class MediaServer {
   /// last they watched — with their place in it; null when the server names none, as Emby does
   /// for a show not started.
   Future<MediaItem?> nextUp(MediaItem show);
+
+  /// What the user stopped in and what they watch next, for Home's Continue watching, each with
+  /// their place: Jellyfin's and Emby's Resume then Next up, an item in both once; Plex's On
+  /// deck. At most [continueWatchingLimit] of each.
+  Future<List<MediaItem>> continueWatching();
 
   /// Marks [item] watched to the end, or not watched at all; a show or a season, every episode of
   /// it.

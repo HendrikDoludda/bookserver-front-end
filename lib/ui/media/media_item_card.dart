@@ -13,8 +13,8 @@ IconData mediaItemIcon(MediaItemKind kind) => switch (kind) {
   MediaItemKind.episode => Icons.ondemand_video,
 };
 
-/// A movie's, a show's or a season's card: its poster, its title, [detail] under it, and how far
-/// the user watched it.
+/// A movie's, a show's or a season's card: its poster, its title, [detail] under it, how far the
+/// user watched it, and [action] on the poster if given.
 class MediaItemCard extends StatelessWidget {
   const MediaItemCard({
     super.key,
@@ -24,6 +24,7 @@ class MediaItemCard extends StatelessWidget {
     required this.onTap,
     this.detail,
     this.onLongPress,
+    this.action,
   });
 
   final MediaServersController mediaServers;
@@ -36,6 +37,9 @@ class MediaItemCard extends StatelessWidget {
 
   /// What a long press, or a secondary click, does: its menu.
   final VoidCallback? onLongPress;
+
+  /// Its play button; null for none.
+  final CardAction? action;
 
   @override
   Widget build(BuildContext context) => CoverCard(
@@ -52,5 +56,6 @@ class MediaItemCard extends StatelessWidget {
     finishedLabel: context.t('media.watched'),
     onTap: onTap,
     onLongPress: onLongPress,
+    action: action,
   );
 }

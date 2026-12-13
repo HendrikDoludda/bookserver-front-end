@@ -11,6 +11,8 @@ import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_server_form_screen.dart';
+import 'package:bookserver/ui/player/video_player_screen.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +21,7 @@ import '../../support/account_server.dart';
 import '../../support/downloads_server.dart';
 import '../../support/fake_media_servers.dart';
 import '../../support/fake_server.dart';
+import '../../support/fake_video_engine.dart';
 import '../../support/memory_media_server_store.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/screens.dart';
@@ -510,4 +513,155 @@ void main() {
       );
     },
   );
+
+  group('Continue watching', () {
+    const arrival = MediaItem(
+      id: 'arrival',
+      kind: MediaItemKind.movie,
+      title: 'Arrival',
+      year: 2016,
+      length: Duration(minutes: 116),
+      position: Duration(minutes: 58),
+      image: '/pictures/arrival-poster',
+      backdrop: '/pictures/arrival-backdrop',
+    );
+    const brick = MediaItem(
+      id: 'brick',
+      kind: MediaItemKind.movie,
+      title: 'Brick',
+      year: 2005,
+      image: '/pictures/brick-poster',
+    );
+    const gettingSettled = MediaItem(
+      id: 'e2',
+      kind: MediaItemKind.episode,
+      title: 'Getting Settled',
+      number: 2,
+      season: 1,
+      showId: 'hillbillies',
+      showTitle: 'The Beverly Hillbillies',
+      image: '/pictures/getting-settled',
+    );
+
+    setUp(() => VideoPlayerScreen.engineForTests = FakeVideoEngine.new);
+    tearDown(() => VideoPlayerScreen.engineForTests = null);
+
+    final heading = find.text('Continue watching');
+    int loads() =>
+        adapters.calls.where((call) => call == 'a continue watching').length;
+    String? pathOf(WidgetTester tester, String card) => tester
+        .widget<MediaCover>(
+          find.descendant(
+            of: cardNamed(card),
+            matching: find.byType(MediaCover),
+          ),
+        )
+        .path;
+
+    testWidgets(
+      "a signed-in server's section starts with it: wide cards — a movie's backdrop, else its "
+      "poster, an episode's still under its show's name — with how far the user is; a tap plays "
+      'one at its place, and the row loads again once the player closes',
+      (tester) async {
+        adapters.contentOf('a')
+          ..libraries = [movies, shows]
+          ..continueWatching = [arrival, gettingSettled, brick];
+        await start(tester, records: [mediaRecord('a', name: 'Living room')]);
+
+        expect(heading, findsOneWidget);
+        expect(
+          top(tester, find.text('Living room')),
+          lessThan(top(tester, heading)),
+        );
+        expect(
+          top(tester, cardNamed('The Beverly Hillbillies')),
+          lessThan(top(tester, cardNamed('Movies'))),
+        );
+        final card = tester.widget<CoverCard>(
+          cardNamed('The Beverly Hillbillies'),
+        );
+        expect(card.detail, 'S1·E2 · Getting Settled');
+        expect(tester.widget<CoverCard>(cardNamed('Arrival')).detail, '2016');
+        expect(
+          tester.widget<CoverCard>(cardNamed('Arrival')).progress,
+          closeTo(58 / 116, 0.0001),
+        );
+        expect(pathOf(tester, 'Arrival'), '/pictures/arrival-backdrop');
+        expect(pathOf(tester, 'Brick'), '/pictures/brick-poster');
+        expect(
+          pathOf(tester, 'The Beverly Hillbillies'),
+          '/pictures/getting-settled',
+        );
+        expect(
+          tester.getSize(cardNamed('Arrival')).width,
+          Covers.continueWidth,
+        );
+        final picture = tester.getSize(
+          find.descendant(
+            of: cardNamed('Arrival'),
+            matching: find.byType(MediaCover),
+          ),
+        );
+        expect(
+          picture.width / picture.height,
+          closeTo(Covers.videoAspectRatio, 0.01),
+        );
+
+        final before = loads();
+        await tester.tap(cardNamed('Arrival'));
+        await tester.pumpAndSettle();
+        expect(find.byType(VideoPlayerScreen), findsOneWidget);
+        expect(
+          adapters.calls.where((call) => call.startsWith('a playback ')).single,
+          allOf(contains('a playback arrival '), endsWith(' start=3480')),
+        );
+
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(find.byType(VideoPlayerScreen), findsNothing);
+        expect(
+          loads(),
+          before + 1,
+          reason: 'once, with the libraries Home loads as it comes back on top',
+        );
+      },
+    );
+
+    testWidgets('it folds with its section, shows nothing while empty or failing, and loads again each time '
+        'the libraries do', (tester) async {
+      adapters.contentOf('a')
+        ..libraries = [movies]
+        ..continueWatching = [arrival];
+      await start(tester, records: [mediaRecord('a', name: 'Living room')]);
+      expect(heading, findsOneWidget);
+
+      await tester.tap(foldButton('Living room'));
+      await tester.pumpAndSettle();
+      expect(heading, findsNothing);
+      final folded = loads();
+      await tester.tap(unfoldButton('Living room'));
+      await tester.pumpAndSettle();
+      expect(heading, findsOneWidget);
+      expect(loads(), folded + 1);
+
+      adapters.contentOf('a').failures['continue watching'] =
+          const ConnectionException('refused');
+      await tester.tap(find.byTooltip(english.text('home.reload')));
+      await tester.pumpAndSettle();
+      expect(heading, findsNothing);
+      expect(cardNames(tester), contains('Movies'));
+
+      adapters.contentOf('a')
+        ..failures.clear()
+        ..continueWatching = [];
+      await tester.tap(find.byTooltip(english.text('home.reload')));
+      await tester.pumpAndSettle();
+      expect(heading, findsNothing);
+
+      adapters.contentOf('a').continueWatching = [arrival];
+      await tester.tap(find.byTooltip(english.text('home.reload')));
+      await tester.pumpAndSettle();
+      expect(heading, findsOneWidget);
+    });
+  });
 }

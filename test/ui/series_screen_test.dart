@@ -10,6 +10,7 @@ import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/manage/series_form_screen.dart';
+import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:bookserver/ui/size_text.dart';
@@ -87,6 +88,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
   }
+
+  /// A server like [mangaServer] whose series list is [list], and which answers a path [extra]
+  /// answers for; every other path is not found.
+  FakeServer mangaServerWith(
+    Future<http.Response>? Function(String path) extra,
+    http.Response list,
+  ) => bookServer(
+    (request) =>
+        extra(request.url.path) ??
+        switch (request.url.path) {
+          '/api/v1/libraries' => Future.value(
+            jsonAnswer([
+              {'id': 3, 'name': 'Manga', 'series_count': 1},
+            ]),
+          ),
+          '/api/v1/libraries/3/series' => Future.value(list),
+          _ => Future.value(notFound()),
+        },
+  );
 
   VoidCallback? reloadAction(WidgetTester tester) => tester
       .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh))
@@ -1267,5 +1287,99 @@ void main() {
         expect(downloads.jobs, isEmpty);
       },
     );
+  });
+
+  group('Continue', () {
+    /// Volume [volume] of Berserk, as `GET /api/v1/series/{id}/current_book` sends it.
+    Map<String, Object?> bookJson(
+      int id,
+      int volume, {
+      bool finished = false,
+    }) => {
+      'id': id,
+      'title': 'Berserk',
+      'display_title': null,
+      'author': 'Unknown Author',
+      'format': 'cbz',
+      'tags': <String>[],
+      'has_description': false,
+      'language': null,
+      'page_count': null,
+      'word_count': null,
+      'series': 4,
+      'volume_number': volume,
+      'chapter_number': null,
+      'page_number': null,
+      'last_modified': null,
+      'file_size': null,
+      'progress': {'position': 9, 'total': 10, 'finished': finished},
+    };
+
+    /// A server whose library "Manga" holds Berserk (id 4), whose current book [current] answers.
+    FakeServer continueServer(Future<http.Response> Function() current) =>
+        mangaServerWith(
+          (path) => path == '/api/v1/series/4/current_book' ? current() : null,
+          series({4: 'Berserk'}),
+        );
+
+    int seriesLoads(FakeServer server) =>
+        requestedPaths(server)
+            .where((path) => path == '/api/v1/libraries/3/series')
+            .length;
+
+    testWidgets("a series card's Continue opens the book the user is on, never the series, and the list "
+        'loads again once the reader closes', (tester) async {
+      final server = continueServer(() async => jsonAnswer(bookJson(8, 2)));
+      await openManga(tester, server);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip(english.text('browse.continue_series')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PageReader), findsOneWidget);
+      expect(find.byType(BooksScreen), findsNothing);
+      expect(requestedPaths(server), contains('/api/v1/series/4/current_book'));
+      expect(seriesLoads(server), 1);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(SeriesScreen), findsOneWidget);
+      expect(seriesLoads(server), 2);
+    });
+
+    testWidgets('a spinner shows while the book is found; a failure, or a series without books, says so '
+        'and opens nothing', (tester) async {
+      var answer = Completer<http.Response>();
+      await openManga(tester, continueServer(() => answer.future));
+      await tester.pumpAndSettle();
+      final button = find.byTooltip(english.text('browse.continue_series'));
+
+      await tester.tap(button);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      answer.complete(notFound());
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('errors.not_found')), findsOneWidget);
+      expect(find.byType(PageReader), findsNothing);
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+
+      answer = Completer()..complete(jsonAnswer(null));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('browse.continue_none')), findsOneWidget);
+      expect(find.byType(PageReader), findsNothing);
+    });
   });
 }

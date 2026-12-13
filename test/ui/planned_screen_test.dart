@@ -1,6 +1,7 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/planned_screen.dart';
+import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -40,7 +41,8 @@ void main() {
 
   /// A server with the libraries "Manga" (1) and "Comics" (2) whose plan is [planned]: taking a
   /// series off removes it there, unless [refuse], which answers every change with a 500. A
-  /// series' own answer and its books are empty; the user is an admin, should the app ask.
+  /// series' own answer and its books are empty, its current book volume 2 of Monster; the user
+  /// is an admin, should the app ask.
   FakeServer planServer(
     List<Map<String, Object?>> planned, {
     bool refuse = false,
@@ -73,6 +75,25 @@ void main() {
         'planned': true,
       }),
       ('GET', [_, _, 'series', _, 'books']) => jsonAnswer([]),
+      ('GET', [_, _, 'series', _, 'current_book']) => jsonAnswer({
+        'id': 8,
+        'title': 'Monster',
+        'display_title': null,
+        'author': 'Unknown Author',
+        'format': 'cbz',
+        'tags': <String>[],
+        'has_description': false,
+        'language': null,
+        'page_count': null,
+        'word_count': null,
+        'series': 5,
+        'volume_number': 2,
+        'chapter_number': null,
+        'page_number': null,
+        'last_modified': null,
+        'file_size': null,
+        'progress': {'position': 3, 'total': 10, 'finished': false},
+      }),
       _ => notFound(),
     },
   );
@@ -328,5 +349,26 @@ void main() {
     );
     expect(mark('Berserk'), findsOneWidget);
     expect(mark('Monster'), findsNothing);
+  });
+
+  testWidgets("a planned series' Continue opens the book the user is on", (
+    tester,
+  ) async {
+    final server = planServer([plannedJson(5, 'Monster')]);
+    await openPlanned(tester, server);
+
+    await tester.tap(find.byTooltip(english.text('browse.continue_series')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PageReader), findsOneWidget);
+    expect(find.byType(BooksScreen), findsNothing);
+    expect(requestedPaths(server), contains('/api/v1/series/5/current_book'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      plannedLoads(server),
+      2,
+      reason: 'loaded again once the reader closes',
+    );
   });
 }

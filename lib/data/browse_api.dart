@@ -904,6 +904,17 @@ class BrowseApi {
     return json == null ? null : bookFrom(json);
   }
 
+  /// The book of series [seriesId] the user is on, as [booksOf] lists it: the one they read last
+  /// while unfinished, else the next unfinished one, else the first; null for a series without
+  /// books.
+  Future<Book?> currentBook(int seriesId, String sessionToken) async {
+    final json = await _client.getJson(
+      '/api/v1/series/$seriesId/current_book',
+      bearer: sessionToken,
+    );
+    return json == null ? null : bookFrom(json);
+  }
+
   /// The checkpoints in series [seriesId]'s volumes, in the order [booksOf] lists them by default,
   /// each volume's by place.
   Future<List<Checkpoint>> checkpointsOf(int seriesId, String sessionToken) =>

@@ -42,6 +42,7 @@ class MediaItem {
     this.watched,
     this.episodes,
     this.image,
+    this.backdrop,
     this.sortTitle,
   });
 
@@ -80,6 +81,10 @@ class MediaItem {
   /// loads.
   final String? image;
 
+  /// A wide picture of it, such as a movie's backdrop, where the server has one: a path as
+  /// [image] is.
+  final String? backdrop;
+
   /// How far the user is, from 0 to 1, while started; null before that and once finished.
   double? get progress {
     if (played) {
@@ -95,7 +100,20 @@ class MediaItem {
     };
     return done > 0 && done < all ? done / all : null;
   }
+
+  /// Where Resume plays it from: the user's place while they have one and haven't watched it;
+  /// null when it plays from the start.
+  Duration? get resumeAt => switch (position) {
+    final at? when at > Duration.zero && !played => at,
+    _ => null,
+  };
 }
+
+/// The first of a show's [seasons] that isn't the specials, which the servers number 0; else the
+/// first; null for none.
+MediaItem? firstRegularSeason(List<MediaItem> seasons) =>
+    seasons.where((season) => season.number != 0).firstOrNull ??
+    seasons.firstOrNull;
 
 /// What a library's items are ordered by.
 enum MediaOrder {

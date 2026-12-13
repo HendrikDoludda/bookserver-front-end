@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -292,15 +295,17 @@ void main() {
     semantics.dispose();
   });
 
-  /// Shows one card in a grid 400 wide, read as far as [progress] or [finished], whose long press
-  /// calls [onLongPress], in [theme] if given.
+  /// Shows one card in a grid 400 wide, read as far as [progress] or [finished], whose tap calls
+  /// [onTap] and long press [onLongPress], with [action] on its cover, in [theme] if given.
   Future<void> showCard(
     WidgetTester tester, {
     double? progress,
     bool finished = false,
+    VoidCallback? onTap,
     VoidCallback? onLongPress,
     ThemeData? theme,
     Widget? badge,
+    CardAction? action,
   }) => pumpScreen(
     tester,
     catalog: english,
@@ -318,11 +323,12 @@ void main() {
                 child: Placeholder(),
               ),
               name: 'card 0',
-              onTap: () {},
+              onTap: onTap ?? () {},
               progress: progress,
               finished: finished,
               onLongPress: onLongPress,
               badge: badge,
+              action: action,
             ),
           ),
         ),
@@ -464,6 +470,136 @@ void main() {
       ),
     );
     semantics.dispose();
+  });
+
+  group('an action', () {
+    final button = find.byType(IconButton);
+    double opacity(WidgetTester tester) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: button, matching: find.byType(AnimatedOpacity)),
+        )
+        .opacity;
+
+    /// An action that counts its presses, each done once [done] completes.
+    ({CardAction action, List<Completer<void>> presses}) counted() {
+      final presses = <Completer<void>>[];
+      return (
+        action: CardAction(
+          icon: Icons.play_arrow,
+          label: 'Continue',
+          onPressed: () {
+            presses.add(Completer<void>());
+            return presses.last.future;
+          },
+        ),
+        presses: presses,
+      );
+    }
+
+    testWidgets('sits on the cover\'s bottom right, above its bar, a button of its own beside the '
+        'card', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await showCard(tester, progress: 0.5, action: counted().action);
+
+      final cover = tester.getRect(find.byType(Placeholder));
+      expect(
+        tester.getBottomRight(button),
+        cover.bottomRight - const Offset(Spacing.small, Spacing.small),
+      );
+      expect(tester.getRect(button).overlaps(tester.getRect(bar)), isFalse);
+      expect(
+        tester.getSemantics(find.text('card 0')),
+        isSemantics(label: 'card 0', isButton: true, hasTapAction: true),
+      );
+      expect(
+        tester.getSemantics(button),
+        isSemantics(
+          tooltip: 'Continue',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('a press runs it, never the card, and shows a spinner that takes no press until '
+        'it is done', (tester) async {
+      var cardTaps = 0;
+      final (:action, :presses) = counted();
+      await showCard(tester, onTap: () => cardTaps++, action: action);
+
+      await tester.tap(button);
+      await tester.pump();
+      expect((presses.length, cardTaps), (1, 0));
+      expect(find.byIcon(Icons.play_arrow), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await tester.tap(button);
+      await tester.pump();
+      expect(presses, hasLength(1));
+
+      presses.single.complete();
+      await tester.pump();
+      expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+      await tester.tap(button);
+      expect((presses.length, cardTaps), (2, 0));
+    });
+
+    testWidgets('without a mouse it always shows; with one only while the card is hovered or '
+        'focused, and keys reach it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final (:action, :presses) = counted();
+      await showCard(tester, action: action);
+      expect(opacity(tester), 1);
+
+      const outside = Offset(700, 500);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: outside);
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 0);
+      expect(
+        tester.getSemantics(button),
+        isSemantics(tooltip: 'Continue', isButton: true, hasTapAction: true),
+        reason: 'hidden from sight only',
+      );
+
+      await mouse.moveTo(tester.getCenter(find.byType(Placeholder)));
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 1);
+      await mouse.moveTo(tester.getCenter(button));
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 1, reason: 'over the action itself');
+      await mouse.moveTo(outside);
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 1, reason: 'the card focused');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 1, reason: 'the action focused');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(presses, hasLength(1));
+      presses.single.complete();
+
+      await mouse.removePointer();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(opacity(tester), 1, reason: 'the mouse gone, focus elsewhere');
+      semantics.dispose();
+    });
+
+    testWidgets('a card without one has no button on its cover', (
+      tester,
+    ) async {
+      await showCard(tester);
+
+      expect(button, findsNothing);
+    });
   });
 
   testWidgets('a long press and a right click both do the card\'s long press', (

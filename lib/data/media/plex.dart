@@ -554,6 +554,20 @@ class PlexServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaItem>> continueWatching() async => [
+    ..._listed(
+      await _get(
+        '/library/onDeck',
+        headers: {
+          'x-plex-container-start': '0',
+          'x-plex-container-size': '$continueWatchingLimit',
+        },
+      ),
+      'Metadata',
+    ).map(_item).nonNulls,
+  ];
+
+  @override
   Future<void> setPlayed(MediaItem item, {required bool played}) => _send(
     'GET',
     played ? '/:/scrobble' : '/:/unscrobble',
@@ -1079,6 +1093,7 @@ class PlexServer implements MediaServer {
             ? (watched ?? 0).clamp(0, episodes)
             : null,
         image: _string(json['thumb']),
+        backdrop: _string(json['art']),
       );
     }
     return null;

@@ -211,30 +211,40 @@ class CoverSection {
   double width,
   bool withDetail,
 ) {
-  final textHeight =
-      _heightOfLines(
-        context,
-        CoverGrid.nameLines,
-        DefaultTextStyle.of(context).style,
-      ) +
-      (withDetail ? _heightOfLines(context, 1, _detailStyle(context)) : 0);
   final columns = math.max(
     1,
     ((width + Spacing.medium) / (Covers.maxTileWidth + Spacing.medium)).ceil(),
   );
   final cardWidth = (width - Spacing.medium * (columns - 1)) / columns;
-  final coverWidth = math.max(0.0, cardWidth - 2 * _cardInset);
   // Flutter's grid layouts make a tile's height either fixed or a share of its width; a card is
   // both: its cover grows with the width, its name doesn't.
   return (
     columns: columns,
-    rowHeight:
-        2 * _cardInset +
-        coverWidth / Covers.aspectRatio +
-        Spacing.small +
-        textHeight,
+    rowHeight: coverCardHeight(
+      context,
+      width: cardWidth,
+      withDetail: withDetail,
+    ),
   );
 }
+
+/// How tall a [CoverCard] [width] wide is, its cover of [aspectRatio], with room for a detail line
+/// when [withDetail]: a [CoverGrid]'s row, or a card in a row of its own.
+double coverCardHeight(
+  BuildContext context, {
+  required double width,
+  double aspectRatio = Covers.aspectRatio,
+  bool withDetail = false,
+}) =>
+    2 * _cardInset +
+    math.max(0.0, width - 2 * _cardInset) / aspectRatio +
+    Spacing.small +
+    _heightOfLines(
+      context,
+      CoverGrid.nameLines,
+      DefaultTextStyle.of(context).style,
+    ) +
+    (withDetail ? _heightOfLines(context, 1, _detailStyle(context)) : 0);
 
 /// The room between a card's edge and its cover and name: its border, then a gap.
 const _cardInset = Borders.card + Spacing.small;
@@ -268,7 +278,7 @@ class CoverGridController extends ScrollController {
 
 /// A cover with its name under it, and a detail under that if given, on a card bordered in the
 /// highlight and tapped as one button: a library, a series or a book. The cover shows how far the
-/// user has read along its bottom edge, or a check once they finished.
+/// user has read along its bottom edge, or a check once they finished, and an [action] if given.
 class CoverCard extends StatelessWidget {
   const CoverCard({
     super.key,
@@ -282,6 +292,8 @@ class CoverCard extends StatelessWidget {
     this.badge,
     this.finishedLabel,
     this.button = true,
+    this.action,
+    this.coverAspectRatio = Covers.aspectRatio,
   });
 
   /// The cover, as wide as the card inside its border and padding.
@@ -313,8 +325,17 @@ class CoverCard extends StatelessWidget {
   /// A mark on the cover's top left, such as whether a book is downloaded; null for none.
   final Widget? badge;
 
+  /// A round button on the cover's bottom right, such as Continue; null for none.
+  final CardAction? action;
+
+  /// The cover's width over its height with an [action], which the card then holds it to.
+  final double coverAspectRatio;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      action == null ? _card(context) : _ActionCard(card: this);
+
+  Widget _card(BuildContext context) {
     final detail = this.detail;
     final progress = this.progress;
     final badge = this.badge;
@@ -341,7 +362,13 @@ class CoverCard extends StatelessWidget {
                   children: [
                     Stack(
                       children: [
-                        cover,
+                        if (action == null)
+                          cover
+                        else
+                          AspectRatio(
+                            aspectRatio: coverAspectRatio,
+                            child: cover,
+                          ),
                         if (badge != null)
                           Positioned(
                             top: Spacing.small,
@@ -407,6 +434,153 @@ class CoverCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A round button on a card's cover beside the card's own tap, such as Continue.
+class CardAction {
+  const CardAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+
+  /// Its tooltip, which a screen reader says.
+  final String label;
+
+  /// What a press does; the button shows a spinner and takes no press until it is done.
+  final Future<void> Function() onPressed;
+}
+
+/// A [CoverCard] with its [CoverCard.action] over the cover's bottom right. While a mouse is
+/// connected the action shows when the card is hovered or focused; without one it always shows.
+class _ActionCard extends StatefulWidget {
+  const _ActionCard({required this.card});
+
+  final CoverCard card;
+
+  @override
+  State<_ActionCard> createState() => _ActionCardState();
+}
+
+class _ActionCardState extends State<_ActionCard> {
+  var _hovered = false;
+  var _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.mouseTracker.addListener(_mouseChanged);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.mouseTracker.removeListener(_mouseChanged);
+    super.dispose();
+  }
+
+  void _mouseChanged() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    // Not the focus highlight mode: a mouse click leaves that as a touch set it.
+    final shown =
+        _hovered ||
+        _focused ||
+        !WidgetsBinding.instance.mouseTracker.mouseIsConnected;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        // Beside the card, not in it: inside, its ink would take the action's taps and its merged
+        // semantics would swallow the action's own.
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.card._card(context),
+            // Where the card lays its cover: as wide as the card inside its inset, at its ratio.
+            Positioned(
+              left: _cardInset,
+              top: _cardInset,
+              right: _cardInset,
+              child: AspectRatio(
+                aspectRatio: widget.card.coverAspectRatio,
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: Padding(
+                    padding: const EdgeInsets.all(Spacing.small),
+                    child: AnimatedOpacity(
+                      opacity: shown ? 1 : 0,
+                      duration: Durations.short4,
+                      // Hidden from sight only, never blocked: keys still reach it, and a screen
+                      // reader on a desktop, which moves no pointer, still offers it.
+                      alwaysIncludeSemantics: true,
+                      child: CardActionButton(action: widget.card.action!),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// [action] as a round button in the highlight, such as a card's on its cover or a row's at its
+/// end.
+class CardActionButton extends StatefulWidget {
+  const CardActionButton({super.key, required this.action});
+
+  final CardAction action;
+
+  @override
+  State<CardActionButton> createState() => _CardActionButtonState();
+}
+
+class _CardActionButtonState extends State<CardActionButton> {
+  var _busy = false;
+
+  Future<void> _press() async {
+    setState(() => _busy = true);
+    try {
+      await widget.action.onPressed();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton.filled(
+      tooltip: widget.action.label,
+      onPressed: _busy ? null : _press,
+      style: IconButton.styleFrom(
+        backgroundColor: colors.highlight,
+        foregroundColor: colors.onHighlight,
+        disabledBackgroundColor: colors.highlight,
+        disabledForegroundColor: colors.onHighlight,
+      ),
+      icon: _busy
+          ? SizedBox.square(
+              dimension: Covers.checkIcon,
+              child: CircularProgressIndicator(
+                strokeWidth: Covers.badgeRing,
+                color: colors.onHighlight,
+              ),
+            )
+          : Icon(widget.action.icon),
     );
   }
 }

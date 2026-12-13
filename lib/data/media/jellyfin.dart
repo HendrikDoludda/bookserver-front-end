@@ -340,6 +340,36 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaItem>> continueWatching() async {
+    final query = _named({
+      'enableUserData': 'true',
+      'fields': 'RunTimeTicks',
+      'limit': '$continueWatchingLimit',
+    });
+    final answers = await Future.wait([
+      _get(
+        switch (dialect) {
+          JellyfinDialect.jellyfin => '/UserItems/Resume',
+          JellyfinDialect.emby => '/Users/$_userId/Items/Resume',
+        },
+        query: {
+          if (dialect == JellyfinDialect.jellyfin) ...dialect.user(_userId),
+          ...query,
+          ..._named({'mediaTypes': 'Video'}),
+        },
+      ),
+      _get('/Shows/NextUp', query: {...dialect.user(_userId), ...query}),
+    ]);
+    // Emby's Resume holds the episodes next up too: each shows once, where it comes first.
+    final listed = <String>{};
+    return [
+      for (final answer in answers)
+        for (final item in _itemsOf(answer).map(_item).nonNulls)
+          if (listed.add(item.id)) item,
+    ];
+  }
+
+  @override
   Future<void> setPlayed(MediaItem item, {required bool played}) => _send(
     played ? 'POST' : 'DELETE',
     switch (dialect) {
@@ -944,6 +974,7 @@ class JellyfinServer implements MediaServer {
             ? (episodes - unwatched).clamp(0, episodes)
             : null,
         image: _imageOf(json),
+        backdrop: _backdropOf(json),
       );
     }
     return null;
@@ -953,6 +984,22 @@ class JellyfinServer implements MediaServer {
     {'Id': String id, 'ImageTags': {'Primary': String tag}} => _picture(
       id,
       'Primary',
+      tag,
+    ),
+    _ => null,
+  };
+
+  /// Its wide picture: the thumb, which the servers make for rows of wide cards, else its first
+  /// backdrop.
+  String? _backdropOf(Map<String, Object?> json) => switch (json) {
+    {'Id': String id, 'ImageTags': {'Thumb': String tag}} => _picture(
+      id,
+      'Thumb',
+      tag,
+    ),
+    {'Id': String id, 'BackdropImageTags': [String tag, ...]} => _picture(
+      id,
+      'Backdrop',
       tag,
     ),
     _ => null,

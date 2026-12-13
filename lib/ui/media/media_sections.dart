@@ -7,7 +7,9 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/media/continue_watching.dart';
 import 'package:bookserver/ui/media/media_image.dart';
+import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sign_in.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -58,14 +60,15 @@ IconData mediaLibraryIcon(MediaLibraryKind kind) => switch (kind) {
 };
 
 /// Home's sections of the media servers, one sliver under the book server's part: for each media
-/// server its name with a fold button, then its libraries' cards — or why they aren't there, with
-/// what brings them back.
+/// server its name with a fold button, its Continue watching, then its libraries' cards — or why
+/// they aren't there, with what brings them back.
 class MediaSections extends StatelessWidget {
   const MediaSections({
     super.key,
     required this.session,
     required this.mediaServers,
     required this.onOpen,
+    required this.placeOf,
   });
 
   final SessionController session;
@@ -73,6 +76,9 @@ class MediaSections extends StatelessWidget {
 
   /// Opens a library's screen.
   final void Function(MediaServerRecord record, MediaLibrary library) onOpen;
+
+  /// What the pages a section opens share, for a server's record.
+  final MediaPlace Function(MediaServerRecord record) placeOf;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -86,6 +92,7 @@ class MediaSections extends StatelessWidget {
             session: session,
             mediaServers: mediaServers,
             onOpen: onOpen,
+            placeOf: placeOf,
           ),
       ],
     ),
@@ -99,12 +106,14 @@ class _MediaSection extends StatelessWidget {
     required this.session,
     required this.mediaServers,
     required this.onOpen,
+    required this.placeOf,
   });
 
   final MediaServerRecord record;
   final SessionController session;
   final MediaServersController mediaServers;
   final void Function(MediaServerRecord record, MediaLibrary library) onOpen;
+  final MediaPlace Function(MediaServerRecord record) placeOf;
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +135,10 @@ class _MediaSection extends StatelessWidget {
           SliverToBoxAdapter(
             child: ServerHeading(server: record.id, name: record.name),
           ),
+          if (!folded && record.signedIn && state.error == null)
+            SliverToBoxAdapter(
+              child: ContinueWatching(place: placeOf(record), libraries: state),
+            ),
           if (status != null)
             SliverPadding(
               padding: const EdgeInsets.only(top: Spacing.small),

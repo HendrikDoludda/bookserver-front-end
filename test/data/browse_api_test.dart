@@ -213,6 +213,48 @@ void main() {
     }
   });
 
+  test(
+    "asks for the book of a series the user is on, with their progress in it",
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({
+          ...bookJson(id: 8, volume: 2),
+          'progress': {'position': 9, 'total': 10, 'finished': true},
+        }),
+      );
+
+      final book = await apiFor(server).currentBook(4, 'session-1');
+
+      expect((book?.id, book?.volume, book?.progress.finished), (8, 2, true));
+      expect(
+        book?.progress.openAt(10),
+        0,
+        reason: 'a finished one opens at its start',
+      );
+      expectGet(server, '/api/v1/series/4/current_book');
+    },
+  );
+
+  test(
+    'no current book for a series without books; another shape is refused',
+    () async {
+      final empty = FakeServer((_) async => jsonAnswer(null));
+      expect(await apiFor(empty).currentBook(4, 'session-1'), isNull);
+
+      for (final answer in <Object?>[
+        [bookJson()],
+        'Volume 2',
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(answer));
+        await expectLater(
+          apiFor(server).currentBook(4, 'session-1'),
+          throwsFormatException,
+          reason: '$answer',
+        );
+      }
+    },
+  );
+
   test('reads every format the server names, any other as unsupported', () {
     for (final (value, format) in [
       ('pdf', BookFormat.pdf),

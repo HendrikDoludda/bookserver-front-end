@@ -8,6 +8,7 @@ import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/detail_header.dart';
+import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/media/media_image.dart';
@@ -1383,5 +1384,134 @@ void main() {
         expect(text('player.next_episode'), findsNothing);
       },
     );
+  });
+
+  group('play buttons', () {
+    Finder playOn(Finder owner) => find.descendant(
+      of: owner,
+      matching: find.byTooltip(english.text('media.play')),
+    );
+
+    List<String> playbacks() => [
+      for (final call in adapters.calls)
+        if (call.startsWith('a playback ')) call,
+    ];
+
+    testWidgets(
+      "a movie card's Play plays it at the server's place, never opening its page, and from the "
+      'start once watched; the library loads again once the player closes',
+      (tester) async {
+        await start(tester);
+        await tapAndSettle(tester, cardNamed('Movies'));
+        final loads = itemsAsked().length;
+
+        await tapAndSettle(tester, playOn(cardNamed('Arrival')));
+
+        expect(find.byType(VideoPlayerScreen), findsOneWidget);
+        expect(find.byType(MediaItemScreen), findsNothing);
+        expect(
+          playbacks().single,
+          allOf(contains('a playback arrival '), endsWith(' start=5025')),
+        );
+
+        await tapAndSettle(tester, find.byTooltip('Back'));
+        expect(find.byType(MediaLibraryScreen), findsOneWidget);
+        expect(itemsAsked(), hasLength(loads + 1));
+
+        await tapAndSettle(tester, playOn(cardNamed('Brick')));
+        expect(
+          playbacks().last,
+          allOf(contains('a playback brick '), endsWith(' start=0')),
+        );
+      },
+    );
+
+    testWidgets(
+      "a show card's Play plays next up at its place, else the first regular season's first "
+      'episode from its start; a show with nothing to play says so',
+      (tester) async {
+        await start(tester);
+        await tapAndSettle(tester, cardNamed('Shows'));
+
+        await tapAndSettle(tester, playOn(cardNamed('Columbo')));
+        expect(find.byType(MediaShowScreen), findsNothing);
+        expect(
+          playbacks().single,
+          allOf(contains('a playback e1 '), endsWith(' start=600')),
+        );
+        await tapAndSettle(tester, find.byTooltip('Back'));
+
+        adapters.contentOf('a')
+          ..nextUp.remove('columbo')
+          ..seasons['columbo'] = [specials, seasonOne, seasonTwo];
+        await tapAndSettle(tester, playOn(cardNamed('Columbo')));
+        expect(
+          playbacks().last,
+          allOf(contains('a playback e0 '), endsWith(' start=0')),
+        );
+        await tapAndSettle(tester, find.byTooltip('Back'));
+
+        adapters.contentOf('a').seasons['columbo'] = [];
+        await tapAndSettle(tester, playOn(cardNamed('Columbo')));
+        expect(text('media.play_none'), findsOneWidget);
+        expect(find.byType(VideoPlayerScreen), findsNothing);
+        expect(playbacks(), hasLength(2));
+      },
+    );
+
+    testWidgets(
+      "an episode row's Play plays that episode, never opening its page, at the server's place, "
+      'from the start once watched; the show loads again once the player closes',
+      (tester) async {
+        await start(tester);
+        await tapAndSettle(tester, cardNamed('Shows'));
+        await tapAndSettle(tester, cardNamed('Columbo'));
+
+        await tapAndSettle(
+          tester,
+          playOn(find.widgetWithText(EpisodeRow, '1. Short Fuse')),
+        );
+        expect(find.byType(MediaItemScreen), findsNothing);
+        expect(
+          playbacks().single,
+          allOf(contains('a playback e1 '), endsWith(' start=600')),
+        );
+
+        adapters.calls.clear();
+        await tapAndSettle(tester, find.byTooltip('Back'));
+        expect(find.byType(MediaShowScreen), findsOneWidget);
+        expect(adapters.calls, contains('a next up columbo'));
+
+        await tapAndSettle(
+          tester,
+          playOn(find.widgetWithText(EpisodeRow, '2. Blueprint')),
+        );
+        expect(
+          playbacks().last,
+          allOf(contains('a playback e2 '), endsWith(' start=0')),
+        );
+      },
+    );
+
+    testWidgets('a failure says why and plays nothing', (tester) async {
+      await start(tester);
+      await tapAndSettle(tester, cardNamed('Movies'));
+      adapters.contentOf('a').failure = const ConnectionException('refused');
+
+      await tapAndSettle(tester, playOn(cardNamed('Arrival')));
+
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(
+            english.text(
+              errorTextKey(const ConnectionException('refused'), english),
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(VideoPlayerScreen), findsNothing);
+    });
   });
 }

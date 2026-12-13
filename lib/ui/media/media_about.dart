@@ -14,6 +14,12 @@ String episodeCode(BuildContext context, MediaItem episode) =>
       _ => episode.title,
     };
 
+/// [episode]'s season and number, then its title, as Next episode and Continue watching name it.
+String episodeName(BuildContext context, MediaItem episode) =>
+    episode.season != null && episode.number != null
+    ? '${episodeCode(context, episode)} · ${episode.title}'
+    : episode.title;
+
 /// The critics' score as a percentage and the audience's out of 10, the first of each kind; null
 /// when there is neither.
 String? ratingsText(BuildContext context, List<MediaRating> ratings) {

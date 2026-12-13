@@ -53,6 +53,9 @@ class FakeMediaContent {
   /// A show's next episode, by show id; a show without one has none.
   final nextUp = <String, MediaItem>{};
 
+  /// What Continue watching lists, in order.
+  var continueWatching = <MediaItem>[];
+
   /// Each library's genres, by its id.
   final genres = <String, List<MediaGenre>>{};
 
@@ -150,6 +153,10 @@ class _FakeMediaServer implements MediaServer {
   @override
   Future<MediaItem?> nextUp(MediaItem show) =>
       _answer('next up ${show.id}', () => _content.nextUp[show.id]);
+
+  @override
+  Future<List<MediaItem>> continueWatching() =>
+      _answer('continue watching', () => _content.continueWatching);
 
   @override
   Future<void> setPlayed(MediaItem item, {required bool played}) =>

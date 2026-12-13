@@ -80,6 +80,10 @@ abstract final class Covers {
   /// room for its name beside it in a side panel.
   static const double chapterWidth = 96;
 
+  // A Continue watching card on Home: its picture big enough to tell a scene, and a phone shows
+  // one and a half, which tells the row scrolls.
+  static const double continueWidth = 240;
+
   // An episode's picture at the top of its page: as high as a cover tile is wide, about the
   // title and the lines beside it, and narrow enough to sit beside them from `coverBeside`.
   static const double headerStillWidth = 320;
