@@ -875,7 +875,7 @@ class JellyfinServer implements MediaServer {
 }
 
 /// The name both servers give a video's high dynamic range: Jellyfin's in `VideoRangeType`,
-/// Emby's in `ExtendedVideoType`, either's plain `HDR` in `VideoRange` when it knows no more.
+/// Emby's in `ExtendedVideoType`; plain HDR when either's `VideoRange` says only that it isn't SDR.
 String? _hdr(Map<String, Object?> video) =>
     switch ((video['VideoRangeType'], video['ExtendedVideoType'])) {
       ('HDR10', _) || (_, 'Hdr10') => 'HDR10',
@@ -885,7 +885,11 @@ String? _hdr(Map<String, Object?> video) =>
       (final String range, _)
           when range.startsWith('DOVI') && range != 'DOVIInvalid' =>
         'Dolby Vision',
-      _ => video['VideoRange'] == 'HDR' ? 'HDR' : null,
+      // Emby writes its range as a name of its own, such as `HDR 10`.
+      _ => switch (video['VideoRange']) {
+        'SDR' || 'Unknown' || null || '' => null,
+        _ => 'HDR',
+      },
     };
 
 /// A text a server sent, trimmed; null when it sent none or only spaces.

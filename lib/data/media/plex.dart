@@ -513,17 +513,79 @@ class PlexServer implements MediaServer {
         _listed(
           await _get(
             '/library/metadata/${item.id}',
-            query: {'includeMarkers': '1'},
+            query: {
+              'includeMarkers': '1',
+              'includeChapters': '1',
+              'includeReviews': '1',
+            },
           ),
           'Metadata',
         ).firstOrNull ??
         (throw const FormatException('Not an item'));
+    final details = _item(json) ?? (throw const FormatException('Not a video'));
     return MediaDetails(
-      item: _item(json) ?? (throw const FormatException('Not a video')),
-      summary: switch (json['summary']) {
-        final String text when text.trim().isNotEmpty => text.trim(),
-        _ => null,
-      },
+      item: details,
+      summary: _text(json['summary']),
+      tagline: _text(json['tagline']),
+      genres: [for (final genre in _maps(json['Genre'])) ?_text(genre['tag'])],
+      studios: [?_text(json['studio'])],
+      contentRating: _text(json['contentRating']),
+      ratings: _ratings(json),
+      premiered: _day(json['originallyAvailableAt']),
+      people: [
+        for (final (list, kind) in const [
+          ('Role', PersonKind.actor),
+          ('Director', PersonKind.director),
+          ('Writer', PersonKind.writer),
+          ('Producer', PersonKind.producer),
+        ])
+          for (final person in _maps(json[list]))
+            if (_text(person['tag']) case final name?)
+              MediaPerson(
+                name: name,
+                kind: kind,
+                role: _text(person['role']),
+                // Often a picture on plex.tv's servers, which `image` has this server fetch.
+                image: _string(person['thumb']),
+              ),
+      ],
+      reviews: [
+        for (final review in _maps(json['Review']))
+          if ((_text(review['tag']), _text(review['text'])) case (
+            final critic?,
+            final text?,
+          ))
+            MediaReview(
+              critic: critic,
+              text: text,
+              publication: _text(review['source']),
+              fresh: switch (review['image']) {
+                'rottentomatoes://image.review.fresh' => true,
+                'rottentomatoes://image.review.rotten' => false,
+                _ => null,
+              },
+              link: switch (Uri.tryParse(_string(review['link']) ?? '')) {
+                final link?
+                    when link.isScheme('https') && link.host.isNotEmpty =>
+                  link,
+                _ => null,
+              },
+            ),
+      ],
+      chapters: [
+        for (final chapter in _maps(json['Chapter']))
+          if (_id(chapter['startTimeOffset']) case final start?)
+            MediaChapter(
+              start: Duration(milliseconds: start),
+              title: _text(chapter['tag']),
+              image: _string(chapter['thumb']),
+            ),
+      ],
+      file:
+          details.kind == MediaItemKind.movie ||
+              details.kind == MediaItemKind.episode
+          ? _file(json)
+          : null,
       segments: [
         for (final marker in _maps(json['Marker']))
           if (marker
@@ -788,9 +850,15 @@ class PlexServer implements MediaServer {
             _string(stream['extendedDisplayTitle']) ??
             _string(stream['displayTitle']) ??
             '${stream['id']}',
-        language:
-            _string(stream['languageTag']) ?? _string(stream['languageCode']),
+        language: _language(stream),
         place: place,
+        codec: _string(stream['codec']),
+        channels: _id(stream['channels']),
+        isDefault: stream['default'] == true,
+        forced: stream['forced'] == true,
+        hearingImpaired: stream['hearingImpaired'] == true,
+        // Plex gives a subtitle beside the video an address of its own.
+        isExternal: stream['key'] is String,
       );
 
   @override
@@ -955,6 +1023,102 @@ List<Map<String, Object?>> _listed(Object? answer, String name) =>
       ),
       _ => throw const FormatException('Not a Plex answer'),
     };
+
+/// An item's ratings from its `Rating` list, each with its source; an answer without one has its
+/// critics' `rating` and its `audienceRating`.
+List<MediaRating> _ratings(Map<String, Object?> json) {
+  final listed = _maps(json['Rating']);
+  final entries = listed.isNotEmpty
+      ? [
+          for (final rating in listed)
+            (rating['type'], rating['value'], rating['image']),
+        ]
+      : [
+          ('critic', json['rating'], json['ratingImage']),
+          ('audience', json['audienceRating'], json['audienceRatingImage']),
+        ];
+  return [
+    for (final (type, value, image) in entries)
+      if ((type, value) case ('critic' || 'audience', final num score))
+        MediaRating(
+          kind: type == 'critic' ? RatingKind.critic : RatingKind.audience,
+          score: score.toDouble(),
+          source: switch (image) {
+            final String image when image.startsWith('rottentomatoes://') =>
+              RatingSource.rottenTomatoes,
+            final String image when image.startsWith('imdb://') =>
+              RatingSource.imdb,
+            final String image when image.startsWith('themoviedb://') =>
+              RatingSource.tmdb,
+            _ => null,
+          },
+        ),
+  ];
+}
+
+/// The file of an item's first version, the one Plex plays unless asked for another.
+MediaFile? _file(Map<String, Object?> json) {
+  final media = _maps(json['Media']).firstOrNull;
+  if (media == null) {
+    return null;
+  }
+  final streams = _maps(_maps(media['Part']).firstOrNull?['Stream']);
+  final video = streams
+      .where((stream) => stream['streamType'] == 1)
+      .firstOrNull;
+  final audio = streams.where((stream) => stream['streamType'] == 2).toList();
+  // The version's own audio fields describe its best track; the one it plays is selected.
+  final played =
+      audio.where((stream) => stream['selected'] == true).firstOrNull ??
+      audio.where((stream) => stream['default'] == true).firstOrNull ??
+      audio.firstOrNull;
+  return MediaFile(
+    container: _text(media['container']),
+    videoCodec: _text(media['videoCodec']),
+    width: _id(media['width']),
+    height: _id(media['height']),
+    hdr: video == null ? null : _hdr(video),
+    bitrate: switch (_id(media['bitrate'])) {
+      final kilobits? => kilobits * 1000,
+      null => null,
+    },
+    audioCodec: _text(played?['codec']),
+    channels: _id(played?['channels']),
+    audioLanguages: {
+      for (final stream in audio)
+        if (_language(stream) case final language? when language != 'und')
+          language,
+    }.toList(),
+  );
+}
+
+/// The name Plex's own apps give a video's high dynamic range: Dolby Vision where the stream
+/// carries it, else by the picture's transfer.
+String? _hdr(Map<String, Object?> video) => switch (video) {
+  {'DOVIPresent': true} => 'Dolby Vision',
+  {'colorTrc': 'smpte2084'} => 'HDR10',
+  {'colorTrc': 'arib-std-b67'} => 'HLG',
+  _ => null,
+};
+
+String? _language(Map<String, Object?> stream) =>
+    _string(stream['languageTag']) ?? _string(stream['languageCode']);
+
+/// A text Plex sent, trimmed; null when it sent none or only spaces.
+String? _text(Object? value) => switch (value) {
+  final String text when text.trim().isNotEmpty => text.trim(),
+  _ => null,
+};
+
+/// A day Plex writes as `1968-10-04`, at midnight UTC.
+DateTime? _day(Object? value) => switch (value) {
+  // A date without a time is read as the device's midnight: its fields are the day's own.
+  final String text => switch (DateTime.tryParse(text)) {
+    final date? => DateTime.utc(date.year, date.month, date.day),
+    null => null,
+  },
+  _ => null,
+};
 
 List<Map<String, Object?>> _maps(Object? list) => [
   if (list is List<Object?>)

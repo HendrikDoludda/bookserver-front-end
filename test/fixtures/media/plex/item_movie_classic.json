@@ -9,7 +9,8 @@
             "id": 4,
             "index": 1,
             "startTimeOffset": 0,
-            "tag": "The Cemetery"
+            "tag": "The Cemetery",
+            "thumb": "/library/media/24/chapterImages/1"
           },
           {
             "endTimeOffset": 200000,
@@ -17,7 +18,8 @@
             "id": 5,
             "index": 2,
             "startTimeOffset": 100000,
-            "tag": "The Farmhouse"
+            "tag": "The Farmhouse",
+            "thumb": "/library/media/24/chapterImages/2"
           },
           {
             "endTimeOffset": 300000,
@@ -25,7 +27,8 @@
             "id": 6,
             "index": 3,
             "startTimeOffset": 200000,
-            "tag": "Dawn"
+            "tag": "Dawn",
+            "thumb": "/library/media/24/chapterImages/3"
           }
         ],
         "CommonSenseMedia": [

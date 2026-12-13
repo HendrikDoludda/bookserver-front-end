@@ -805,14 +805,16 @@ void main() {
           ),
           ({'VideoRange': 'HDR', 'VideoRangeType': 'DOVIInvalid'}, 'HDR'),
           ({'VideoRange': 'SDR', 'ExtendedVideoType': 'None'}, null),
-          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'Hdr10'}, 'HDR10'),
+          ({'VideoRange': 'HDR 10', 'ExtendedVideoType': 'Hdr10'}, 'HDR10'),
           ({'VideoRange': 'HDR', 'ExtendedVideoType': 'Hdr10Plus'}, 'HDR10+'),
-          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'HyperLogGamma'}, 'HLG'),
+          ({'VideoRange': 'HLG', 'ExtendedVideoType': 'HyperLogGamma'}, 'HLG'),
           (
             {'VideoRange': 'HDR', 'ExtendedVideoType': 'DolbyVision'},
             'Dolby Vision',
           ),
           ({'VideoRange': 'HDR', 'ExtendedVideoType': 'None'}, 'HDR'),
+          ({'VideoRange': 'HDR 10', 'ExtendedVideoType': 'None'}, 'HDR'),
+          ({'VideoRange': 'Unknown', 'VideoRangeType': 'Unknown'}, null),
         ];
         for (final (range, name) in cases) {
           final answer = mediaFixtureMap(server, 'item_movie_classic');

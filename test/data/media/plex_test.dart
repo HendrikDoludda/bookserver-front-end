@@ -75,6 +75,17 @@ const _movie = MediaItem(
   title: 'Morning Light (2001)',
 );
 
+/// The first item of a recorded Plex answer.
+Map<String, Object?> _metadataOf(Map<String, Object?> answer) =>
+    ((answer['MediaContainer']! as Map)['Metadata']! as List).first
+        as Map<String, Object?>;
+
+/// The streams of an item's first version and file.
+List<Object?> _streamsOf(Map<String, Object?> item) =>
+    ((((item['Media']! as List).first as Map)['Part']! as List).first
+            as Map)['Stream']!
+        as List;
+
 /// The headers that name the app, as every request to Plex carries them.
 void _expectNamed(http.Request request) {
   expect(request.headers['x-plex-product'], 'Bookserver');
@@ -796,7 +807,11 @@ void main() {
         _app,
       ).details(_movie);
 
-      expect(fake.requests.last.url.queryParameters, {'includeMarkers': '1'});
+      expect(fake.requests.last.url.queryParameters, {
+        'includeMarkers': '1',
+        'includeChapters': '1',
+        'includeReviews': '1',
+      });
       expect(details.item.position, const Duration(minutes: 2));
       expect(details.summary, 'A quiet morning.');
       expect(
@@ -852,11 +867,331 @@ void main() {
         expect((details.item.watched, details.item.episodes), (1, 3));
         expect(details.summary, 'Overview 4.');
         expect(details.segments, isEmpty);
+        expect(details.tagline, 'Tagline 1.');
+        expect(details.studios, ['McCadden Productions']);
+        expect(details.premiered, DateTime.utc(1962, 9, 26));
+        // Plex keeps no end or status of a show.
+        expect((details.status, details.endYear), (null, null));
+        expect(
+          [
+            for (final rating in details.ratings)
+              (rating.kind, rating.score, rating.source),
+          ],
+          [
+            (RatingKind.audience, 7.3, RatingSource.imdb),
+            (RatingKind.audience, 6.9, RatingSource.tmdb),
+          ],
+        );
+        expect(details.people, hasLength(6));
+        expect(details.file, isNull);
       },
     );
+
+    /// [answer]'s details, as Plex answers them for item 24.
+    Future<MediaDetails> detailsOf(Map<String, Object?> answer) {
+      final fake = _fake(
+        (request) => request.url.path == '/library/metadata/24'
+            ? Future.value(jsonAnswer(answer))
+            : null,
+      );
+      return PlexServer(_record(), fake.client, _app).details(
+        const MediaItem(id: '24', kind: MediaItemKind.movie, title: 'T'),
+      );
+    }
+
+    test("a movie's details carry its metadata, cast and crew with their pictures, reviews, "
+        'chapters with their pictures, and its file', () async {
+      final details = await detailsOf(
+        mediaFixtureMap('plex', 'item_movie_classic'),
+      );
+
+      expect(details.tagline, 'Tagline 2.');
+      expect(details.genres, ['Horror', 'Thriller', 'Science Fiction']);
+      expect(details.studios, ['Image Ten']);
+      expect(details.contentRating, 'Not Rated');
+      expect(details.premiered, DateTime.utc(1968, 10, 4));
+      expect(
+        [
+          for (final rating in details.ratings)
+            (rating.kind, rating.score, rating.source),
+        ],
+        [
+          (RatingKind.audience, 7.8, RatingSource.imdb),
+          (RatingKind.critic, 9.5, RatingSource.rottenTomatoes),
+          (RatingKind.audience, 8.7, RatingSource.rottenTomatoes),
+          (RatingKind.audience, 7.6, RatingSource.tmdb),
+        ],
+      );
+
+      expect(
+        [
+          for (final person in details.people)
+            (person.name, person.kind, person.role),
+        ],
+        [
+          ('Person 12', PersonKind.actor, 'Role 7'),
+          ('Person 13', PersonKind.actor, 'Role 8'),
+          ('Person 14', PersonKind.actor, 'Role 9'),
+          ('Person 17', PersonKind.actor, 'Role 10'),
+          ('Person 18', PersonKind.actor, 'Role 11'),
+          ('Person 19', PersonKind.actor, 'Role 12'),
+          ('Person 11', PersonKind.director, null),
+          ('Person 15', PersonKind.writer, null),
+          ('Person 11', PersonKind.writer, null),
+          ('Person 16', PersonKind.producer, null),
+          ('Person 17', PersonKind.producer, null),
+        ],
+      );
+      // A picture on another host, which the server fetches; an empty one is none.
+      expect(
+        details.people.first.image,
+        'https://images.example.net/people/12.jpg',
+      );
+      expect(details.people[7].image, isNull);
+
+      expect(
+        [
+          for (final review in details.reviews)
+            (
+              review.critic,
+              review.publication,
+              review.fresh,
+              review.text,
+              review.link,
+            ),
+        ],
+        [
+          (
+            'Critic 1',
+            'Publication 1',
+            false,
+            'Review text 1.',
+            Uri.parse('https://reviews.example.net/1'),
+          ),
+          (
+            'Critic 2',
+            'Publication 2',
+            true,
+            'Review text 2.',
+            Uri.parse('https://reviews.example.net/2'),
+          ),
+          (
+            'Critic 3',
+            'Publication 3',
+            true,
+            'Review text 3.',
+            Uri.parse('https://reviews.example.net/3'),
+          ),
+        ],
+      );
+
+      expect(
+        [
+          for (final chapter in details.chapters)
+            (chapter.title, chapter.start, chapter.image),
+        ],
+        [
+          ('The Cemetery', Duration.zero, '/library/media/24/chapterImages/1'),
+          (
+            'The Farmhouse',
+            const Duration(seconds: 100),
+            '/library/media/24/chapterImages/2',
+          ),
+          (
+            'Dawn',
+            const Duration(seconds: 200),
+            '/library/media/24/chapterImages/3',
+          ),
+        ],
+      );
+
+      final file = details.file!;
+      expect(
+        (file.container, file.videoCodec, file.width, file.height, file.hdr),
+        ('mkv', 'h264', 1280, 720, null),
+      );
+      // Plex counts kilobits; its version's audio fields name the best track, not the one played.
+      expect(
+        (file.bitrate, file.audioCodec, file.channels),
+        (795000, 'aac', 2),
+      );
+      expect(file.audioLanguages, ['en', 'de']);
+    });
+
+    test(
+      'a review without a critic or text is left out and an http or other link is none; '
+      'a nameless person and a chapter without a start are left out',
+      () async {
+        final answer = mediaFixtureMap('plex', 'item_movie_classic');
+        final item = _metadataOf(answer)
+          ..['Review'] = [
+            {
+              'tag': 'Critic',
+              'text': 'Good.',
+              'link': 'http://reviews.example.net/1',
+            },
+            {
+              'tag': 'Critic',
+              'text': 'Fine.',
+              'link': 'javascript:alert(1)',
+              'image': 'x',
+            },
+            {'tag': 'Critic', 'text': '  '},
+            {'text': 'No critic.'},
+          ]
+          ..['Role'] = [
+            {'tag': ' ', 'role': 'Nobody'},
+            {'tag': 'Someone', 'role': ''},
+          ]
+          ..['Chapter'] = [
+            {'tag': 'No start'},
+            {'startTimeOffset': 60000},
+          ];
+        item.remove('Director');
+
+        final details = await detailsOf(answer);
+
+        expect(
+          [
+            for (final review in details.reviews)
+              (review.text, review.link, review.fresh, review.publication),
+          ],
+          [('Good.', null, null, null), ('Fine.', null, null, null)],
+        );
+        expect(
+          [
+            for (final person in details.people.take(2))
+              (person.name, person.kind, person.role),
+          ],
+          [
+            ('Someone', PersonKind.actor, null),
+            ('Person 15', PersonKind.writer, null),
+          ],
+        );
+        expect(
+          [
+            for (final chapter in details.chapters)
+              (chapter.title, chapter.start, chapter.image),
+          ],
+          [(null, const Duration(minutes: 1), null)],
+        );
+      },
+    );
+
+    test("an answer without a ratings list has its critics' and audience's ratings", () async {
+      final answer = mediaFixtureMap('plex', 'item_movie_classic');
+      _metadataOf(answer).remove('Rating');
+
+      final details = await detailsOf(answer);
+
+      expect(
+        [
+          for (final rating in details.ratings)
+            (rating.kind, rating.score, rating.source),
+        ],
+        [
+          (RatingKind.critic, 9.5, RatingSource.rottenTomatoes),
+          (RatingKind.audience, 8.7, RatingSource.rottenTomatoes),
+        ],
+      );
+    });
+
+    test(
+      "a file's high dynamic range has the name Plex's own apps give it",
+      () async {
+        final cases = <(Map<String, Object?>, String?)>[
+          ({'colorTrc': 'bt709'}, null),
+          ({'colorTrc': 'smpte2084'}, 'HDR10'),
+          ({'colorTrc': 'arib-std-b67'}, 'HLG'),
+          ({'colorTrc': 'smpte2084', 'DOVIPresent': true}, 'Dolby Vision'),
+        ];
+        for (final (stream, name) in cases) {
+          final answer = mediaFixtureMap('plex', 'item_movie_classic');
+          (_streamsOf(_metadataOf(answer)).first as Map).addAll(stream);
+
+          expect((await detailsOf(answer)).file!.hdr, name, reason: '$stream');
+        }
+      },
+    );
+
+    test("a file's audio is the selected track, else the default one, else the first; its "
+        'languages come once each, an undetermined one left out', () async {
+      Future<MediaFile> fileWith(
+        void Function(List<Object?> streams) change,
+      ) async {
+        final answer = mediaFixtureMap('plex', 'item_movie_classic');
+        change(_streamsOf(_metadataOf(answer)));
+        return (await detailsOf(answer)).file!;
+      }
+
+      var file = await fileWith((streams) {
+        (streams[1] as Map).remove('selected');
+        (streams[1] as Map).remove('default');
+        (streams[2] as Map)['default'] = true;
+      });
+      expect((file.audioCodec, file.channels), ('ac3', 6));
+
+      file = await fileWith((streams) {
+        (streams[1] as Map).remove('selected');
+        (streams[1] as Map).remove('default');
+        streams.addAll([
+          {'id': 70, 'streamType': 2, 'codec': 'aac', 'languageTag': 'en'},
+          {'id': 71, 'streamType': 2, 'codec': 'aac', 'languageCode': 'und'},
+        ]);
+      });
+      expect((file.audioCodec, file.channels), ('aac', 2));
+      expect(file.audioLanguages, ['en', 'de']);
+    });
   });
 
   group('playing', () {
+    test(
+      "each track carries its codec, channels and the file's marks for it",
+      () async {
+        final fake = _fake((request) {
+          if (request.url.path != '/library/metadata/1') {
+            return null;
+          }
+          final answer = mediaFixtureMap('plex', 'item_movie');
+          final streams = _streamsOf(_metadataOf(answer));
+          (streams[4] as Map)['forced'] = true;
+          (streams[5] as Map)['hearingImpaired'] = true;
+          return Future.value(jsonAnswer(answer));
+        });
+
+        final playback = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).playback(_movie);
+
+        expect(
+          [
+            for (final track in playback.audio)
+              (track.codec, track.channels, track.isDefault),
+          ],
+          [('aac', 1, true), ('ac3', 1, false)],
+        );
+        expect(
+          [
+            for (final track in playback.subtitles)
+              (
+                track.language,
+                track.isDefault,
+                track.forced,
+                track.hearingImpaired,
+                track.isExternal,
+              ),
+          ],
+          [
+            ('en', true, false, false, false),
+            ('de', false, true, false, false),
+            ('nl', false, false, true, true),
+          ],
+        );
+      },
+    );
+
     test('a file the player plays is played as it is: Plex is asked with direct play on and its '
         'own profile left out, and the player finds every track in it or beside it', () async {
       final fake = _fake();
@@ -1407,6 +1742,24 @@ void main() {
         'upscale': '0',
       });
       expect(request.headers['accept'], 'image/*');
+
+      // A cast picture on another host goes to the server too, which fetches it: the app never
+      // asks that host.
+      await PlexServer(
+        _record(),
+        fake.client,
+        _app,
+      ).image('https://images.example.net/people/12.jpg', width: 200);
+      final outside = fake.requests.last;
+      _expectSignedIn(outside);
+      expect(outside.url.path, '/photo/:/transcode');
+      expect(
+        outside.url.queryParameters['url'],
+        'https://images.example.net/people/12.jpg',
+      );
+      expect(fake.requests.map((request) => request.url.host).toSet(), {
+        _address.host,
+      });
 
       final notAPicture = _fake(
         (request) => request.url.path == '/photo/:/transcode'

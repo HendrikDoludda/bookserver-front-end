@@ -126,7 +126,8 @@ class MediaPerson {
   /// The character an actor plays, or a crew member's job as the server names it.
   final String? role;
 
-  /// Their portrait: a path on the media server, which `MediaServer.image` loads.
+  /// Their portrait, which `MediaServer.image` loads: a path on the media server, or for Plex a
+  /// picture elsewhere that the server fetches.
   final String? image;
 }
 
