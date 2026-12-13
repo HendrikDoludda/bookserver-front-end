@@ -309,9 +309,10 @@ class JellyfinServer implements MediaServer {
         final String text when text.trim().isNotEmpty => text.trim(),
         _ => null,
       },
-      segments: switch (dialect) {
-        JellyfinDialect.jellyfin => await _segments(item.id),
-        JellyfinDialect.emby => _markers(answer, details.length),
+      segments: switch ((details.kind, dialect)) {
+        (MediaItemKind.show || MediaItemKind.season, _) => const [],
+        (_, JellyfinDialect.jellyfin) => await _segments(item.id),
+        (_, JellyfinDialect.emby) => _markers(answer, details.length),
       },
     );
   }

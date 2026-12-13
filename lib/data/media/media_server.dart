@@ -146,7 +146,8 @@ abstract interface class MediaServer {
   /// A season's episodes, in order.
   Future<List<MediaItem>> episodes(MediaItem season);
 
-  /// A movie's or an episode's details, with the user's place as the server holds it now.
+  /// A movie's, a show's or an episode's details, with the user's place as the server holds it
+  /// now; only a movie or an episode has parts to skip.
   Future<MediaDetails> details(MediaItem item);
 
   /// A new session playing [item]: its file as it is when the player plays it and it fits under

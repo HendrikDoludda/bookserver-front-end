@@ -576,6 +576,33 @@ void main() {
         },
       );
 
+      test(
+        "a show's details come with one request, without parts to skip",
+        () async {
+          final (media, fake) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'item_show')),
+          );
+          final show = MediaItem(
+            id: mediaFixtureMap(server, 'item_show')['Id']! as String,
+            kind: MediaItemKind.show,
+            title: 'The Beverly Hillbillies',
+          );
+
+          final details = await media.details(show);
+
+          expect(fake.requests, hasLength(1));
+          expect(
+            fake.requests.single.url.path,
+            emby ? '/emby/Users/user-a/Items/${show.id}' : '/Items/${show.id}',
+          );
+          expect(details.item.kind, MediaItemKind.show);
+          expect(details.item.title, 'The Beverly Hillbillies');
+          expect(details.item.year, 1962);
+          expect(details.summary, 'Overview 2.');
+          expect(details.segments, isEmpty);
+        },
+      );
+
       if (emby) {
         test("Emby's intro and credits markers become the parts to skip, the credits running to the end", () async {
           final item = mediaFixtureMap(server, 'item_movie')

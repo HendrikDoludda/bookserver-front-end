@@ -107,6 +107,117 @@ class MediaSegment {
   bool contains(Duration position) => position >= start && position < end;
 }
 
+/// What someone did for an item.
+enum PersonKind { actor, guestStar, director, writer, producer, other }
+
+/// Someone in an item's cast or crew.
+@immutable
+class MediaPerson {
+  const MediaPerson({
+    required this.name,
+    required this.kind,
+    this.role,
+    this.image,
+  });
+
+  final String name;
+  final PersonKind kind;
+
+  /// The character an actor plays, or a crew member's job as the server names it.
+  final String? role;
+
+  /// Their portrait: a path on the media server, which `MediaServer.image` loads.
+  final String? image;
+}
+
+/// Whose opinion a rating gives.
+enum RatingKind { critic, audience }
+
+/// Where a rating comes from, as far as the server says.
+enum RatingSource { rottenTomatoes, imdb, tmdb }
+
+@immutable
+class MediaRating {
+  const MediaRating({required this.kind, required this.score, this.source});
+
+  final RatingKind kind;
+
+  /// From 0 to 10.
+  final double score;
+  final RatingSource? source;
+}
+
+/// A critic's review of an item.
+@immutable
+class MediaReview {
+  const MediaReview({
+    required this.critic,
+    required this.text,
+    this.publication,
+    this.fresh,
+    this.link,
+  });
+
+  final String critic;
+  final String text;
+  final String? publication;
+
+  /// Whether Rotten Tomatoes counts it fresh or rotten; null when the server doesn't say.
+  final bool? fresh;
+
+  /// The whole review, always https.
+  final Uri? link;
+}
+
+/// A named place in an item, from the server.
+@immutable
+class MediaChapter {
+  const MediaChapter({required this.title, required this.start, this.image});
+
+  final String title;
+  final Duration start;
+
+  /// A picture of it: a path on the media server, which `MediaServer.image` loads.
+  final String? image;
+}
+
+/// The file the server plays of an item by default, as the server describes it.
+@immutable
+class MediaFile {
+  const MediaFile({
+    this.container,
+    this.videoCodec,
+    this.width,
+    this.height,
+    this.hdr,
+    this.bitrate,
+    this.audioCodec,
+    this.channels,
+    this.audioLanguages = const [],
+  });
+
+  final String? container;
+  final String? videoCodec;
+  final int? width;
+  final int? height;
+
+  /// Its high dynamic range as the server names it — HDR10, Dolby Vision, HLG; null for none.
+  final String? hdr;
+
+  /// The whole file's, in bits a second.
+  final int? bitrate;
+
+  /// The default audio track's codec and channels.
+  final String? audioCodec;
+  final int? channels;
+
+  /// Its audio tracks' languages in the file's order, each once.
+  final List<String> audioLanguages;
+}
+
+/// Whether a show still gets new episodes.
+enum ShowStatus { running, ended }
+
 /// What an item's own screen and the player show of it beyond its list entry.
 @immutable
 class MediaDetails {
@@ -114,6 +225,18 @@ class MediaDetails {
     required this.item,
     this.summary,
     this.segments = const [],
+    this.tagline,
+    this.genres = const [],
+    this.studios = const [],
+    this.contentRating,
+    this.ratings = const [],
+    this.premiered,
+    this.endYear,
+    this.status,
+    this.people = const [],
+    this.reviews = const [],
+    this.chapters = const [],
+    this.file,
   });
 
   /// The item as the server holds it now.
@@ -122,6 +245,31 @@ class MediaDetails {
 
   /// Its intro and credits, where the server knows them.
   final List<MediaSegment> segments;
+
+  final String? tagline;
+  final List<String> genres;
+
+  /// A movie's studios, or a show's network.
+  final List<String> studios;
+
+  /// Its age rating as the server names it, such as PG-13.
+  final String? contentRating;
+  final List<MediaRating> ratings;
+
+  /// When a movie came out, a show began or an episode first aired.
+  final DateTime? premiered;
+
+  /// The year a show's last episode aired, once it ended.
+  final int? endYear;
+  final ShowStatus? status;
+
+  /// Its cast and crew in the server's order — an episode's guest stars among them.
+  final List<MediaPerson> people;
+  final List<MediaReview> reviews;
+  final List<MediaChapter> chapters;
+
+  /// A movie's or an episode's file; null for a show.
+  final MediaFile? file;
 }
 
 /// Where the player finds a track of a [Playback].
@@ -173,6 +321,12 @@ class PlaybackTrack {
     required this.title,
     required this.place,
     this.language,
+    this.codec,
+    this.channels,
+    this.isDefault = false,
+    this.forced = false,
+    this.hearingImpaired = false,
+    this.isExternal = false,
   });
 
   /// The server's number for it, which a new session asks for it by.
@@ -180,6 +334,24 @@ class PlaybackTrack {
   final String title;
   final String? language;
   final TrackPlace place;
+
+  /// Its format as the server names it, such as AC3 or SRT.
+  final String? codec;
+
+  /// An audio track's channels.
+  final int? channels;
+
+  /// Whether the file marks it as the one to play when nobody chose.
+  final bool isDefault;
+
+  /// A subtitle the file marks to show even to someone who understands the audio.
+  final bool forced;
+
+  /// A subtitle that also describes sounds, for deaf and hard-of-hearing viewers.
+  final bool hearingImpaired;
+
+  /// A subtitle in its own file beside the video, rather than inside it.
+  final bool isExternal;
 }
 
 /// What the server tells the player about an item's playing.

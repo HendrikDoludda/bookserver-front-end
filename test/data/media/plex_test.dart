@@ -829,6 +829,31 @@ void main() {
       expect(details.summary, isNull);
       expect(details.segments, isEmpty);
     });
+
+    test(
+      "a show's details are read as a show's, without parts to skip",
+      () async {
+        final fake = _fake(
+          (request) => request.url.path == '/library/metadata/25'
+              ? Future.value(jsonAnswer(mediaFixture('plex', 'item_show')))
+              : null,
+        );
+
+        final details = await PlexServer(_record(), fake.client, _app).details(
+          const MediaItem(
+            id: '25',
+            kind: MediaItemKind.show,
+            title: 'The Beverly Hillbillies',
+          ),
+        );
+
+        expect(details.item.kind, MediaItemKind.show);
+        expect(details.item.year, 1962);
+        expect((details.item.watched, details.item.episodes), (1, 3));
+        expect(details.summary, 'Overview 4.');
+        expect(details.segments, isEmpty);
+      },
+    );
   });
 
   group('playing', () {
