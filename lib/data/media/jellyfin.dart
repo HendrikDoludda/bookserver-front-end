@@ -303,17 +303,127 @@ class JellyfinServer implements MediaServer {
     }
     final details =
         _item(answer) ?? (throw const FormatException('Not a video'));
+    final playable =
+        details.kind == MediaItemKind.movie ||
+        details.kind == MediaItemKind.episode;
+    final status = switch (answer['Status']) {
+      'Continuing' => ShowStatus.running,
+      'Ended' => ShowStatus.ended,
+      _ => null,
+    };
     return MediaDetails(
       item: details,
-      summary: switch (answer['Overview']) {
-        final String text when text.trim().isNotEmpty => text.trim(),
-        _ => null,
-      },
+      summary: _text(answer['Overview']),
       segments: switch ((details.kind, dialect)) {
         (MediaItemKind.show || MediaItemKind.season, _) => const [],
         (_, JellyfinDialect.jellyfin) => await _segments(item.id),
         (_, JellyfinDialect.emby) => _markers(answer, details.length),
       },
+      tagline: _texts(answer['Taglines']).firstOrNull,
+      genres: _texts(answer['Genres']),
+      studios: [
+        for (final studio in _maps(answer['Studios'])) ?_text(studio['Name']),
+      ],
+      contentRating: _text(answer['OfficialRating']),
+      ratings: [
+        // Both servers fill the critics' rating from Rotten Tomatoes, as a percentage.
+        if (answer['CriticRating'] case final num score)
+          MediaRating(
+            kind: RatingKind.critic,
+            score: score / 10,
+            source: RatingSource.rottenTomatoes,
+          ),
+        if (answer['CommunityRating'] case final num score)
+          MediaRating(kind: RatingKind.audience, score: score.toDouble()),
+      ],
+      premiered: _day(answer['PremiereDate']),
+      endYear: status == ShowStatus.running
+          ? null
+          : _day(answer['EndDate'])?.year,
+      status: status,
+      people: [for (final person in _maps(answer['People'])) ?_person(person)],
+      chapters: _chapters(answer, details.id),
+      file: playable ? _file(answer) : null,
+    );
+  }
+
+  MediaPerson? _person(Map<String, Object?> json) =>
+      switch (_text(json['Name'])) {
+        final name? => MediaPerson(
+          name: name,
+          kind: switch (json['Type']) {
+            'Actor' => PersonKind.actor,
+            'GuestStar' => PersonKind.guestStar,
+            'Director' => PersonKind.director,
+            'Writer' => PersonKind.writer,
+            'Producer' => PersonKind.producer,
+            _ => PersonKind.other,
+          },
+          role: _text(json['Role']),
+          image: switch (json) {
+            {'Id': final String id, 'PrimaryImageTag': final String tag} =>
+              _picture(id, 'Primary', tag),
+            _ => null,
+          },
+        ),
+        null => null,
+      };
+
+  /// An item's chapters; Emby's own markers for its intro and credits among them are left out.
+  List<MediaChapter> _chapters(Map<String, Object?> item, String itemId) => [
+    for (final (position, chapter) in switch (item['Chapters']) {
+      final List<Object?> chapters => chapters.indexed,
+      _ => const <(int, Object?)>[],
+    })
+      if (chapter
+          case {'StartPositionTicks': final int start} &&
+              final Map<String, Object?> json
+          when (json['MarkerType'] ?? 'Chapter') == 'Chapter')
+        MediaChapter(
+          start: _ticks(start),
+          title: _text(json['Name']),
+          // A chapter's picture is numbered by its place in the whole list, Emby's markers counted.
+          image: switch (json['ImageTag']) {
+            final String tag => _picture(itemId, 'Chapter/$position', tag),
+            _ => null,
+          },
+        ),
+  ];
+
+  /// The file of the item's first version, the one the server plays unless asked for another.
+  MediaFile? _file(Map<String, Object?> item) {
+    final source = _maps(item['MediaSources']).firstOrNull;
+    if (source == null) {
+      return null;
+    }
+    final streams = _maps(source['MediaStreams']);
+    final video = streams
+        .where((stream) => stream['Type'] == 'Video')
+        .firstOrNull;
+    final audio = streams.where((stream) => stream['Type'] == 'Audio').toList();
+    final defaultAudio =
+        audio
+            .where(
+              (stream) => stream['Index'] == source['DefaultAudioStreamIndex'],
+            )
+            .firstOrNull ??
+        audio.where((stream) => stream['IsDefault'] == true).firstOrNull ??
+        audio.firstOrNull;
+    return MediaFile(
+      container: _text(source['Container']),
+      videoCodec: _text(video?['Codec']),
+      width: _int(video?['Width']),
+      height: _int(video?['Height']),
+      hdr: video == null ? null : _hdr(video),
+      bitrate: _int(source['Bitrate']),
+      audioCodec: _text(defaultAudio?['Codec']),
+      channels: _int(defaultAudio?['Channels']),
+      audioLanguages: {
+        for (final stream in audio)
+          if (_text(stream['Language']) case final language?
+              when language != 'und')
+            language,
+      }.toList(),
     );
   }
 
@@ -562,6 +672,12 @@ class JellyfinServer implements MediaServer {
             _ => null,
           },
           place: place,
+          codec: _text(stream['Codec']),
+          channels: _int(stream['Channels']),
+          isDefault: stream['IsDefault'] == true,
+          forced: stream['IsForced'] == true,
+          hearingImpaired: stream['IsHearingImpaired'] == true,
+          isExternal: stream['IsExternal'] == true,
         ),
       );
     }
@@ -742,13 +858,63 @@ class JellyfinServer implements MediaServer {
   }
 
   String? _imageOf(Map<String, Object?> json) => switch (json) {
-    {'Id': String id, 'ImageTags': {'Primary': String tag}} => Uri(
-      path: _path('/Items/$id/Images/Primary'),
-      queryParameters: {'tag': tag},
-    ).toString(),
+    {'Id': String id, 'ImageTags': {'Primary': String tag}} => _picture(
+      id,
+      'Primary',
+      tag,
+    ),
     _ => null,
   };
+
+  /// The path of item [id]'s picture of [type]; the [tag] names its version, so a changed picture
+  /// is fetched anew.
+  String _picture(String id, String type, String tag) => Uri(
+    path: _path('/Items/$id/Images/$type'),
+    queryParameters: {'tag': tag},
+  ).toString();
 }
+
+/// The name both servers give a video's high dynamic range: Jellyfin's in `VideoRangeType`,
+/// Emby's in `ExtendedVideoType`, either's plain `HDR` in `VideoRange` when it knows no more.
+String? _hdr(Map<String, Object?> video) =>
+    switch ((video['VideoRangeType'], video['ExtendedVideoType'])) {
+      ('HDR10', _) || (_, 'Hdr10') => 'HDR10',
+      ('HDR10Plus', _) || (_, 'Hdr10Plus') => 'HDR10+',
+      ('HLG', _) || (_, 'HyperLogGamma') => 'HLG',
+      (_, 'DolbyVision') => 'Dolby Vision',
+      (final String range, _)
+          when range.startsWith('DOVI') && range != 'DOVIInvalid' =>
+        'Dolby Vision',
+      _ => video['VideoRange'] == 'HDR' ? 'HDR' : null,
+    };
+
+/// A text a server sent, trimmed; null when it sent none or only spaces.
+String? _text(Object? value) => switch (value) {
+  final String text when text.trim().isNotEmpty => text.trim(),
+  _ => null,
+};
+
+List<String> _texts(Object? value) => switch (value) {
+  final List<Object?> values => [for (final value in values) ?_text(value)],
+  _ => const [],
+};
+
+List<Map<String, Object?>> _maps(Object? value) => switch (value) {
+  final List<Object?> values => [
+    for (final value in values)
+      if (value is Map<String, Object?>) value,
+  ],
+  _ => const [],
+};
+
+/// The day of a date both servers send as midnight UTC, such as `1968-10-04T00:00:00.0000000Z`.
+DateTime? _day(Object? value) => switch (value) {
+  final String text => switch (DateTime.tryParse(text)?.toUtc()) {
+    final date? => DateTime.utc(date.year, date.month, date.day),
+    null => null,
+  },
+  _ => null,
+};
 
 /// A list answer's items.
 List<Map<String, Object?>> _itemsOf(Object? answer) => switch (answer) {

@@ -172,10 +172,12 @@ class MediaReview {
 /// A named place in an item, from the server.
 @immutable
 class MediaChapter {
-  const MediaChapter({required this.title, required this.start, this.image});
+  const MediaChapter({required this.start, this.title, this.image});
 
-  final String title;
   final Duration start;
+
+  /// Its name; null for one the server left unnamed.
+  final String? title;
 
   /// A picture of it: a path on the media server, which `MediaServer.image` loads.
   final String? image;
@@ -256,7 +258,7 @@ class MediaDetails {
   final String? contentRating;
   final List<MediaRating> ratings;
 
-  /// When a movie came out, a show began or an episode first aired.
+  /// The day a movie came out, a show began or an episode first aired, at midnight UTC.
   final DateTime? premiered;
 
   /// The year a show's last episode aired, once it ended.

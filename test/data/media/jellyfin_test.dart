@@ -600,6 +600,268 @@ void main() {
           expect(details.item.year, 1962);
           expect(details.summary, 'Overview 2.');
           expect(details.segments, isEmpty);
+          expect(details.premiered, DateTime.utc(1962, 9, 26));
+          expect((details.status, details.endYear), (ShowStatus.ended, 1971));
+          expect(details.contentRating, 'TV-G');
+          expect(details.genres, ['Comedy', 'Family']);
+          expect(details.studios.first, 'CBS');
+          expect(details.chapters, isEmpty);
+          expect(details.file, isNull);
+          expect(
+            [for (final person in details.people.take(2)) person.kind],
+            [PersonKind.actor, PersonKind.actor],
+          );
+          if (!emby) {
+            // Jellyfin lists a show's creator with an empty role.
+            final creator = details.people.last;
+            expect(
+              (creator.name, creator.kind, creator.role),
+              ('Person 17', PersonKind.other, null),
+            );
+          }
+        },
+      );
+
+      /// [answer]'s details, as the adapter reads them for an item of [kind].
+      Future<MediaDetails> detailsOf(
+        Map<String, Object?> answer, {
+        MediaItemKind kind = MediaItemKind.movie,
+      }) {
+        final (media, _) = adapter(
+          (request) async => request.url.path.contains('/MediaSegments/')
+              ? jsonAnswer({'Items': <Object?>[], 'TotalRecordCount': 0})
+              : jsonAnswer(answer),
+        );
+        return media.details(
+          MediaItem(id: answer['Id']! as String, kind: kind, title: 'T'),
+        );
+      }
+
+      test(
+        "a running show has no end year, whatever end date it holds",
+        () async {
+          final details = await detailsOf(
+            mediaFixtureMap(server, 'item_show')..['Status'] = 'Continuing',
+            kind: MediaItemKind.show,
+          );
+
+          expect((details.status, details.endYear), (ShowStatus.running, null));
+        },
+      );
+
+      test("a movie's details carry its metadata, people with their portraits, chapters with "
+          'their pictures, and its file', () async {
+        final answer = mediaFixtureMap(server, 'item_movie_classic');
+        final id = answer['Id']! as String;
+        final prefix = emby ? '/emby' : '';
+
+        final details = await detailsOf(answer);
+
+        expect(details.tagline, 'Tagline 1.');
+        expect(details.genres, ['Horror', 'Science Fiction']);
+        expect(details.studios, ['Image Ten']);
+        expect(details.contentRating, 'NR');
+        expect(
+          [
+            for (final rating in details.ratings)
+              (rating.kind, rating.score, rating.source),
+          ],
+          [
+            (RatingKind.critic, 9.5, RatingSource.rottenTomatoes),
+            (RatingKind.audience, emby ? 7.8 : 7.602, null),
+          ],
+        );
+        expect(details.premiered, DateTime.utc(1968, 10, 4));
+        expect((details.status, details.endYear), (null, null));
+
+        final first = (answer['People']! as List).first as Map;
+        expect(details.people, hasLength((answer['People']! as List).length));
+        expect(
+          [
+            for (final person in details.people.take(2))
+              (person.name, person.kind, person.role),
+          ],
+          [
+            ('Person 1', PersonKind.actor, 'Role 1'),
+            ('Person 2', PersonKind.actor, 'Role 2'),
+          ],
+        );
+        expect(
+          details.people.first.image,
+          '$prefix/Items/${first['Id']}/Images/Primary'
+          '?tag=${first['PrimaryImageTag']}',
+        );
+        expect(
+          [
+            for (final person in details.people.skip(6))
+              (person.name, person.kind, person.role),
+          ],
+          emby
+              ? [
+                  ('Person 7', PersonKind.writer, 'Screenplay'),
+                  ('Person 8', PersonKind.writer, 'Screenplay'),
+                  ('Person 9', PersonKind.producer, 'Producer'),
+                  ('Person 7', PersonKind.director, 'Director'),
+                  ('Person 4', PersonKind.producer, 'Producer'),
+                ]
+              : [
+                  ('Person 7', PersonKind.director, 'Director'),
+                  ('Person 7', PersonKind.writer, 'Screenplay'),
+                  ('Person 8', PersonKind.writer, 'Screenplay'),
+                  ('Person 9', PersonKind.producer, 'Producer'),
+                  ('Person 4', PersonKind.producer, 'Producer'),
+                ],
+        );
+        // The server has no portrait of them.
+        expect(
+          details.people
+              .firstWhere((person) => person.name == 'Person 8')
+              .image,
+          isNull,
+        );
+
+        expect(
+          [
+            for (final chapter in details.chapters)
+              (chapter.title, chapter.start),
+          ],
+          [
+            ('The Cemetery', Duration.zero),
+            ('The Farmhouse', const Duration(seconds: 100)),
+            ('Dawn', const Duration(seconds: 200)),
+          ],
+        );
+        final lastChapter = (answer['Chapters']! as List).last as Map;
+        expect(
+          details.chapters.last.image,
+          '$prefix/Items/$id/Images/Chapter/2?tag=${lastChapter['ImageTag']}',
+        );
+
+        final file = details.file!;
+        expect(
+          (file.container, file.videoCodec, file.width, file.height, file.hdr),
+          ('mkv', 'h264', 1280, 720, null),
+        );
+        expect(
+          (file.bitrate, file.audioCodec, file.channels),
+          (794837, 'aac', 2),
+        );
+        expect(file.audioLanguages, ['eng', 'deu']);
+      });
+
+      test(
+        'people of other kinds keep a kind, a nameless one is left out, an empty role is '
+        "none, and a chapter without a name or picture has neither",
+        () async {
+          final answer = mediaFixtureMap(server, 'item_episode')
+            ..['People'] = [
+              {'Name': 'Guest', 'Type': 'GuestStar', 'Role': 'Visitor'},
+              {'Name': 'Composer', 'Type': 'Composer', 'Role': ''},
+              {'Name': '  ', 'Type': 'Actor', 'Role': 'Nobody'},
+              {'Type': 'Actor'},
+            ]
+            ..['Chapters'] = [
+              {'StartPositionTicks': 0},
+              {'Name': ' ', 'StartPositionTicks': 600000000},
+            ];
+
+          final details = await detailsOf(answer, kind: MediaItemKind.episode);
+
+          expect(
+            [
+              for (final person in details.people)
+                (person.name, person.kind, person.role, person.image),
+            ],
+            [
+              ('Guest', PersonKind.guestStar, 'Visitor', null),
+              ('Composer', PersonKind.other, null, null),
+            ],
+          );
+          expect(
+            [
+              for (final chapter in details.chapters)
+                (chapter.title, chapter.start, chapter.image),
+            ],
+            [
+              (null, Duration.zero, null),
+              (null, const Duration(minutes: 1), null),
+            ],
+          );
+          expect(details.file!.audioLanguages, ['eng']);
+        },
+      );
+
+      test("a file's high dynamic range has the name the server gives it, plain HDR when it "
+          'knows no more', () async {
+        final cases = <(Map<String, Object?>, String?)>[
+          ({'VideoRange': 'SDR', 'VideoRangeType': 'SDR'}, null),
+          ({'VideoRange': 'HDR', 'VideoRangeType': 'HDR10'}, 'HDR10'),
+          ({'VideoRange': 'HDR', 'VideoRangeType': 'HDR10Plus'}, 'HDR10+'),
+          ({'VideoRange': 'HDR', 'VideoRangeType': 'HLG'}, 'HLG'),
+          ({'VideoRange': 'HDR', 'VideoRangeType': 'DOVI'}, 'Dolby Vision'),
+          (
+            {'VideoRange': 'HDR', 'VideoRangeType': 'DOVIWithHDR10'},
+            'Dolby Vision',
+          ),
+          ({'VideoRange': 'HDR', 'VideoRangeType': 'DOVIInvalid'}, 'HDR'),
+          ({'VideoRange': 'SDR', 'ExtendedVideoType': 'None'}, null),
+          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'Hdr10'}, 'HDR10'),
+          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'Hdr10Plus'}, 'HDR10+'),
+          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'HyperLogGamma'}, 'HLG'),
+          (
+            {'VideoRange': 'HDR', 'ExtendedVideoType': 'DolbyVision'},
+            'Dolby Vision',
+          ),
+          ({'VideoRange': 'HDR', 'ExtendedVideoType': 'None'}, 'HDR'),
+        ];
+        for (final (range, name) in cases) {
+          final answer = mediaFixtureMap(server, 'item_movie_classic');
+          final source = (answer['MediaSources']! as List).first as Map;
+          ((source['MediaStreams']! as List).first as Map)
+            ..remove('VideoRange')
+            ..remove('VideoRangeType')
+            ..remove('ExtendedVideoType')
+            ..addAll(range);
+
+          expect((await detailsOf(answer)).file!.hdr, name, reason: '$range');
+        }
+      });
+
+      test(
+        "a file's audio is the server's default track, else the one marked default, else the "
+        'first; its languages come once each, an undetermined one left out',
+        () async {
+          Future<MediaFile> fileWith(
+            void Function(Map source, List streams) change,
+          ) async {
+            final answer = mediaFixtureMap(server, 'item_movie_classic');
+            final source = (answer['MediaSources']! as List).first as Map;
+            change(source, source['MediaStreams']! as List);
+            return (await detailsOf(answer)).file!;
+          }
+
+          var file = await fileWith((source, _) {
+            source['DefaultAudioStreamIndex'] = 2;
+          });
+          expect((file.audioCodec, file.channels), ('ac3', 6));
+
+          file = await fileWith((source, streams) {
+            source.remove('DefaultAudioStreamIndex');
+            (streams[1] as Map)['IsDefault'] = false;
+            (streams[2] as Map)['IsDefault'] = true;
+          });
+          expect((file.audioCodec, file.channels), ('ac3', 6));
+
+          file = await fileWith((source, streams) {
+            source.remove('DefaultAudioStreamIndex');
+            (streams[1] as Map)['IsDefault'] = false;
+            streams.addAll([
+              {'Index': 6, 'Type': 'Audio', 'Codec': 'aac', 'Language': 'eng'},
+              {'Index': 7, 'Type': 'Audio', 'Codec': 'aac', 'Language': 'und'},
+            ]);
+          });
+          expect((file.audioCodec, file.channels), ('aac', 2));
+          expect(file.audioLanguages, ['eng', 'deu']);
         },
       );
 
@@ -632,6 +894,13 @@ void main() {
                 'Name': 'Credits',
                 'StartPositionTicks': 3300000000,
               },
+              {
+                'ChapterIndex': 4,
+                'MarkerType': 'Chapter',
+                'Name': 'Chapter 2',
+                'StartPositionTicks': 3400000000,
+                'ImageTag': 'tag-4',
+              },
             ];
           final (media, _) = adapter((_) async => jsonAnswer(item));
 
@@ -644,6 +913,21 @@ void main() {
           );
 
           expect(details.summary, 'A morning.');
+          // The markers aren't chapters, but count in a chapter picture's number.
+          expect(
+            [
+              for (final chapter in details.chapters)
+                (chapter.title, chapter.start, chapter.image),
+            ],
+            [
+              ('Chapter 1', Duration.zero, null),
+              (
+                'Chapter 2',
+                const Duration(seconds: 340),
+                '/emby/Items/${item['Id']}/Images/Chapter/4?tag=tag-4',
+              ),
+            ],
+          );
           expect(
             [for (final s in details.segments) (s.kind, s.start, s.end)],
             [
@@ -856,6 +1140,61 @@ void main() {
               : 'English - AAC - Mono - Default',
         );
       });
+
+      test(
+        "each track carries its codec, channels and the file's marks for it",
+        () async {
+          final answer = mediaFixtureMap(server, 'playback_classic');
+          final streams =
+              ((answer['MediaSources']! as List).first as Map)['MediaStreams']!
+                  as List;
+          (streams.last as Map)['IsHearingImpaired'] = true;
+          var (media, _) = adapter((_) async => jsonAnswer(answer));
+          const movie = MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'T',
+          );
+
+          var playback = await media.playback(movie);
+
+          expect(
+            [
+              for (final track in playback.audio)
+                (track.codec, track.channels, track.isDefault),
+            ],
+            [('aac', 2, true), ('ac3', 6, false)],
+          );
+          expect(
+            [
+              for (final track in playback.subtitles)
+                (
+                  track.codec,
+                  track.forced,
+                  track.hearingImpaired,
+                  track.isExternal,
+                ),
+            ],
+            [
+              ('subrip', false, false, false),
+              ('subrip', true, false, false),
+              ('subrip', false, true, false),
+            ],
+          );
+
+          (media, _) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'playback_direct')),
+          );
+          playback = await media.playback(movie);
+          expect(
+            [
+              for (final track in playback.subtitles)
+                if (track.isExternal) track.place is SubtitleFile,
+            ],
+            [true],
+          );
+        },
+      );
 
       test('a converted stream comes without the key, holds only the audio it started with, and '
           'its subtitles come as files', () async {
