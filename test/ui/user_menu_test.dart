@@ -1,12 +1,16 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
+import '../support/fake_media_servers.dart';
 import '../support/fake_server.dart';
+import '../support/memory_media_server_store.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -131,13 +135,23 @@ void main() {
 
         await chooseInUserMenu(tester, english, 'menu.sign_out');
         await tester.pumpAndSettle();
+        expect(inQuestion(english.text('menu.sign_out_title')), findsOneWidget);
         expect(
-          inQuestion(english.plural('menu.sign_out_question', 2)),
+          inQuestion(english.plural('menu.sign_out_downloads', 2)),
           findsOneWidget,
         );
         expect(
           inQuestion(english.text('menu.sign_out_explanation')),
           findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(Text),
+          ),
+          findsNWidgets(5),
+          reason:
+              'the title, two lines and two buttons: no line for media servers',
         );
         await tester.tap(inQuestion(english.text('manage.cancel')));
         await tester.pumpAndSettle();
@@ -171,6 +185,113 @@ void main() {
           'total': 10,
           'read_at': reached.millisecondsSinceEpoch ~/ 1000,
         });
+      },
+    );
+
+    /// The account's media servers, kept for jo — account 3 of the downloads' server.
+    MemoryMediaServerStore mediaFor(List<MediaServerRecord> records) =>
+        MemoryMediaServerStore(
+          StoredMediaServers(
+            server: testOrigin,
+            userId: 3,
+            confirmed: true,
+            records: records,
+          ),
+        );
+
+    testWidgets(
+      'while media servers are added it asks with how many go, beside the downloads: Cancel '
+      'keeps them; Sign out signs out of them and deletes them, with the downloads',
+      (tester) async {
+        final root = downloadsFolder();
+        final media = mediaFor([
+          mediaRecord('a'),
+          mediaRecord('b', token: 'token-2'),
+        ]);
+        final adapters = FakeMediaServers();
+        final downloads = await pumpAppWithDownloads(
+          tester,
+          catalog: english,
+          server: downloadsServer(),
+          root: root,
+          mediaStore: media,
+          mediaAdapters: adapters,
+        );
+        await downloadNow(tester, downloads, [berserkBooks.first]);
+
+        await chooseInUserMenu(tester, english, 'menu.sign_out');
+        await tester.pumpAndSettle();
+        expect(inQuestion(english.text('menu.sign_out_title')), findsOneWidget);
+        expect(
+          inQuestion(english.plural('menu.sign_out_downloads', 1)),
+          findsOneWidget,
+        );
+        expect(
+          inQuestion(english.plural('menu.sign_out_media', 2)),
+          findsOneWidget,
+        );
+        expect(
+          inQuestion(english.text('menu.sign_out_explanation')),
+          findsOneWidget,
+        );
+        await tester.tap(inQuestion(english.text('manage.cancel')));
+        await tester.pumpAndSettle();
+        expect(media.stored?.records, hasLength(2));
+        expect(adapters.signedOut, isEmpty);
+
+        await chooseInUserMenu(tester, english, 'menu.sign_out');
+        await tester.pumpAndSettle();
+        await tester.tap(inQuestion(english.text('menu.sign_out')));
+        await runFilesUntil(tester, () => downloadedBooks(root).isEmpty);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(english.text('login.username_or_email')),
+          findsOneWidget,
+        );
+        expect(media.stored, isNull);
+        expect(adapters.signedOut, unorderedEquals(['token-1', 'token-2']));
+        expect(downloadedBooks(root), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'with only media servers added it asks with their count alone',
+      (tester) async {
+        final media = mediaFor([mediaRecord('a')]);
+        final adapters = FakeMediaServers();
+        await pumpAppWithDownloads(
+          tester,
+          catalog: english,
+          server: downloadsServer(),
+          root: downloadsFolder(),
+          mediaStore: media,
+          mediaAdapters: adapters,
+        );
+
+        await chooseInUserMenu(tester, english, 'menu.sign_out');
+        await tester.pumpAndSettle();
+        expect(
+          inQuestion(english.plural('menu.sign_out_media', 1)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(Text),
+          ),
+          findsNWidgets(5),
+          reason: 'the title, two lines and two buttons: no line for downloads',
+        );
+        await tester.tap(inQuestion(english.text('menu.sign_out')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(english.text('login.username_or_email')),
+          findsOneWidget,
+        );
+        expect(media.stored, isNull);
+        expect(adapters.signedOut, ['token-1']);
       },
     );
 

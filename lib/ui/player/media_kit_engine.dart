@@ -1,0 +1,265 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bookserver/data/media/loopback_proxy.dart';
+import 'package:bookserver/ui/player/video_engine.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:media_kit/media_kit.dart' as kit;
+import 'package:media_kit_video/media_kit_video.dart' as kit_video;
+
+/// The engine in the app: media_kit's libmpv, playing each stream through its own
+/// [LoopbackProxy].
+class MediaKitEngine implements VideoEngine {
+  MediaKitEngine() {
+    kit.MediaKit.ensureInitialized();
+    _player = kit.Player(
+      configuration: const kit.PlayerConfiguration(
+        // libmpv reaches only the proxy, over plain http on the device; crypto and data are an
+        // HLS stream's keys and inline parts.
+        protocolWhitelist: ['tcp', 'http', 'crypto', 'data'],
+      ),
+    );
+    _controller = kit_video.VideoController(_player);
+    _ready = _configure();
+    _subscriptions = [
+      _player.stream.position.listen((position) {
+        _position = position;
+        _publish();
+      }),
+      _player.stream.duration.listen((length) {
+        if (length > Duration.zero) {
+          _length = length;
+          _settle();
+          _publish();
+        }
+      }),
+      _player.stream.playing.listen((playing) {
+        _playing = playing;
+        if (playing) {
+          unawaited(_requestAudioFocus());
+        }
+        _publish();
+      }),
+      _player.stream.buffering.listen((buffering) {
+        _buffering = buffering;
+        _publish();
+      }),
+      _player.stream.completed.listen((completed) {
+        _completed = completed;
+        _publish();
+      }),
+      _player.stream.error.listen((message) {
+        // Once the stream plays, an error is a part of it, such as a subtitle file, failing.
+        if (_length == null && _loadFailed.hasMatch(message)) {
+          _failed = true;
+          _settle();
+          _publish();
+        }
+      }),
+    ];
+    if (!kIsWeb && Platform.isAndroid) {
+      _audioFocus.setMethodCallHandler((call) async {
+        if (call.method == 'lost') {
+          _hasAudioFocus = false;
+          await pause();
+        }
+      });
+    }
+  }
+
+  // libmpv's own words when a stream doesn't open, or isn't a video it reads.
+  static final _loadFailed = RegExp(
+    'Failed to (open|recognize)|loading failed',
+  );
+
+  // Android plays libmpv's sound without asking for the audio focus, so other apps' sound would go
+  // on beside it; MainActivity asks for it, and says when another app takes it.
+  static const _audioFocus = MethodChannel('bookserver/audio_focus');
+
+  late final kit.Player _player;
+  late final kit_video.VideoController _controller;
+  late final Future<void> _ready;
+  late final List<StreamSubscription<Object?>> _subscriptions;
+  final _status = ValueNotifier(const EngineStatus());
+  LoopbackProxy? _proxy;
+  var _loaded = Completer<void>();
+
+  /// Counts the streams opened: a track asked for one is never set on the next.
+  var _opened = 0;
+  var _hasAudioFocus = false;
+  var _disposed = false;
+
+  Duration _position = Duration.zero;
+  Duration? _length;
+  var _playing = false;
+  var _buffering = false;
+  var _completed = false;
+  var _failed = false;
+
+  @override
+  ValueListenable<EngineStatus> get status => _status;
+
+  Future<void> _configure() async {
+    if (_player.platform case final kit.NativePlayer native) {
+      // media_kit 1.2 sets libmpv's options only once it runs, where `config` and `load-scripts`
+      // no longer change; libmpv starts with no config, so no script is loaded from one. Turning
+      // `ytdl` off unloads the youtube-dl hook a libmpv with Lua carries. The disk cache needs a
+      // folder libmpv doesn't have on every platform.
+      await native.setProperty('ytdl', 'no');
+      await native.setProperty('cache-on-disk', 'no');
+    }
+  }
+
+  void _publish() {
+    if (_disposed) {
+      return;
+    }
+    _status.value = EngineStatus(
+      position: _position,
+      length: _length,
+      playing: _playing,
+      buffering: _buffering,
+      completed: _completed,
+      failed: _failed,
+    );
+  }
+
+  void _settle() {
+    if (!_loaded.isCompleted) {
+      _loaded.complete();
+    }
+  }
+
+  /// Waits until the stream opened has loaded, or failed to; true when it loaded and no other
+  /// took its place meanwhile.
+  Future<bool> _whenLoaded() async {
+    final opened = _opened;
+    await _loaded.future;
+    return opened == _opened && !_failed && !_disposed;
+  }
+
+  @override
+  Future<void> open(
+    String path,
+    PlayerFetch fetch, {
+    Duration start = Duration.zero,
+  }) async {
+    await _ready;
+    final before = _proxy;
+    final proxy = await LoopbackProxy.start(fetch);
+    if (_disposed) {
+      await proxy.close();
+      return;
+    }
+    _proxy = proxy;
+    _settle();
+    _opened++;
+    _loaded = Completer<void>();
+    _position = start;
+    _length = null;
+    _completed = false;
+    _failed = false;
+    _publish();
+    await _player.open(
+      kit.Media(proxy.url(path), start: start > Duration.zero ? start : null),
+    );
+    await before?.close();
+  }
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  @override
+  Future<void> audio(int number) async {
+    if (await _whenLoaded()) {
+      await _player.setAudioTrack(kit.AudioTrack('$number', null, null));
+    }
+  }
+
+  @override
+  Future<void> subtitle(int? number) async {
+    if (await _whenLoaded()) {
+      await _player.setSubtitleTrack(
+        number == null
+            ? kit.SubtitleTrack.no()
+            : kit.SubtitleTrack('$number', null, null),
+      );
+    }
+  }
+
+  @override
+  Future<void> subtitleFile(
+    String path, {
+    required String title,
+    String? language,
+  }) async {
+    final proxy = _proxy;
+    if (proxy != null && await _whenLoaded()) {
+      await _player.setSubtitleTrack(
+        kit.SubtitleTrack.uri(
+          proxy.url(path),
+          title: title,
+          language: language,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget view(PlayerControlsBuilder controls) => kit_video.Video(
+    controller: _controller,
+    controls: (_) => controls(const _MediaKitView()),
+  );
+
+  Future<void> _requestAudioFocus() async {
+    if (_hasAudioFocus || kIsWeb || !Platform.isAndroid) {
+      return;
+    }
+    _hasAudioFocus = true;
+    try {
+      await _audioFocus.invokeMethod<void>('request');
+    } on PlatformException {
+      // Without the focus, the video still plays, beside other apps' sound.
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    _settle();
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    if (!kIsWeb && Platform.isAndroid) {
+      _audioFocus.setMethodCallHandler(null);
+    }
+    if (_hasAudioFocus) {
+      try {
+        await _audioFocus.invokeMethod<void>('abandon');
+      } on PlatformException {
+        // The focus goes with the app anyway.
+      }
+    }
+    await _player.dispose();
+    await _proxy?.close();
+  }
+}
+
+class _MediaKitView implements VideoView {
+  const _MediaKitView();
+
+  @override
+  bool isFullscreen(BuildContext context) => kit_video.isFullscreen(context);
+
+  @override
+  Future<void> toggleFullscreen(BuildContext context) =>
+      kit_video.toggleFullscreen(context);
+}

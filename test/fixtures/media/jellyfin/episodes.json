@@ -1,0 +1,80 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "6d53830a7e140065d900c4d8b4860131",
+      "ImageBlurHashes": {
+        "Primary": {
+          "5f313b0bf7029f574c884b64549c8e95": "WjG8~3.jw5*~AbOA%LTBwh=fpIo{WBsqWnNGRPWBoNV]juX8ofn+"
+        }
+      },
+      "ImageTags": {
+        "Primary": "5f313b0bf7029f574c884b64549c8e95"
+      },
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Harbour Lights S01E01",
+      "ParentIndexNumber": 1,
+      "RunTimeTicks": 450230000,
+      "SeasonId": "45ee56510a7cb9483ec4336d88916654",
+      "SeasonName": "Season 1",
+      "SeriesId": "ae0a5926aaa49329ea08a403a844074d",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "6d53830a7e140065d900c4d8b4860131",
+        "Key": "ae0a5926-aaa4-9329-ea08-a403a844074d001001",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "ffa8847e629a3ebbceecf7c8621da451",
+      "ImageBlurHashes": {
+        "Primary": {
+          "b7cb946b5ef3d02341413bae93aeae69": "WjG8~3.jw5*~AbOA%LTBwh=fpIo{WBsqWnNGRPWBoNV]juX8ofn+"
+        }
+      },
+      "ImageTags": {
+        "Primary": "b7cb946b5ef3d02341413bae93aeae69"
+      },
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Harbour Lights S01E02",
+      "ParentIndexNumber": 1,
+      "RunTimeTicks": 450230000,
+      "SeasonId": "45ee56510a7cb9483ec4336d88916654",
+      "SeasonName": "Season 1",
+      "SeriesId": "ae0a5926aaa49329ea08a403a844074d",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "ffa8847e629a3ebbceecf7c8621da451",
+        "Key": "ae0a5926-aaa4-9329-ea08-a403a844074d001002",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 2
+}

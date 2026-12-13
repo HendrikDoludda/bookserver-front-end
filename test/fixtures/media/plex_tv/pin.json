@@ -1,0 +1,18 @@
+{
+  "authToken": null,
+  "clientIdentifier": "device-a",
+  "code": "K7QZ",
+  "createdAt": "2026-12-12T21:00:00Z",
+  "expiresAt": "2026-12-12T21:15:00Z",
+  "expiresIn": 900,
+  "id": 564964751,
+  "location": {
+    "city": "Example City",
+    "code": "XX",
+    "country": "Example"
+  },
+  "newRegistration": null,
+  "product": "Bookserver",
+  "qr": "https://plex.tv/api/v2/pins/qr/K7QZ",
+  "trusted": false
+}

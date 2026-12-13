@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -34,6 +35,7 @@ class SeriesScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
     required this.library,
     required this.libraries,
   });
@@ -42,6 +44,7 @@ class SeriesScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
   final Library library;
 
   /// Every library, as the library grid loaded them.
@@ -162,6 +165,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           catalogs: widget.catalogs,
           account: widget.account,
           downloads: widget.downloads,
+          mediaServers: widget.mediaServers,
           library: widget.library,
           libraries: widget.libraries,
           series: series,
@@ -216,6 +220,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 catalogs: widget.catalogs,
                 account: widget.account,
                 downloads: widget.downloads,
+                mediaServers: widget.mediaServers,
                 libraries: widget.libraries,
               ),
             ),
@@ -227,6 +232,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           catalogs: widget.catalogs,
           account: widget.account,
           downloads: widget.downloads,
+          mediaServers: widget.mediaServers,
         ),
       ],
       sidebar: LibrarySidebar(
@@ -234,6 +240,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        mediaServers: widget.mediaServers,
         libraries: widget.libraries,
         current: widget.library,
       ),

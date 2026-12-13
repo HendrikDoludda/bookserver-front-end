@@ -9,8 +9,9 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text, the order its lists come in and which way, whether pages show two side by side —
-/// outside the session record, so it outlasts signing out and changing servers.
+/// book's text, the order its lists come in and which way, whether pages show two side by side,
+/// whose libraries are hidden — outside the session record, so it outlasts signing out and
+/// changing servers.
 @immutable
 class Preferences {
   const Preferences({
@@ -22,6 +23,7 @@ class Preferences {
     this._bookDirection,
     this.doublePages = false,
     this.bookStyle = true,
+    this.foldedServers = const {},
   }) : assert(
          fontPercent >= smallestFont &&
              fontPercent <= largestFont &&
@@ -59,8 +61,17 @@ class Preferences {
       bookDirection: directions[json['bookDirection']] ?? bookOrder.start,
       doublePages: json['doublePages'] == true,
       bookStyle: json['bookStyle'] != false,
+      foldedServers: switch (json['foldedServers']) {
+        final List<Object?> servers => Set.unmodifiable(
+          servers.whereType<String>(),
+        ),
+        _ => const {},
+      },
     );
   }
+
+  /// What [foldedServers] holds for the book server, beside the media servers' record ids.
+  static const bookServer = 'book';
 
   /// The sizes a flowing book's text comes in, in percent of the normal size: from [smallestFont]
   /// to [largestFont], [fontStep] apart.
@@ -96,6 +107,10 @@ class Preferences {
   /// one.
   final bool bookStyle;
 
+  /// The servers whose libraries Home and the sidebar hide under their name: [bookServer] and
+  /// media servers' record ids.
+  final Set<String> foldedServers;
+
   Preferences copyWith({
     Handedness? handedness,
     int? fontPercent,
@@ -105,6 +120,7 @@ class Preferences {
     SortDirection? bookDirection,
     bool? doublePages,
     bool? bookStyle,
+    Set<String>? foldedServers,
   }) => Preferences(
     handedness: handedness ?? this.handedness,
     fontPercent: fontPercent ?? this.fontPercent,
@@ -114,6 +130,7 @@ class Preferences {
     bookDirection: bookDirection ?? _bookDirection,
     doublePages: doublePages ?? this.doublePages,
     bookStyle: bookStyle ?? this.bookStyle,
+    foldedServers: foldedServers ?? this.foldedServers,
   );
 
   Map<String, Object?> toJson() => {
@@ -125,6 +142,7 @@ class Preferences {
     'bookDirection': bookDirection.name,
     'doublePages': doublePages,
     'bookStyle': bookStyle,
+    'foldedServers': [...foldedServers],
   };
 
   @override
@@ -137,7 +155,8 @@ class Preferences {
       other.bookOrder == bookOrder &&
       other.bookDirection == bookDirection &&
       other.doublePages == doublePages &&
-      other.bookStyle == bookStyle;
+      other.bookStyle == bookStyle &&
+      setEquals(other.foldedServers, foldedServers);
 
   @override
   int get hashCode => Object.hash(
@@ -149,6 +168,7 @@ class Preferences {
     bookDirection,
     doublePages,
     bookStyle,
+    Object.hashAllUnordered(foldedServers),
   );
 }
 
@@ -233,6 +253,18 @@ class PreferencesController extends ChangeNotifier {
 
   Future<void> setBookStyle(bool on) =>
       _change(_preferences.copyWith(bookStyle: on));
+
+  /// Hides the libraries of [server] — [Preferences.bookServer] or a media server's record id —
+  /// under its name, or shows them again.
+  Future<void> setFolded(String server, {required bool folded}) => _change(
+    _preferences.copyWith(
+      foldedServers: Set.unmodifiable(
+        folded
+            ? {..._preferences.foldedServers, server}
+            : _preferences.foldedServers.difference({server}),
+      ),
+    ),
+  );
 
   Future<void> _change(Preferences preferences) async {
     if (preferences == _preferences) {

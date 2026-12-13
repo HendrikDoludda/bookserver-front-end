@@ -91,12 +91,14 @@ class _BookserverAppState extends State<BookserverApp> {
                 endedKey: endedKey,
                 noticeKey: noticeKey,
                 downloads: widget.downloads,
+                mediaServers: widget.mediaServers,
               ),
             LoggedIn() => HomeScreen(
               session: widget.session,
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+              mediaServers: widget.mediaServers,
             ),
             UpdateNeeded(:final problem) => UpdateNeededScreen(
               session: widget.session,

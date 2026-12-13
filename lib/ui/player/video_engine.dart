@@ -1,0 +1,94 @@
+import 'package:bookserver/data/media/loopback_proxy.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+/// What the engine is doing: where it is in the stream, how long the stream runs, and whether it
+/// plays, waits for data, reached the end or gave up.
+@immutable
+class EngineStatus {
+  const EngineStatus({
+    this.position = Duration.zero,
+    this.length,
+    this.playing = false,
+    this.buffering = false,
+    this.completed = false,
+    this.failed = false,
+  });
+
+  final Duration position;
+
+  /// How long the stream runs, once known.
+  final Duration? length;
+  final bool playing;
+  final bool buffering;
+  final bool completed;
+
+  /// The stream didn't load, or broke off for good.
+  final bool failed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EngineStatus &&
+      other.position == position &&
+      other.length == length &&
+      other.playing == playing &&
+      other.buffering == buffering &&
+      other.completed == completed &&
+      other.failed == failed;
+
+  @override
+  int get hashCode =>
+      Object.hash(position, length, playing, buffering, completed, failed);
+}
+
+/// The video under the controls, in place or filling the screen.
+abstract interface class VideoView {
+  /// Whether the controls at [context] are those over the full screen.
+  bool isFullscreen(BuildContext context);
+
+  /// Fills the screen with the video, or leaves full screen, from the controls at [context].
+  Future<void> toggleFullscreen(BuildContext context);
+}
+
+/// Builds the controls over the video: once in place, and again over the full screen.
+typedef PlayerControlsBuilder = Widget Function(VideoView view);
+
+/// What plays a session's stream: media_kit's libmpv in the app (`MediaKitEngine`), a fake in
+/// tests.
+abstract interface class VideoEngine {
+  /// What it is doing now, and each change.
+  ValueListenable<EngineStatus> get status;
+
+  /// Plays [path] — a path on the media server, which [fetch] answers — from [start] into the
+  /// stream, in place of what played before.
+  Future<void> open(
+    String path,
+    PlayerFetch fetch, {
+    Duration start = Duration.zero,
+  });
+
+  Future<void> play();
+
+  Future<void> pause();
+
+  Future<void> seek(Duration position);
+
+  /// Plays the [number]th audio track of the stream, counting from 1.
+  Future<void> audio(int number);
+
+  /// Shows the [number]th subtitle of the stream, counting from 1; null shows none.
+  Future<void> subtitle(int? number);
+
+  /// Shows the subtitle file at [path] on the media server, which the last [open]'s fetch
+  /// answers.
+  Future<void> subtitleFile(
+    String path, {
+    required String title,
+    String? language,
+  });
+
+  /// The video, with the controls [controls] builds over it.
+  Widget view(PlayerControlsBuilder controls);
+
+  Future<void> dispose();
+}

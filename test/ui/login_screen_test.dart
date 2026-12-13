@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -13,8 +14,10 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
+import '../support/fake_media_servers.dart';
 import '../support/fake_server.dart';
 import '../support/memory_catalog_store.dart';
+import '../support/memory_media_server_store.dart';
 import '../support/memory_session_store.dart';
 import '../support/screens.dart';
 
@@ -319,7 +322,11 @@ void main() {
 
     await changeServer();
     expect(
-      inQuestion(english.plural('login.change_server_question', 1)),
+      inQuestion(english.text('login.change_server_title')),
+      findsOneWidget,
+    );
+    expect(
+      inQuestion(english.plural('login.change_server_downloads', 1)),
       findsOneWidget,
     );
     expect(
@@ -341,6 +348,119 @@ void main() {
 
     expect(find.text(english.text('server.title')), findsOneWidget);
     expect(downloadedBooks(root), isEmpty);
+  });
+
+  testWidgets(
+    'Change server, while media servers added with an account on it are on the '
+    'device, asks with how many go, then signs out of them and deletes them; '
+    "another server's stay",
+    (tester) async {
+      final media = MemoryMediaServerStore(
+        StoredMediaServers(
+          server: testOrigin,
+          userId: 1,
+          confirmed: false,
+          records: [
+            mediaRecord('a'),
+            mediaRecord('b', token: 'token-2'),
+          ],
+        ),
+      );
+      final adapters = FakeMediaServers();
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: store,
+        server: bookServer(),
+        downloadsRoot: downloadsFolder(),
+        mediaStore: media,
+        mediaAdapters: adapters,
+      );
+      await tester.pumpAndSettle();
+
+      Finder inQuestion(String text) => find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(text),
+      );
+      await tester.tap(find.text(english.text('login.change_server')));
+      await runFilesUntil(
+        tester,
+        () => find.byType(AlertDialog).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        inQuestion(english.text('login.change_server_title')),
+        findsOneWidget,
+      );
+      expect(
+        inQuestion(english.plural('login.change_server_media', 2)),
+        findsOneWidget,
+      );
+      expect(
+        inQuestion(english.text('login.change_server_explanation')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(Text),
+        ),
+        findsNWidgets(5),
+        reason: 'the title, two lines and two buttons: no line for downloads',
+      );
+      await tester.tap(inQuestion(english.text('manage.cancel')));
+      await tester.pumpAndSettle();
+      expect(media.stored?.records, hasLength(2));
+
+      await tester.tap(find.text(english.text('login.change_server')));
+      await runFilesUntil(
+        tester,
+        () => find.byType(AlertDialog).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(inQuestion(english.text('login.change_server')));
+      await runFilesUntil(
+        tester,
+        () => find.text(english.text('server.title')).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(english.text('server.title')), findsOneWidget);
+      expect(media.stored, isNull);
+      expect(adapters.signedOut, unorderedEquals(['token-1', 'token-2']));
+    },
+  );
+
+  testWidgets('Change server leaves media servers kept for another server, and asks nothing for '
+      'them', (tester) async {
+    final elsewhere = StoredMediaServers(
+      server: Uri.parse('https://books.example.org'),
+      userId: 1,
+      confirmed: false,
+      records: [mediaRecord('a')],
+    );
+    final media = MemoryMediaServerStore(elsewhere);
+    final adapters = FakeMediaServers();
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: store,
+      server: bookServer(),
+      mediaStore: media,
+      mediaAdapters: adapters,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(english.text('login.change_server')));
+    await runFilesUntil(
+      tester,
+      () => find.text(english.text('server.title')).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(media.stored, same(elsewhere));
+    expect(adapters.signedOut, isEmpty);
   });
 
   testWidgets(

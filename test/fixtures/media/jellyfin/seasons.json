@@ -1,0 +1,62 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "ChildCount": 2,
+      "Id": "45ee56510a7cb9483ec4336d88916654",
+      "ImageBlurHashes": {},
+      "ImageTags": {},
+      "IndexNumber": 1,
+      "IsFolder": true,
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "Season 1",
+      "RecursiveItemCount": 2,
+      "SeriesId": "ae0a5926aaa49329ea08a403a844074d",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Season",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "45ee56510a7cb9483ec4336d88916654",
+        "Key": "ae0a5926-aaa4-9329-ea08-a403a844074d001",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false,
+        "PlayedPercentage": 0,
+        "UnplayedItemCount": 2
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "ChildCount": 1,
+      "Id": "0d3c133dd1b63686e4f205e82646d9cd",
+      "ImageBlurHashes": {},
+      "ImageTags": {},
+      "IndexNumber": 2,
+      "IsFolder": true,
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "Season 2",
+      "RecursiveItemCount": 1,
+      "SeriesId": "ae0a5926aaa49329ea08a403a844074d",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Season",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "0d3c133dd1b63686e4f205e82646d9cd",
+        "Key": "ae0a5926-aaa4-9329-ea08-a403a844074d002",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false,
+        "PlayedPercentage": 0,
+        "UnplayedItemCount": 1
+      }
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 2
+}

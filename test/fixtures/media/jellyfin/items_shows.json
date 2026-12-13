@@ -1,0 +1,30 @@
+{
+  "Items": [
+    {
+      "AirDays": [],
+      "ChannelId": null,
+      "Id": "ae0a5926aaa49329ea08a403a844074d",
+      "ImageBlurHashes": {},
+      "ImageTags": {},
+      "IsFolder": true,
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "Harbour Lights",
+      "RecursiveItemCount": 3,
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Series",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "ae0a5926aaa49329ea08a403a844074d",
+        "Key": "ae0a5926-aaa4-9329-ea08-a403a844074d",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false,
+        "PlayedPercentage": 0,
+        "UnplayedItemCount": 3
+      }
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 1
+}

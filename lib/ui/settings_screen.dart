@@ -2,6 +2,7 @@ import 'package:bookserver/data/account_api.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/locales_api.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/settings_api.dart';
@@ -15,6 +16,7 @@ import 'package:bookserver/ui/account/devices_screen.dart';
 import 'package:bookserver/ui/code_and_password_screen.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/language_icon.dart';
+import 'package:bookserver/ui/media/media_servers_section.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -29,7 +31,8 @@ const _followDevice = '';
 /// The signed-in user's settings: their account's username, email address and password; the
 /// language the app shows, saved on the server so every device and every mail use it;
 /// two-factor authentication; on a phone or tablet the hand that holds it, kept on the device;
-/// and outside the web page, the server's addresses.
+/// and outside the web page, the server's addresses, the account's media servers and the licences
+/// of the software the app is built with.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -37,6 +40,7 @@ class SettingsScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     this.downloads,
+    this.mediaServers,
   });
 
   final SessionController session;
@@ -46,6 +50,10 @@ class SettingsScreen extends StatefulWidget {
   /// The downloads on the device, which another public address leaves out of reach; null where
   /// the app keeps none.
   final DownloadsController? downloads;
+
+  /// The account's media servers, which another public address signs out of; null where the app
+  /// plays no video.
+  final MediaServersController? mediaServers;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -260,6 +268,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   changeLocal: _changeLocal,
                 ),
               ],
+            if (widget.mediaServers case final mediaServers? when !kIsWeb) ...[
+              const SizedBox(height: Spacing.large),
+              MediaServersSection(
+                session: widget.session,
+                mediaServers: mediaServers,
+              ),
+            ],
+            // Only the app's main() runs registerLicences(): the web page would list none of what
+            // it adds.
+            if (!kIsWeb) ...[
+              const SizedBox(height: Spacing.large),
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: Text(context.t('settings.licences')),
+                subtitle: Text(context.t('settings.licences_explanation')),
+                onTap: () => showLicensePage(context: context),
+              ),
+            ],
           ],
         ),
       ),
@@ -303,12 +329,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// Changes the public address, which signs out — after saying so, and how many downloads that
-  /// deletes, since the app keeps them under the address they came from.
+  /// Changes the public address, which signs out — after saying so, and how many downloads and
+  /// media servers that deletes, since the app keeps them under the address they came from.
   Future<void> _changePublic(Uri server) async {
     final session = widget.session;
     final downloads = widget.downloads;
+    final mediaServers = widget.mediaServers;
     final count = await downloads?.countOn(server) ?? 0;
+    final added = mediaServers?.servers.length ?? 0;
     if (!mounted) {
       return;
     }
@@ -317,9 +345,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (_) => _AddressDialog(
         titleKey: 'server.address_label',
-        explanation: count == 0
-            ? context.t('settings.change_public_explanation')
-            : context.plural('settings.change_public_downloads', count),
+        explanation: [
+          count == 0
+              ? context.t('settings.change_public_explanation')
+              : context.plural('settings.change_public_downloads', count),
+          if (added > 0) context.plural('settings.change_public_media', added),
+        ].join(' '),
         hintKey: 'server.address_hint',
         current: server.toString(),
         saveKey: 'settings.change_public',
@@ -335,12 +366,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         session.publicAddressFrom(changed) == server) {
       return;
     }
+    // Gone from the device at once; the media servers are told meanwhile.
+    final mediaGone = mediaServers?.signOutAll();
     if (downloads != null) {
       // Reading places still waiting go while the old address leads to the server.
       await downloads.sendWaiting();
       await downloads.deleteServer(server);
     }
     await session.changePublicAddress(changed);
+    await mediaGone;
   }
 
   /// Opens one of the two-factor screens, and loads the settings again once it closes. Turning

@@ -13,7 +13,11 @@ const _ownPackage = 'package:bookserver/';
 
 const _keptOut = [
   'lib/ui/readers/',
+  'lib/ui/player/',
   'package:pdfrx/',
+  'package:media_kit/',
+  'package:media_kit_video/',
+  'package:media_kit_libs_video/',
   'package:archive/',
   'package:flutter_widget_from_html_core/',
   'dart:isolate',
@@ -60,28 +64,34 @@ List<String> _keptOutIn(Map<String, String> reached) => [
 ];
 
 void main() {
-  test('the web page reaches no reader, nor what only the readers need', () {
-    final reached = _reachedFrom('lib/admin_main.dart');
+  test(
+    'the web page reaches no reader nor the player, nor what only they need',
+    () {
+      final reached = _reachedFrom('lib/admin_main.dart');
 
-    expect(_keptOutIn(reached), isEmpty);
-    expect(
-      reached.keys,
-      containsAll([
-        'lib/ui/login_screen.dart',
-        'lib/ui/manage/manage_screen.dart',
-        'lib/ui/settings_screen.dart',
-      ]),
-      reason: 'the page reaches none of its own screens: is the scan broken?',
-    );
-  });
+      expect(_keptOutIn(reached), isEmpty);
+      expect(
+        reached.keys,
+        containsAll([
+          'lib/ui/login_screen.dart',
+          'lib/ui/manage/manage_screen.dart',
+          'lib/ui/settings_screen.dart',
+        ]),
+        reason: 'the page reaches none of its own screens: is the scan broken?',
+      );
+    },
+  );
 
-  test('the scan sees the readers the app reaches', () {
+  test('the scan sees the readers and the player the app reaches', () {
     expect(
       _keptOutIn(_reachedFrom('lib/app.dart')),
       containsAll([
         startsWith('lib/ui/readers/'),
         startsWith('package:pdfrx/'),
         startsWith('dart:isolate'),
+        startsWith('lib/ui/player/'),
+        startsWith('package:media_kit/'),
+        startsWith('package:media_kit_video/'),
       ]),
     );
   });

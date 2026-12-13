@@ -1,0 +1,170 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Image": [
+          {
+            "alt": "Morning Light (2001)",
+            "type": "coverPoster",
+            "url": "/library/metadata/1/thumb/1797109791"
+          },
+          {
+            "alt": "Morning Light (2001)",
+            "type": "background",
+            "url": "/library/metadata/1/art/1797109791"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "Stream": [
+                  {
+                    "bitDepth": 8,
+                    "bitrate": 363,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codec": "h264",
+                    "codedHeight": 368,
+                    "codedWidth": 640,
+                    "colorRange": "tv",
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD (H.264)",
+                    "frameRate": 24.0,
+                    "hasScalingMatrix": false,
+                    "height": 360,
+                    "id": 1,
+                    "index": 0,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "level": 30,
+                    "profile": "high",
+                    "refFrames": 4,
+                    "scanType": "progressive",
+                    "streamType": 1,
+                    "width": 640
+                  },
+                  {
+                    "audioChannelLayout": "mono",
+                    "channels": 1,
+                    "codec": "aac",
+                    "default": true,
+                    "displayTitle": "English (AAC Mono)",
+                    "extendedDisplayTitle": "English (AAC Mono)",
+                    "id": 2,
+                    "index": 1,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "profile": "lc",
+                    "samplingRate": 44100,
+                    "selected": true,
+                    "streamType": 2
+                  },
+                  {
+                    "audioChannelLayout": "mono",
+                    "bitrate": 96,
+                    "channels": 1,
+                    "codec": "ac3",
+                    "displayTitle": "Deutsch (AC3 Mono)",
+                    "extendedDisplayTitle": "Deutsch (AC3 Mono)",
+                    "id": 3,
+                    "index": 2,
+                    "language": "Deutsch",
+                    "languageCode": "deu",
+                    "languageTag": "de",
+                    "samplingRate": 44100,
+                    "streamType": 2
+                  },
+                  {
+                    "codec": "srt",
+                    "default": true,
+                    "displayTitle": "English",
+                    "extendedDisplayTitle": "English (SRT)",
+                    "id": 4,
+                    "index": 3,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "streamType": 3
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "Deutsch",
+                    "extendedDisplayTitle": "Deutsch (SRT)",
+                    "id": 5,
+                    "index": 4,
+                    "language": "Deutsch",
+                    "languageCode": "deu",
+                    "languageTag": "de",
+                    "streamType": 3
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "Nederlands",
+                    "extendedDisplayTitle": "Nederlands (SRT External)",
+                    "format": "srt",
+                    "id": 6,
+                    "key": "/library/streams/6",
+                    "language": "Nederlands",
+                    "languageCode": "nld",
+                    "languageTag": "nl",
+                    "streamType": 3
+                  }
+                ],
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 360023,
+                "file": "/data/movies/Morning Light (2001)/Morning Light (2001).mkv",
+                "id": 1,
+                "key": "/library/parts/1/1797108512/file.mkv",
+                "size": 20676454,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 459,
+            "container": "mkv",
+            "duration": 360023,
+            "height": 360,
+            "id": 1,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108512,
+        "art": "/library/metadata/1/art/1797109791",
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 360023,
+        "guid": "tv.plex.agents.none://1",
+        "key": "/library/metadata/1",
+        "lastViewedAt": 1797110044,
+        "librarySectionID": 1,
+        "librarySectionKey": "/library/sections/1",
+        "librarySectionTitle": "Films",
+        "ratingKey": "1",
+        "subtype": "clip",
+        "summary": "",
+        "thumb": "/library/metadata/1/thumb/1797109791",
+        "title": "Morning Light (2001)",
+        "type": "movie",
+        "updatedAt": 1797109791,
+        "viewOffset": 120000
+      }
+    ],
+    "allowSync": true,
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 1,
+    "librarySectionTitle": "Films",
+    "librarySectionUUID": "7ec11624-67b7-41b2-bc8a-57630cb5a6b3",
+    "size": 1
+  }
+}

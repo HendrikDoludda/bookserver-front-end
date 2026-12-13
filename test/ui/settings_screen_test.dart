@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/address_routes.dart';
+import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/account/change_email_screen.dart';
@@ -19,8 +20,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/account_server.dart';
 import '../support/downloads_server.dart';
+import '../support/fake_media_servers.dart';
 import '../support/fake_routes.dart';
 import '../support/fake_server.dart';
+import '../support/memory_media_server_store.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/memory_session_store.dart';
 import '../support/screens.dart';
@@ -44,6 +47,8 @@ void main() {
     PreferencesController? preferences,
     MemorySessionStore? store,
     AddressRoutes? routes,
+    MemoryMediaServerStore? mediaStore,
+    FakeMediaServers? mediaAdapters,
   }) async {
     await pumpApp(
       tester,
@@ -54,6 +59,8 @@ void main() {
       followCatalog: followCatalog,
       followAccount: followAccount,
       preferences: preferences,
+      mediaStore: mediaStore,
+      mediaAdapters: mediaAdapters,
     );
     await tester.pumpAndSettle();
     await chooseInUserMenu(tester, english, 'menu.settings');
@@ -674,8 +681,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('come last: the public one in use and locked, the local one '
-        'open to change', (tester) async {
+    testWidgets('show the public one in use and locked, the local one open to '
+        'change', (tester) async {
       await atSettings(tester, store: storeWithLocal(), routes: FakeRoutes());
       await toSection(tester);
 
@@ -855,6 +862,53 @@ void main() {
       expect(store.connection?.tokens, isNotNull);
     });
 
+    testWidgets('with media servers added, the public one says how many are signed out and '
+        'removed, and they are', (tester) async {
+      final media = MemoryMediaServerStore(
+        StoredMediaServers(
+          server: testOrigin,
+          userId: 1,
+          confirmed: true,
+          records: [mediaRecord('a')],
+        ),
+      );
+      final adapters = FakeMediaServers();
+      final routes = FakeRoutes()..usesLocal = true;
+      final store = storeWithLocal();
+      await atSettings(
+        tester,
+        store: store,
+        routes: routes,
+        followAccount: true,
+        mediaStore: media,
+        mediaAdapters: adapters,
+      );
+      await toSection(tester);
+
+      await tapAndSettle(tester, publicTile());
+      expect(
+        inDialog(
+          '${english.text('settings.change_public_explanation')} '
+          '${english.plural('settings.change_public_media', 1)}',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(dialogField(), 'books.example.org');
+      await tester.tap(inDialog(english.text('settings.change_public')));
+      await runFilesUntil(
+        tester,
+        () => find
+            .text(english.text('settings.address_changed'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+
+      expect(store.connection?.server, elsewhere);
+      expect(media.stored, isNull);
+      expect(adapters.signedOut, ['token-1']);
+    });
+
     testWidgets('with books downloaded, the public one says how many go, and '
         'they go', (tester) async {
       final root = downloadsFolder();
@@ -907,6 +961,57 @@ void main() {
       expect(store.connection?.server, elsewhere);
       expect(downloadedBooks(root), isEmpty);
     });
+  });
+
+  testWidgets('the licences come last, and open the list of the software the app is built '
+      'with; Back leads to the settings again', (tester) async {
+    await atSettings(tester);
+    final entry = find.widgetWithText(
+      ListTile,
+      english.text('settings.licences'),
+    );
+    final list = find
+        .descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.drag(list, const Offset(0, -10000));
+    await tester.pumpAndSettle();
+
+    final top = tester.getTopLeft(entry).dy;
+    final own = find
+        .descendant(of: entry, matching: find.byType(Text))
+        .evaluate()
+        .toSet();
+    final texts = find.descendant(
+      of: find.byType(SettingsScreen),
+      matching: find.byType(Text),
+    );
+    for (var index = 0; index < texts.evaluate().length; index++) {
+      final text = texts.at(index);
+      if (!own.contains(text.evaluate().single)) {
+        expect(tester.getBottomLeft(text).dy, lessThanOrEqualTo(top));
+      }
+    }
+    expect(
+      find.descendant(
+        of: entry,
+        matching: find.text(english.text('settings.licences_explanation')),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LicensePage), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LicensePage), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 }
 

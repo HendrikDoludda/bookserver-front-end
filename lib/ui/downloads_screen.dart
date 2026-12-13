@@ -1,6 +1,7 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -29,6 +30,7 @@ class DownloadsScreen extends StatelessWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
     this.libraries,
   });
 
@@ -36,6 +38,7 @@ class DownloadsScreen extends StatelessWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
 
   /// The libraries in the sidebar; null while the server doesn't answer.
   final List<Library>? libraries;
@@ -55,6 +58,7 @@ class DownloadsScreen extends StatelessWidget {
           catalogs: catalogs,
           account: account,
           downloads: downloads,
+          mediaServers: mediaServers,
         ),
       ],
       sidebar: _sidebar(Shortcut.downloads),
@@ -99,6 +103,7 @@ class DownloadsScreen extends StatelessWidget {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      mediaServers: mediaServers,
       libraries: libraries,
       currentShortcut: current,
     ),
@@ -173,6 +178,7 @@ class _DownloadedSeriesScreen extends StatelessWidget {
           catalogs: screen.catalogs,
           account: screen.account,
           downloads: downloads,
+          mediaServers: screen.mediaServers,
         ),
       ],
       sidebar: screen._sidebar(Shortcut.downloads),

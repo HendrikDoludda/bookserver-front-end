@@ -1,0 +1,69 @@
+{
+  "Items": [
+    {
+      "ChannelId": null,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "7f9c5411e48c10b6449bcd1065f63586",
+      "ImageBlurHashes": {
+        "Primary": {
+          "c721f81572a3ab3a9c6bf7b81b5f00b4": "W~KxPE$rbW*ZnA|rozW,W:j0WWn%bHWVSga#WofPofbFWVS4n+oJ"
+        }
+      },
+      "ImageTags": {
+        "Primary": "c721f81572a3ab3a9c6bf7b81b5f00b4"
+      },
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Morning Light (2001)",
+      "ProductionYear": 2001,
+      "RunTimeTicks": 3600230000,
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "7f9c5411e48c10b6449bcd1065f63586",
+        "Key": "7f9c5411-e48c-10b6-449b-cd1065f63586",
+        "LastPlayedDate": "2026-12-12T20:57:37.8697711Z",
+        "PlayCount": 5,
+        "PlaybackPositionTicks": 800000000,
+        "Played": false,
+        "PlayedPercentage": 22.220802559836457
+      },
+      "VideoType": "VideoFile"
+    },
+    {
+      "ChannelId": null,
+      "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "Id": "2df3f363dcaacc9532dab40459920f1c",
+      "ImageBlurHashes": {
+        "Primary": {
+          "18d9f515a290f478e77eec4a827bc82d": "W?Kn#fE9rsG2bVM9xuVzSiS@W-VusorqsAjJjZXlt7bXs9jIjbj]"
+        }
+      },
+      "ImageTags": {
+        "Primary": "18d9f515a290f478e77eec4a827bc82d"
+      },
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Second Film (2003)",
+      "ProductionYear": 2003,
+      "RunTimeTicks": 600000000,
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "2df3f363dcaacc9532dab40459920f1c",
+        "Key": "2df3f363-dcaa-cc95-32da-b40459920f1c",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 2
+}

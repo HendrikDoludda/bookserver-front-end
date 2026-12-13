@@ -6,6 +6,7 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/media/media_http.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../../support/fake_server.dart';
 
@@ -165,6 +166,186 @@ void main() {
           isA<TimeoutException>(),
         ),
       ),
+    );
+  });
+  group('open', () {
+    test('sends a GET or a HEAD to the path with its headers, follows no redirect, and answers '
+        'as soon as the body starts', () async {
+      final body = StreamController<List<int>>();
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(
+          body.stream,
+          206,
+          headers: {'content-range': 'bytes 0-3/10'},
+        ),
+      );
+
+      final response = await MediaHttp(server.client, origin).open(
+        'GET',
+        '/Videos/1/stream?static=true',
+        headers: {'range': 'bytes=0-3'},
+      );
+
+      final request = server.requests.single;
+      expect(request.method, 'GET');
+      expect(
+        request.url.toString(),
+        'https://media.example.net:8920/Videos/1/stream?static=true',
+      );
+      expect(request.followRedirects, isFalse);
+      expect(request.headers['range'], 'bytes=0-3');
+      expect(response.statusCode, 206);
+      expect(response.headers['content-range'], 'bytes 0-3/10');
+      final chunks = response.stream.toList();
+      body
+        ..add([1, 2])
+        ..add([3, 4]);
+      await body.close();
+      expect(await chunks, [
+        [1, 2],
+        [3, 4],
+      ]);
+
+      await MediaHttp(server.client, origin).open('HEAD', '/Videos/1/stream');
+      expect(server.requests.last.method, 'HEAD');
+    });
+
+    test('refuses another method, and a path that leaves the origin, before anything is '
+        'sent', () async {
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(const Stream.empty(), 200),
+      );
+      final media = MediaHttp(server.client, origin);
+
+      await expectLater(
+        media.open('POST', '/Sessions/Playing'),
+        throwsArgumentError,
+      );
+      for (final path in [
+        'https://elsewhere.example/x',
+        '//elsewhere.example/x',
+        'x',
+      ]) {
+        await expectLater(
+          media.open('GET', path),
+          throwsFormatException,
+          reason: path,
+        );
+      }
+      expect(server.requests, isEmpty);
+    });
+
+    test("a redirect, or a proxy's 502, 503 or 504, throws and its body is dropped unread", () async {
+      var dropped = 0;
+      for (final (status, matcher) in [
+        (302, throwsFormatException),
+        (307, throwsFormatException),
+        (502, throwsA(isA<ConnectionException>())),
+        (504, throwsA(isA<ConnectionException>())),
+      ]) {
+        final body = StreamController<List<int>>(onCancel: () => dropped++);
+        final server = StreamingFakeServer(
+          (_) async => http.StreamedResponse(
+            body.stream,
+            status,
+            headers: {'location': 'https://elsewhere.example/'},
+          ),
+        );
+
+        await expectLater(
+          MediaHttp(server.client, origin).open('GET', '/Videos/1/stream'),
+          matcher,
+          reason: '$status',
+        );
+        expect(server.requests, hasLength(1), reason: '$status');
+      }
+      await pumpEventQueue();
+      expect(dropped, 4);
+    });
+
+    test('the timeout counts until the answer starts: a body slower than it still arrives, an '
+        'answer that never starts is a ConnectionException', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final release = Completer<void>();
+      server.listen((request) async {
+        try {
+          if (request.uri.path == '/silent') {
+            await release.future;
+          } else {
+            request.response.write('first');
+            await request.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 700));
+            request.response.write(' last');
+          }
+          await request.response.close();
+        } on Exception {
+          // The app went away.
+        }
+      });
+      final media = MediaHttp(
+        IOClient(HttpClient()),
+        Uri.parse('http://127.0.0.1:${server.port}'),
+        timeout: const Duration(milliseconds: 300),
+      );
+
+      final slow = await media.open('GET', '/slow');
+      expect(await slow.stream.bytesToString(), 'first last');
+
+      await expectLater(
+        media.open('GET', '/silent'),
+        throwsA(isA<ConnectionException>()),
+      );
+      release.complete();
+    });
+
+    test(
+      'completing abort drops the body on its way, which closes the connection',
+      () async {
+        // A raw socket sees its connection close; a dart:io server's response ignores writes to a
+        // closed one without a word.
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        final dropped = Completer<void>();
+        server.listen((socket) async {
+          void drop([Object? _]) {
+            if (!dropped.isCompleted) {
+              dropped.complete();
+            }
+          }
+
+          socket.listen((_) {}, onDone: drop, onError: drop);
+          socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${1 << 30}\r\n\r\n');
+          final chunk = List.filled(16 * 1024, 0);
+          try {
+            while (!dropped.isCompleted) {
+              socket.add(chunk);
+              await socket.flush();
+            }
+          } on Exception catch (error) {
+            drop(error);
+          }
+          socket.destroy();
+        });
+        final abort = Completer<void>();
+
+        final response = await MediaHttp(
+          IOClient(HttpClient()),
+          Uri.parse('http://127.0.0.1:${server.port}'),
+        ).open('GET', '/stream', abort: abort.future);
+        final started = Completer<void>();
+        final errors = <Object>[];
+        response.stream.listen((_) {
+          if (!started.isCompleted) {
+            started.complete();
+          }
+        }, onError: errors.add);
+        await started.future;
+        abort.complete();
+
+        await dropped.future.timeout(const Duration(seconds: 10));
+        expect(errors, [isA<http.RequestAbortedException>()]);
+      },
     );
   });
 }

@@ -1,0 +1,115 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Media": [
+          {
+            "Part": [
+              {
+                "Stream": [
+                  {
+                    "bitDepth": 8,
+                    "bitrate": 363,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codec": "h264",
+                    "codedHeight": 368,
+                    "codedWidth": 640,
+                    "colorRange": "tv",
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD (H.264)",
+                    "frameRate": 24.0,
+                    "hasScalingMatrix": false,
+                    "height": 360,
+                    "id": "1",
+                    "index": 0,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "level": 30,
+                    "location": "direct",
+                    "profile": "high",
+                    "refFrames": 4,
+                    "scanType": "progressive",
+                    "streamType": 1,
+                    "width": 640
+                  },
+                  {
+                    "audioChannelLayout": "mono",
+                    "channels": 1,
+                    "codec": "aac",
+                    "default": true,
+                    "displayTitle": "English (AAC Mono)",
+                    "extendedDisplayTitle": "English (AAC Mono)",
+                    "id": "2",
+                    "index": 1,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "location": "direct",
+                    "profile": "lc",
+                    "samplingRate": 44100,
+                    "selected": true,
+                    "streamType": 2
+                  }
+                ],
+                "audioProfile": "lc",
+                "container": "mkv",
+                "decision": "directplay",
+                "duration": 360023,
+                "file": "/data/movies/Morning Light (2001)/Morning Light (2001).mkv",
+                "id": "1",
+                "key": "/library/parts/1/1797108512/file.mkv",
+                "selected": true,
+                "size": 20676454,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": "1.78",
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 459,
+            "container": "mkv",
+            "duration": 360023,
+            "height": 360,
+            "id": "1",
+            "selected": true,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108512,
+        "art": "/library/metadata/1/art/1797109791",
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 360023,
+        "guid": "tv.plex.agents.none://1",
+        "key": "/library/metadata/1",
+        "lastViewedAt": 1797110044,
+        "librarySectionID": "1",
+        "librarySectionKey": "/library/sections/1",
+        "librarySectionTitle": "Films",
+        "ratingKey": "1",
+        "subtype": "clip",
+        "thumb": "/library/metadata/1/thumb/1797109791",
+        "title": "Morning Light (2001)",
+        "type": "movie",
+        "updatedAt": 1797109791,
+        "viewOffset": 120000
+      }
+    ],
+    "allowSync": "1",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": "1",
+    "librarySectionTitle": "Films",
+    "librarySectionUUID": "7ec11624-67b7-41b2-bc8a-57630cb5a6b3",
+    "mdeDecisionCode": 1000,
+    "mdeDecisionText": "Direct play OK.",
+    "resourceSession": "3ea420c0909cfe96317bcac06b583354",
+    "size": 1
+  }
+}

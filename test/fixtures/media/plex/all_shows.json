@@ -1,0 +1,35 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "addedAt": 1797109792,
+        "childCount": 2,
+        "guid": "tv.plex.agents.none://3",
+        "index": 1,
+        "key": "/library/metadata/3/children",
+        "leafCount": 3,
+        "ratingKey": "3",
+        "summary": "",
+        "title": "Harbour Lights",
+        "type": "show",
+        "updatedAt": 1797108015,
+        "viewedLeafCount": 0
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/show-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 2,
+    "librarySectionTitle": "Series",
+    "librarySectionUUID": "28a7a200-4780-44b4-8cb5-399c1e628673",
+    "nocache": true,
+    "offset": 0,
+    "size": 1,
+    "thumb": "/:/resources/show.png",
+    "title1": "Series",
+    "title2": "All Shows",
+    "totalSize": 1,
+    "viewGroup": "show",
+    "viewMode": 65592
+  }
+}

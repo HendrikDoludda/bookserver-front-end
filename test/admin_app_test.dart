@@ -2,6 +2,7 @@ import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:bookserver/ui/user_menu.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -246,6 +247,12 @@ void main() {
       expect(entry('menu.settings'), findsOneWidget);
       expect(entry('menu.sign_out'), findsOneWidget);
       expect(entry('menu.manage'), findsNothing);
+      expect(
+        tester.widget<UserMenu>(find.byType(UserMenu)).mediaServers,
+        isNull,
+        reason:
+            'the web page plays no video, so its Settings has no media servers',
+      );
 
       await tester.tap(text('menu.settings'));
       await finishTransition(tester);

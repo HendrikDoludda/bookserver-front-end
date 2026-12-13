@@ -1,0 +1,149 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Image": [
+          {
+            "alt": "Episode 1",
+            "type": "snapshot",
+            "url": "/library/metadata/7/thumb/1797109823"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 45023,
+                "file": "/data/shows/Harbour Lights/Season 01/Harbour Lights S01E01.mkv",
+                "id": 4,
+                "key": "/library/parts/4/1797108012/file.mkv",
+                "size": 436939,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 78,
+            "container": "mkv",
+            "duration": 45023,
+            "height": 360,
+            "id": 4,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108012,
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 45023,
+        "grandparentGuid": "tv.plex.agents.none://3",
+        "grandparentKey": "/library/metadata/3",
+        "grandparentRatingKey": "3",
+        "grandparentTitle": "Harbour Lights",
+        "guid": "tv.plex.agents.none://7",
+        "index": 1,
+        "key": "/library/metadata/7",
+        "originallyAvailableAt": "2026-12-12",
+        "parentGuid": "tv.plex.agents.none://6",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/6",
+        "parentRatingKey": "6",
+        "parentTitle": "Season 1",
+        "ratingKey": "7",
+        "summary": "",
+        "thumb": "/library/metadata/7/thumb/1797109823",
+        "title": "Episode 1",
+        "type": "episode",
+        "updatedAt": 1797109823,
+        "year": 2026
+      },
+      {
+        "Image": [
+          {
+            "alt": "Episode 2",
+            "type": "snapshot",
+            "url": "/library/metadata/8/thumb/1797109823"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 45023,
+                "file": "/data/shows/Harbour Lights/Season 01/Harbour Lights S01E02.mkv",
+                "id": 5,
+                "key": "/library/parts/5/1797108013/file.mkv",
+                "size": 436939,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 78,
+            "container": "mkv",
+            "duration": 45023,
+            "height": 360,
+            "id": 5,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108013,
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 45023,
+        "grandparentGuid": "tv.plex.agents.none://3",
+        "grandparentKey": "/library/metadata/3",
+        "grandparentRatingKey": "3",
+        "grandparentTitle": "Harbour Lights",
+        "guid": "tv.plex.agents.none://8",
+        "index": 2,
+        "key": "/library/metadata/8",
+        "originallyAvailableAt": "2026-12-12",
+        "parentGuid": "tv.plex.agents.none://6",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/6",
+        "parentRatingKey": "6",
+        "parentTitle": "Season 1",
+        "ratingKey": "8",
+        "summary": "",
+        "thumb": "/library/metadata/8/thumb/1797109823",
+        "title": "Episode 2",
+        "type": "episode",
+        "updatedAt": 1797109823,
+        "year": 2026
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/show-fanart.jpg",
+    "grandparentRatingKey": 3,
+    "grandparentTitle": "Harbour Lights",
+    "identifier": "com.plexapp.plugins.library",
+    "key": "6",
+    "librarySectionID": 2,
+    "librarySectionTitle": "Series",
+    "librarySectionUUID": "28a7a200-4780-44b4-8cb5-399c1e628673",
+    "nocache": true,
+    "parentIndex": 1,
+    "parentTitle": "",
+    "size": 2,
+    "title1": "Harbour Lights",
+    "title2": "Season 1",
+    "viewGroup": "episode",
+    "viewMode": 65592
+  }
+}

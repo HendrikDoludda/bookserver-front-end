@@ -1,0 +1,51 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "Id": "18",
+      "ImageTags": {},
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Harbour Lights S01E01",
+      "ParentIndexNumber": 1,
+      "RunTimeTicks": 450230000,
+      "SeasonId": "16",
+      "SeasonName": "Season 1",
+      "SeriesId": "15",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "Id": "19",
+      "ImageTags": {},
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Harbour Lights S01E02",
+      "ParentIndexNumber": 1,
+      "RunTimeTicks": 450230000,
+      "SeasonId": "16",
+      "SeasonName": "Season 1",
+      "SeriesId": "15",
+      "SeriesName": "Harbour Lights",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    }
+  ],
+  "TotalRecordCount": 2
+}

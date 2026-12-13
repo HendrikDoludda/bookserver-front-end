@@ -1,4 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/server_address.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -35,6 +37,12 @@ void main() {
           'server.local_not_the_server',
       const AddressException(AddressProblem.insecure, local: true):
           'server.insecure_address',
+      const MediaServerCredentialsRefused(): 'media.credentials_refused',
+      const MediaServerSignedOut(): 'media.signed_out_by_server',
+      const NotThatMediaServer(): 'media.not_a_media_server',
+      const MediaServerTooOld('10.9.11'): 'server.update_server',
+      const PlexCodeExpired(): 'media.plex_code_expired',
+      const MediaServerRefusedPlayback('NotAllowed'): 'player.refused',
     };
     cases.forEach((error, key) {
       expect(errorTextKey(error, english), key, reason: '$error');

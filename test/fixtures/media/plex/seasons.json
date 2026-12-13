@@ -1,0 +1,57 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "addedAt": 1797109822,
+        "guid": "tv.plex.agents.none://6",
+        "index": 1,
+        "key": "/library/metadata/6/children",
+        "leafCount": 2,
+        "parentGuid": "tv.plex.agents.none://3",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/3",
+        "parentRatingKey": "3",
+        "parentTitle": "Harbour Lights",
+        "ratingKey": "6",
+        "summary": "",
+        "title": "Season 1",
+        "type": "season",
+        "updatedAt": 1797109822,
+        "viewedLeafCount": 0
+      },
+      {
+        "addedAt": 1797109792,
+        "guid": "tv.plex.agents.none://4",
+        "index": 2,
+        "key": "/library/metadata/4/children",
+        "leafCount": 1,
+        "parentGuid": "tv.plex.agents.none://3",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/3",
+        "parentRatingKey": "3",
+        "parentTitle": "Harbour Lights",
+        "ratingKey": "4",
+        "summary": "",
+        "title": "Season 2",
+        "type": "season",
+        "updatedAt": 1797108015,
+        "viewedLeafCount": 0
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/show-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "key": "3",
+    "librarySectionID": 2,
+    "librarySectionTitle": "Series",
+    "librarySectionUUID": "28a7a200-4780-44b4-8cb5-399c1e628673",
+    "nocache": true,
+    "parentIndex": 1,
+    "parentTitle": "Harbour Lights",
+    "size": 2,
+    "title1": "Series",
+    "title2": "Harbour Lights",
+    "viewGroup": "season",
+    "viewMode": 65593
+  }
+}

@@ -181,6 +181,46 @@ void main() {
       }
     });
 
+    test(
+      'fold no server until told otherwise, and read back the ones they wrote',
+      () {
+        expect(const Preferences().foldedServers, isEmpty);
+        final preferences = Preferences(
+          foldedServers: {Preferences.bookServer, 'record-a'},
+        );
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      },
+    );
+
+    test('read folded servers that are no list as none, and skip what is no name in one', () {
+      for (final value in <Object?>[
+        'book',
+        1,
+        null,
+        {'book': true},
+      ]) {
+        expect(
+          Preferences.fromJson({'foldedServers': value}).foldedServers,
+          isEmpty,
+          reason: '$value',
+        );
+      }
+      expect(
+        Preferences.fromJson({
+          'foldedServers': ['book', 1, null, 'record-a'],
+        }).foldedServers,
+        {'book', 'record-a'},
+      );
+    });
+
+    test('are equal with the same folded servers in any order', () {
+      final one = Preferences(foldedServers: {'book', 'record-a'});
+      final other = Preferences(foldedServers: {'record-a', 'book'});
+      expect(one, other);
+      expect(one.hashCode, other.hashCode);
+      expect(one, isNot(Preferences(foldedServers: {'book'})));
+    });
+
     test('refuse JSON that is no object', () {
       for (final json in [<Object?>[], 'left', null]) {
         expect(
@@ -377,6 +417,29 @@ void main() {
       final nextLaunch = PreferencesController(store: store);
       await nextLaunch.load();
       expect(nextLaunch.preferences.bookStyle, isFalse);
+    });
+
+    test('a fold shows at once, is kept, and a launch after starts with it; unfolding keeps the others', () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setFolded(Preferences.bookServer, folded: true);
+      await controller.setFolded('record-a', folded: true);
+
+      expect(controller.preferences.foldedServers, {'book', 'record-a'});
+      expect(notified, 2);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.foldedServers, {'book', 'record-a'});
+
+      await controller.setFolded(Preferences.bookServer, folded: false);
+      await controller.setFolded('record-b', folded: false);
+
+      expect(controller.preferences.foldedServers, {'record-a'});
+      expect(notified, 3, reason: 'unfolding what shows changes nothing');
+      expect(store.preferences?.foldedServers, {'record-a'});
     });
 
     test('choosing what is already chosen changes and keeps nothing', () async {

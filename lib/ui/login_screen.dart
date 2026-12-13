@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -27,6 +28,7 @@ class LoginScreen extends StatefulWidget {
     this.noticeKey,
     this.canChangeServer = true,
     this.downloads,
+    this.mediaServers,
   });
 
   final SessionController session;
@@ -46,6 +48,10 @@ class LoginScreen extends StatefulWidget {
   /// keeps none.
   final DownloadsController? downloads;
 
+  /// The media servers on the device, which belong to an account on the server; null where the
+  /// app plays no video.
+  final MediaServersController? mediaServers;
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -58,25 +64,36 @@ class _LoginScreenState extends State<LoginScreen> {
   late String? _messageKey = widget.endedKey;
   late String? _noticeKey = widget.noticeKey;
 
-  /// Forgets the server — after asking, while books downloaded from it are on the device, and then
-  /// deleting them.
+  /// Forgets the server — after asking, while books downloaded from it or media servers added with
+  /// an account on it are on the device, and then deleting them.
   Future<void> _changeServer() async {
+    final server = widget.server;
     final downloads = widget.downloads;
-    final count = await downloads?.countOn(widget.server) ?? 0;
-    if (downloads != null && count > 0) {
+    final mediaServers = widget.mediaServers;
+    final downloaded = await downloads?.countOn(server) ?? 0;
+    final added = await mediaServers?.countOn(server) ?? 0;
+    if (downloaded > 0 || added > 0) {
       if (!mounted ||
-          !await confirmDelete(
+          !await confirmDeleteCounts(
             context,
-            titleKey: 'login.change_server_question',
+            titleKey: 'login.change_server_title',
+            counts: [
+              ('login.change_server_downloads', downloaded),
+              ('login.change_server_media', added),
+            ],
             explanationKey: 'login.change_server_explanation',
             confirmKey: 'login.change_server',
-            count: count,
           )) {
         return;
       }
-      await downloads.deleteServer(widget.server);
+    }
+    // Gone from the device at once; the media servers are told meanwhile.
+    final mediaGone = added > 0 ? mediaServers?.deleteServer(server) : null;
+    if (downloads != null && downloaded > 0) {
+      await downloads.deleteServer(server);
     }
     await widget.session.forgetServer();
+    await mediaGone;
   }
 
   @override

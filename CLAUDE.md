@@ -42,7 +42,8 @@ file_picker 13.4 to pick the files an admin uploads · desktop_drop 0.8 for thos
 the upload screen on a desktop · pdfrx 3.1
 for PDFs, with its own PDFium built into the app · for EPUBs: archive 4.7, xml 7.1, html 0.15,
 csslib 1.0 and flutter_widget_from_html_core 0.17 · path_provider 2.1 for the EPUBs' temporary
-files and the kept catalog.
+files and the kept catalog · media_kit 1.2 with media_kit_video 2.0 and media_kit_libs_video 1.0
+for the videos of media servers, playing through libmpv — the distribution's on Linux.
 Code lives in `lib/`, tests in `test/`; the platforms are the native folders that exist —
 `android/`, `ios/`, `macos/`, `windows/`, `linux/`, `web/` (the admin web page) — and `docker/`
 holds the Linux build.
@@ -56,3 +57,5 @@ Frontend rules only, in the backend's table format.
 | Judge rendering performance on an Apple Silicon Mac or a phone, never on the Intel Mac | Impeller on Intel GPUs holds gigabytes of graphics memory and stalls frames up to 0.8 s; a day went into tuning pdfrx against it |
 | Never queue work with `scheduleTask(…, Priority.idle)` | While anything animates, Flutter requeues the task with `Timer.run` in a busy loop; a widget test's fake clock then runs that loop forever and the test hangs |
 | In a widget test, never read a body through `Stream.timeout` — `ApiClient.stream` or `download` — outside `tester.runAsync` | `Stream.timeout` never delivers under the test's fake clock; a catalog fetch looked silently dropped until a trace showed its body read never ending |
+| A test that has to see a client drop its connection serves it from a raw `ServerSocket`, never an `HttpServer` | dart:io's server answer swallows writes once its socket fails — `flush` returns at once, `done` waits for the close — so the proxy's tests hung for minutes |
+| Code that passes an answer's length on asks for it with `accept-encoding: identity` | dart:io's client asks for gzip unasked and unpacks the body, but `IOClient` still reports the packed length; Emby's playlists and Plex's subtitles broke the player's proxy until a check against real servers |

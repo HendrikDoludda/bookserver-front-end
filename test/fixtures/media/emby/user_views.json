@@ -1,0 +1,69 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "CanDelete": false,
+      "CanDownload": false,
+      "CollectionType": "movies",
+      "DateCreated": "2026-12-12T20:44:50.6153909Z",
+      "DateModified": "0001-01-01T00:00:00.0000000Z",
+      "DisplayPreferencesId": "6392f9a38c0e4786944b77395ae6a141",
+      "Etag": "7acd823ff458e3fd7314e7f697b7051f",
+      "ExternalUrls": [],
+      "ForcedSortName": "Movies",
+      "Guid": "6392f9a38c0e4786944b77395ae6a141",
+      "Id": "3",
+      "ImageTags": {},
+      "IsFolder": true,
+      "LockData": false,
+      "LockedFields": [],
+      "Name": "Movies",
+      "ParentId": "2",
+      "PresentationUniqueKey": "6392f9a38c0e4786944b77395ae6a141",
+      "ProviderIds": {},
+      "RemoteTrailers": [],
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "SortName": "Movies",
+      "Taglines": [],
+      "Type": "CollectionFolder",
+      "UserData": {
+        "IsFavorite": false,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "CanDelete": false,
+      "CanDownload": false,
+      "CollectionType": "tvshows",
+      "DateCreated": "2026-12-12T20:44:50.7257831Z",
+      "DateModified": "0001-01-01T00:00:00.0000000Z",
+      "DisplayPreferencesId": "9162d1eb7fa24384bd467192ff4d40df",
+      "Etag": "7e7cff973362e3592ad92e50cd2858ea",
+      "ExternalUrls": [],
+      "ForcedSortName": "Shows",
+      "Guid": "9162d1eb7fa24384bd467192ff4d40df",
+      "Id": "5",
+      "ImageTags": {},
+      "IsFolder": true,
+      "LockData": false,
+      "LockedFields": [],
+      "Name": "Shows",
+      "ParentId": "2",
+      "PresentationUniqueKey": "9162d1eb7fa24384bd467192ff4d40df",
+      "ProviderIds": {},
+      "RemoteTrailers": [],
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "SortName": "Shows",
+      "Taglines": [],
+      "Type": "CollectionFolder",
+      "UserData": {
+        "IsFavorite": false,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    }
+  ],
+  "TotalRecordCount": 2
+}

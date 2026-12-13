@@ -1,0 +1,1113 @@
+import 'dart:convert';
+
+import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/media/jellyfin.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import '../../support/fake_media_servers.dart';
+import '../../support/fake_server.dart';
+import '../../support/images.dart';
+import '../../support/media_fixtures.dart';
+
+const _app = MediaClient(
+  deviceName: 'Jo\'s "Mac", upstairs',
+  platform: 'macos',
+);
+final _address = Uri.parse('https://media.example.net:8920');
+
+/// The record's header that carries the sign-in, by dialect.
+String _signInHeader(JellyfinDialect dialect) => switch (dialect) {
+  JellyfinDialect.jellyfin => 'authorization',
+  JellyfinDialect.emby => 'x-emby-token',
+};
+
+void main() {
+  group('signing in', () {
+    for (final dialect in JellyfinDialect.values) {
+      final server = dialect.name;
+
+      test(
+        '$server: asks who answers, then signs in with the app named and no token, and keeps '
+        'what the server answers',
+        () async {
+          final fake = FakeServer(
+            (request) async => switch (request.url.path) {
+              '/System/Info/Public' => jsonAnswer(
+                mediaFixture(server, 'system_info_public'),
+              ),
+              _ => jsonAnswer(mediaFixture(server, 'authenticate')),
+            },
+          );
+
+          final record = await JellyfinSignIn(
+            fake.client,
+            _app,
+          ).signIn(address: _address, username: 'jo', password: 'secret');
+
+          final [info, signIn] = fake.requests;
+          expect(info.url, _address.replace(path: '/System/Info/Public'));
+          expect(info.headers['accept'], 'application/json');
+          expect(signIn.method, 'POST');
+          expect(signIn.url.path, '${dialect.prefix}/Users/AuthenticateByName');
+          expect(jsonDecode(signIn.body), {'Username': 'jo', 'Pw': 'secret'});
+          final named = switch (dialect) {
+            JellyfinDialect.jellyfin => signIn.headers['authorization']!,
+            JellyfinDialect.emby => signIn.headers['x-emby-authorization']!,
+          };
+          expect(
+            named,
+            '${dialect == JellyfinDialect.jellyfin ? 'MediaBrowser' : 'Emby'} '
+            'Client="Bookserver", Device="Jo\'s%20%22Mac%22%2C%20upstairs", '
+            'DeviceId="${record.deviceId}", Version="1.0.0"',
+          );
+          expect(named, isNot(contains('Token')));
+          expect(signIn.headers.containsKey('x-emby-token'), isFalse);
+          expect(record.deviceId, matches(RegExp(r'^[0-9a-f]{32}$')));
+          expect(record.id, matches(RegExp(r'^[0-9a-f]{32}$')));
+          expect(record.id, isNot(record.deviceId));
+          final auth = mediaFixtureMap(server, 'authenticate');
+          expect(record.kind, dialect.kind);
+          expect(record.name, 'Living room');
+          expect(record.serverId, auth['ServerId']);
+          expect(record.userId, (auth['User']! as Map)['Id']);
+          expect(record.token, 'token-1');
+          expect(record.addresses, [_address]);
+          expect(record.accountToken, isNull);
+        },
+      );
+
+      test(
+        '$server: a wrong password is refused as such, not as a signed-out record',
+        () async {
+          final fake = FakeServer(
+            (request) async => switch (request.url.path) {
+              '/System/Info/Public' => jsonAnswer(
+                mediaFixture(server, 'system_info_public'),
+              ),
+              _ => http.Response('Invalid username or password.', 401),
+            },
+          );
+
+          await expectLater(
+            JellyfinSignIn(
+              fake.client,
+              _app,
+            ).signIn(address: _address, username: 'jo', password: 'wrong'),
+            throwsA(isA<MediaServerCredentialsRefused>()),
+          );
+        },
+      );
+
+      test(
+        '$server: signing in again keeps the record\'s ids, and the password goes to no other '
+        'server',
+        () async {
+          final again = mediaRecord(
+            'a',
+            kind: dialect.kind,
+            token: null,
+            serverId:
+                mediaFixtureMap(server, 'system_info_public')['Id']! as String,
+          );
+          final fake = FakeServer(
+            (request) async => switch (request.url.path) {
+              '/System/Info/Public' => jsonAnswer(
+                mediaFixture(server, 'system_info_public'),
+              ),
+              _ => jsonAnswer(mediaFixture(server, 'authenticate')),
+            },
+          );
+          final signIn = JellyfinSignIn(fake.client, _app);
+
+          final record = await signIn.signIn(
+            address: _address,
+            username: 'jo',
+            password: 'secret',
+            again: again,
+          );
+
+          expect(record.id, again.id);
+          expect(record.deviceId, again.deviceId);
+          expect(record.token, 'token-1');
+
+          fake.requests.clear();
+          await expectLater(
+            signIn.signIn(
+              address: _address,
+              username: 'jo',
+              password: 'secret',
+              again: mediaRecord(
+                'a',
+                kind: dialect.kind,
+                serverId: 'another-server',
+              ),
+            ),
+            throwsA(isA<NotThatMediaServer>()),
+          );
+          expect(fake.requests.map((request) => request.url.path), [
+            '/System/Info/Public',
+          ]);
+        },
+      );
+    }
+
+    test('a server older than Jellyfin 10.10 or Emby 4.8 is refused before the password is sent', () async {
+      for (final (server, version, refused) in [
+        ('jellyfin', '10.9.11', true),
+        ('jellyfin', '10.10.0', false),
+        ('jellyfin', '12.4.0', false),
+        ('emby', '4.7.14.0', true),
+        ('emby', '4.8.0.80', false),
+      ]) {
+        final info = mediaFixtureMap(server, 'system_info_public')
+          ..['Version'] = version;
+        final fake = FakeServer(
+          (request) async => switch (request.url.path) {
+            '/System/Info/Public' => jsonAnswer(info),
+            _ => jsonAnswer(mediaFixture(server, 'authenticate')),
+          },
+        );
+
+        final signingIn = JellyfinSignIn(
+          fake.client,
+          _app,
+        ).signIn(address: _address, username: 'jo', password: 'secret');
+
+        if (refused) {
+          await expectLater(
+            signingIn,
+            throwsA(
+              isA<MediaServerTooOld>().having(
+                (error) => error.version,
+                'version',
+                version,
+              ),
+            ),
+          );
+          expect(fake.requests, hasLength(1), reason: version);
+        } else {
+          await signingIn;
+        }
+      }
+    });
+
+    test('anything but Jellyfin or Emby at the address is refused before the password is sent', () async {
+      final jellyfin = mediaFixtureMap('jellyfin', 'system_info_public');
+      for (final answer in [
+        http.Response('Not found', 404),
+        http.Response(
+          '<html>Router login</html>',
+          200,
+          headers: {'content-type': 'text/html'},
+        ),
+        jsonAnswer({'ServerName': 'x', 'Version': '12.4.0'}),
+        jsonAnswer({...jellyfin, 'ProductName': 'Something Else'}),
+        jsonAnswer({...jellyfin, 'Id': ''}),
+      ]) {
+        final fake = FakeServer((_) async => answer);
+
+        await expectLater(
+          JellyfinSignIn(
+            fake.client,
+            _app,
+          ).signIn(address: _address, username: 'jo', password: 'secret'),
+          throwsA(isA<NotThatMediaServer>()),
+          reason: answer.body,
+        );
+        expect(fake.requests, hasLength(1));
+      }
+    });
+
+    test('a sign-in answer for another server is not kept', () async {
+      final auth = mediaFixtureMap('jellyfin', 'authenticate')
+        ..['ServerId'] = 'another-server';
+      final fake = FakeServer(
+        (request) async => switch (request.url.path) {
+          '/System/Info/Public' => jsonAnswer(
+            mediaFixture('jellyfin', 'system_info_public'),
+          ),
+          _ => jsonAnswer(auth),
+        },
+      );
+
+      await expectLater(
+        JellyfinSignIn(
+          fake.client,
+          _app,
+        ).signIn(address: _address, username: 'jo', password: 'secret'),
+        throwsFormatException,
+      );
+    });
+  });
+
+  for (final dialect in JellyfinDialect.values) {
+    final server = dialect.name;
+    final record = mediaRecord('a', kind: dialect.kind);
+    final emby = dialect == JellyfinDialect.emby;
+
+    /// The adapter over a fake server, which answers [answer] — and keeps every request.
+    (JellyfinServer, FakeServer) adapter(
+      Future<http.Response> Function(http.Request request) answer,
+    ) {
+      final fake = FakeServer(answer);
+      return (JellyfinServer(record, fake.client, _app), fake);
+    }
+
+    group(server, () {
+      test('every request names the app and carries the sign-in in a header, never in its '
+          'address', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'user_views')),
+        );
+
+        await media.libraries();
+
+        final request = fake.requests.single;
+        expect(request.headers['accept'], 'application/json');
+        expect(request.followRedirects, isFalse);
+        expect(request.url.toString(), isNot(contains('token-1')));
+        if (emby) {
+          expect(request.headers['x-emby-token'], 'token-1');
+          expect(
+            request.headers['x-emby-authorization'],
+            'Emby UserId="user-a", Client="Bookserver", '
+            'Device="Jo\'s%20%22Mac%22%2C%20upstairs", DeviceId="device-a", Version="1.0.0"',
+          );
+        } else {
+          expect(
+            request.headers['authorization'],
+            'MediaBrowser Client="Bookserver", Device="Jo\'s%20%22Mac%22%2C%20upstairs", '
+            'DeviceId="device-a", Version="1.0.0", Token="token-1"',
+          );
+        }
+      });
+
+      test('a sign-in the server no longer takes is told apart from other failures', () async {
+        final (refused, _) = adapter((_) async => http.Response('', 401));
+        await expectLater(
+          refused.libraries(),
+          throwsA(isA<MediaServerSignedOut>()),
+        );
+
+        final (failing, _) = adapter((_) async => http.Response('', 500));
+        await expectLater(failing.libraries(), throwsFormatException);
+
+        final (down, _) = adapter((_) async => http.Response('', 503));
+        await expectLater(
+          down.libraries(),
+          throwsA(isA<ConnectionException>()),
+        );
+
+        final fake = FakeServer(
+          (_) async => jsonAnswer(mediaFixture(server, 'user_views')),
+        );
+        final signedOut = JellyfinServer(
+          mediaRecord('a', kind: dialect.kind, token: null),
+          fake.client,
+          _app,
+        );
+        await expectLater(
+          signedOut.libraries(),
+          throwsA(isA<MediaServerSignedOut>()),
+        );
+        expect(fake.requests, isEmpty);
+      });
+
+      test("the libraries are the user's movies and shows", () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'user_views')),
+        );
+
+        final libraries = await media.libraries();
+
+        final url = fake.requests.single.url;
+        if (emby) {
+          expect(url.path, '/emby/Users/user-a/Views');
+          expect(url.queryParameters, isEmpty);
+        } else {
+          expect(url.path, '/UserViews');
+          expect(url.queryParameters, {'userId': 'user-a'});
+        }
+        expect(
+          [for (final library in libraries) (library.name, library.kind)],
+          [
+            ('Movies', MediaLibraryKind.movies),
+            ('Shows', MediaLibraryKind.shows),
+          ],
+        );
+        expect(
+          libraries.first.image,
+          emby ? null : '/Items/f137a2dd21bbc1b99aa5c0f6bf02a805/Images/Primary?tag=771434274ca502de8734226c199376be',
+        );
+      });
+
+      test("a library's items come by name, 200 at a time until the server's count", () async {
+        final movies = mediaFixtureMap(server, 'items_movies');
+        final first = (movies['Items']! as List).first;
+        final (media, fake) = adapter((request) async {
+          final start = int.parse(
+            request.url.queryParameters[emby ? 'StartIndex' : 'startIndex']!,
+          );
+          return jsonAnswer({
+            'Items': start < 450
+                ? List.filled(start == 400 ? 50 : 200, first)
+                : [],
+            'TotalRecordCount': 450,
+            'StartIndex': start,
+          });
+        });
+
+        final items = await media.items(
+          const MediaLibrary(
+            id: 'lib-1',
+            name: 'Movies',
+            kind: MediaLibraryKind.movies,
+          ),
+        );
+
+        expect(items, hasLength(450));
+        final starts = [
+          for (final request in fake.requests)
+            request.url.queryParameters[emby ? 'StartIndex' : 'startIndex'],
+        ];
+        expect(starts, ['0', '200', '400']);
+        final query = fake.requests.first.url.queryParameters;
+        expect(
+          fake.requests.first.url.path,
+          emby ? '/emby/Users/user-a/Items' : '/Items',
+        );
+        expect(query, {
+          if (!emby) 'userId': 'user-a',
+          if (emby) ...{
+            'ParentId': 'lib-1',
+            'IncludeItemTypes': 'Movie',
+            'Recursive': 'true',
+            'SortBy': 'SortName',
+            'SortOrder': 'Ascending',
+            'StartIndex': '0',
+            'Limit': '200',
+            'Fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount',
+            'EnableImageTypes': 'Primary',
+            'ImageTypeLimit': '1',
+            'EnableUserData': 'true',
+          } else ...{
+            'parentId': 'lib-1',
+            'includeItemTypes': 'Movie',
+            'recursive': 'true',
+            'sortBy': 'SortName',
+            'sortOrder': 'Ascending',
+            'startIndex': '0',
+            'limit': '200',
+            'fields': 'ProductionYear,RunTimeTicks,RecursiveItemCount',
+            'enableImageTypes': 'Primary',
+            'imageTypeLimit': '1',
+            'enableUserData': 'true',
+          },
+        });
+      });
+
+      test('a movie shows its title, year, length, place and poster', () async {
+        final (media, _) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'items_movies')),
+        );
+
+        final [movie, other] = await media.items(
+          const MediaLibrary(
+            id: 'lib-1',
+            name: 'Movies',
+            kind: MediaLibraryKind.movies,
+          ),
+        );
+
+        expect(movie.kind, MediaItemKind.movie);
+        expect(movie.title, emby ? 'Morning Light' : 'Morning Light (2001)');
+        expect(movie.year, 2001);
+        expect(movie.length, const Duration(minutes: 6, microseconds: 23000));
+        expect(movie.position, const Duration(seconds: 80));
+        expect(movie.played, isFalse);
+        expect(movie.progress, closeTo(80 / 360.023, 0.0001));
+        expect(
+          movie.image,
+          emby ? isNull : startsWith('/Items/${movie.id}/Images/Primary?tag='),
+        );
+        expect(other.position, isNull, reason: 'no place, not a place at 0');
+        expect(other.progress, isNull);
+      });
+
+      test("a show counts its episodes, and its seasons and episodes come from the show's routes", () async {
+        final (media, fake) = adapter(
+          (request) async => switch (request.url.path) {
+            final path when path.endsWith('/Seasons') => jsonAnswer(
+              mediaFixture(server, 'seasons'),
+            ),
+            final path when path.endsWith('/Episodes') => jsonAnswer(
+              mediaFixture(server, 'episodes'),
+            ),
+            _ => jsonAnswer(mediaFixture(server, 'items_shows')),
+          },
+        );
+
+        final [show] = await media.items(
+          const MediaLibrary(
+            id: 'lib-2',
+            name: 'Shows',
+            kind: MediaLibraryKind.shows,
+          ),
+        );
+        final seasons = await media.seasons(show);
+        final episodes = await media.episodes(seasons.first);
+
+        expect(
+          fake.requests.first.url.queryParameters[emby
+              ? 'IncludeItemTypes'
+              : 'includeItemTypes'],
+          'Series',
+        );
+        expect(
+          (show.kind, show.title, show.episodes, show.watched),
+          (MediaItemKind.show, 'Harbour Lights', 3, 0),
+        );
+        expect(
+          [
+            for (final season in seasons)
+              (season.title, season.number, season.showId, season.episodes),
+          ],
+          [('Season 1', 1, show.id, 2), ('Season 2', 2, show.id, 1)],
+        );
+        expect(
+          fake.requests[1].url.path,
+          '${dialect.prefix}/Shows/${show.id}/Seasons',
+        );
+        final episodesAsked = fake.requests[2].url;
+        expect(
+          episodesAsked.path,
+          '${dialect.prefix}/Shows/${show.id}/Episodes',
+        );
+        expect(
+          episodesAsked.queryParameters[emby ? 'SeasonId' : 'seasonId'],
+          seasons.first.id,
+        );
+        expect(
+          episodesAsked.queryParameters[emby ? 'UserId' : 'userId'],
+          'user-a',
+        );
+        expect(
+          [
+            for (final episode in episodes)
+              (
+                episode.kind,
+                episode.title,
+                episode.season,
+                episode.number,
+                episode.showTitle,
+              ),
+          ],
+          [
+            (
+              MediaItemKind.episode,
+              'Harbour Lights S01E01',
+              1,
+              1,
+              'Harbour Lights',
+            ),
+            (
+              MediaItemKind.episode,
+              'Harbour Lights S01E02',
+              1,
+              2,
+              'Harbour Lights',
+            ),
+          ],
+        );
+        expect(
+          episodes.first.length,
+          const Duration(seconds: 45, microseconds: 23000),
+        );
+      });
+
+      test('an item of a kind the app shows nothing of is left out', () async {
+        final movies = mediaFixtureMap(server, 'items_movies');
+        final items = [...(movies['Items']! as List)];
+        items.add({...(items.first as Map<String, Object?>), 'Type': 'BoxSet'});
+        final (media, _) = adapter(
+          (_) async => jsonAnswer({...movies, 'Items': items}),
+        );
+
+        expect(
+          await media.items(
+            const MediaLibrary(
+              id: 'l',
+              name: 'M',
+              kind: MediaLibraryKind.movies,
+            ),
+          ),
+          hasLength(2),
+        );
+      });
+
+      test(
+        "an item's details have its place as the server holds it now",
+        () async {
+          final (media, fake) = adapter(
+            (request) async => request.url.path.contains('/MediaSegments/')
+                ? jsonAnswer(mediaFixture('jellyfin', 'media_segments'))
+                : jsonAnswer(mediaFixture(server, 'item_movie')),
+          );
+          final movie = MediaItem(
+            id: mediaFixtureMap(server, 'item_movie')['Id']! as String,
+            kind: MediaItemKind.movie,
+            title: 'Morning Light',
+          );
+
+          final details = await media.details(movie);
+
+          expect(
+            fake.requests.first.url.path,
+            emby
+                ? '/emby/Users/user-a/Items/${movie.id}'
+                : '/Items/${movie.id}',
+          );
+          expect(details.item.position, const Duration(seconds: 80));
+          expect(details.summary, isNull);
+          expect(details.segments, isEmpty);
+        },
+      );
+
+      if (emby) {
+        test("Emby's intro and credits markers become the parts to skip, the credits running to the end", () async {
+          final item = mediaFixtureMap(server, 'item_movie')
+            ..['Overview'] = '  A morning.  '
+            ..['Chapters'] = [
+              {
+                'ChapterIndex': 0,
+                'MarkerType': 'Chapter',
+                'Name': 'Chapter 1',
+                'StartPositionTicks': 0,
+              },
+              {
+                'ChapterIndex': 1,
+                'MarkerType': 'IntroStart',
+                'Name': 'Intro',
+                'StartPositionTicks': 100000000,
+              },
+              {
+                'ChapterIndex': 2,
+                'MarkerType': 'IntroEnd',
+                'Name': 'Intro end',
+                'StartPositionTicks': 400000000,
+              },
+              {
+                'ChapterIndex': 3,
+                'MarkerType': 'CreditsStart',
+                'Name': 'Credits',
+                'StartPositionTicks': 3300000000,
+              },
+            ];
+          final (media, _) = adapter((_) async => jsonAnswer(item));
+
+          final details = await media.details(
+            const MediaItem(
+              id: '14',
+              kind: MediaItemKind.movie,
+              title: 'Morning Light',
+            ),
+          );
+
+          expect(details.summary, 'A morning.');
+          expect(
+            [for (final s in details.segments) (s.kind, s.start, s.end)],
+            [
+              (
+                SegmentKind.intro,
+                const Duration(seconds: 10),
+                const Duration(seconds: 40),
+              ),
+              (
+                SegmentKind.credits,
+                const Duration(seconds: 330),
+                const Duration(minutes: 6, microseconds: 23000),
+              ),
+            ],
+          );
+        });
+      } else {
+        test("Jellyfin's intro and outro segments become the parts to skip; a server without the route has none", () async {
+          final segments = {
+            'Items': [
+              {
+                'Id': 's1',
+                'ItemId': 'm',
+                'Type': 'Intro',
+                'StartTicks': 100000000,
+                'EndTicks': 400000000,
+              },
+              {
+                'Id': 's2',
+                'ItemId': 'm',
+                'Type': 'Recap',
+                'StartTicks': 0,
+                'EndTicks': 50000000,
+              },
+              {
+                'Id': 's3',
+                'ItemId': 'm',
+                'Type': 'Outro',
+                'StartTicks': 3300000000,
+                'EndTicks': 3600000000,
+              },
+            ],
+            'TotalRecordCount': 3,
+            'StartIndex': 0,
+          };
+          var route = jsonAnswer(segments);
+          final (media, fake) = adapter(
+            (request) async => request.url.path.contains('/MediaSegments/')
+                ? route
+                : jsonAnswer(mediaFixture(server, 'item_movie')),
+          );
+          const movie = MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'Morning Light',
+          );
+
+          final details = await media.details(movie);
+
+          expect(
+            fake.requests.last.url.toString(),
+            endsWith(
+              '/MediaSegments/m?includeSegmentTypes=Intro&includeSegmentTypes=Outro',
+            ),
+          );
+          expect(
+            [for (final s in details.segments) (s.kind, s.start, s.end)],
+            [
+              (
+                SegmentKind.intro,
+                const Duration(seconds: 10),
+                const Duration(seconds: 40),
+              ),
+              (
+                SegmentKind.credits,
+                const Duration(seconds: 330),
+                const Duration(seconds: 360),
+              ),
+            ],
+          );
+          route = http.Response('', 404);
+          expect((await media.details(movie)).segments, isEmpty);
+        });
+      }
+
+      test('playing asks with the device profile and no subtitle in the picture, and a file the '
+          'player plays as it is comes without the key', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'playback_direct')),
+        );
+        final movie = MediaItem(
+          id: emby ? '14' : '7f9c5411e48c10b6449bcd1065f63586',
+          kind: MediaItemKind.movie,
+          title: 'Morning Light',
+          length: const Duration(minutes: 6),
+        );
+
+        final playback = await media.playback(movie);
+
+        final request = fake.requests.single;
+        expect(request.method, 'POST');
+        expect(
+          request.url.path,
+          '${dialect.prefix}/Items/${movie.id}/PlaybackInfo',
+        );
+        expect(request.url.queryParameters, {
+          emby ? 'UserId' : 'userId': 'user-a',
+        });
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        expect(body['MaxStreamingBitrate'], 0x7fffffff);
+        expect(body['StartTimeTicks'], 0);
+        expect(body['SubtitleStreamIndex'], -1);
+        expect(body.containsKey('AudioStreamIndex'), isFalse);
+        expect(body.containsKey('MediaSourceId'), isFalse);
+        expect(
+          (body['DeviceProfile']! as Map)['SubtitleProfiles'],
+          contains(equals({'Format': 'subrip', 'Method': 'External'})),
+        );
+
+        expect(playback.transcoding, isFalse);
+        expect(playback.origin, record.addresses.first);
+        expect(playback.headers, {
+          if (emby) ...{
+            'x-emby-authorization': isNotEmpty,
+            'x-emby-token': 'token-1',
+          } else
+            'authorization': contains('Token="token-1"'),
+        });
+        expect(
+          playback.length,
+          const Duration(minutes: 6, microseconds: 23000),
+        );
+        if (emby) {
+          expect(
+            playback.path,
+            '/videos/14/original.mkv?DeviceId=bbbb50f736b34cf4420a1bf217a61bbc'
+            '&MediaSourceId=mediasource_14&PlaySessionId=cec9680b721e4cb79ffff8cd679ba37f',
+          );
+          expect(playback.sessionId, 'cec9680b721e4cb79ffff8cd679ba37f');
+          expect(playback.sourceId, 'mediasource_14');
+        } else {
+          expect(
+            playback.path,
+            '/Videos/${movie.id}/stream?static=true&mediaSourceId=${movie.id}&deviceId=device-a'
+            '&playSessionId=b1781b7fd3b64599bcb5fb3ebf584d64&tag=a4e09386c7928ec75c689fcbe97b4380',
+          );
+          expect(playback.sessionId, 'b1781b7fd3b64599bcb5fb3ebf584d64');
+          expect(playback.sourceId, movie.id);
+        }
+        expect('$playback', 'Playback(direct)');
+      });
+
+      test("a file played as it is has its tracks in the file's order, a subtitle file beside it", () async {
+        final (media, _) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'playback_direct')),
+        );
+
+        final playback = await media.playback(
+          const MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'Morning Light',
+          ),
+        );
+
+        String places(List<PlaybackTrack> tracks) => [
+          for (final track in tracks)
+            '${track.index}:${track.language}:${switch (track.place) {
+              InStream(:final number) => 'in stream $number',
+              SubtitleFile(:final path) => 'file ${path.split('/').last}',
+              InPicture() => 'in picture',
+              NewSession() => 'new session',
+            }}',
+        ].join(', ');
+        if (emby) {
+          expect(
+            places(playback.audio),
+            '1:eng:in stream 1, 2:ger:in stream 2',
+          );
+          expect(
+            places(playback.subtitles),
+            '3:eng:in stream 1, 4:ger:in stream 2, 5:nl:file Stream.subrip',
+          );
+          expect((playback.audioIndex, playback.subtitleIndex), (1, null));
+        } else {
+          // Jellyfin numbers a subtitle file before the streams inside the video.
+          expect(
+            places(playback.audio),
+            '2:eng:in stream 1, 3:deu:in stream 2',
+          );
+          expect(
+            places(playback.subtitles),
+            '0:nld:file Stream.subrip, 4:eng:in stream 1, 5:deu:in stream 2',
+          );
+          expect((playback.audioIndex, playback.subtitleIndex), (2, 0));
+        }
+        final file =
+            playback.subtitles
+                    .firstWhere((track) => track.place is SubtitleFile)
+                    .place
+                as SubtitleFile;
+        expect(
+          file.path,
+          isNot(matches(RegExp('api_?key|token-1', caseSensitive: false))),
+        );
+        expect(
+          playback.audio.first.title,
+          emby
+              ? 'English AAC mono (Default)'
+              : 'English - AAC - Mono - Default',
+        );
+      });
+
+      test('a converted stream comes without the key, holds only the audio it started with, and '
+          'its subtitles come as files', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'playback_transcode')),
+        );
+
+        final playback = await media.playback(
+          const MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'Morning Light',
+          ),
+          maxBitrate: 200000,
+        );
+
+        expect(
+          (jsonDecode(fake.requests.single.body) as Map)['MaxStreamingBitrate'],
+          200000,
+        );
+        expect(playback.transcoding, isTrue);
+        expect(playback.path, contains('/master.m3u8?'));
+        expect(
+          playback.path,
+          isNot(matches(RegExp('api_?key|token-1', caseSensitive: false))),
+        );
+        expect(
+          Uri.parse(playback.path).queryParameters['PlaySessionId'],
+          playback.sessionId,
+        );
+        expect(
+          [for (final track in playback.audio) track.place],
+          [const InStream(1), const NewSession()],
+        );
+        expect(
+          playback.subtitles.map((track) => track.place),
+          everyElement(isA<SubtitleFile>()),
+        );
+        expect(playback.audioIndex, emby ? 1 : 2);
+        expect('$playback', 'Playback(transcode)');
+      });
+
+      test('another track asks for a new session of the same version, which then carries it', () async {
+        final (media, fake) = adapter(
+          (_) async => jsonAnswer(mediaFixture(server, 'playback_other_audio')),
+        );
+        final audio = emby ? 2 : 3;
+        final subtitle = emby ? 3 : 4;
+
+        final playback = await media.playback(
+          const MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'Morning Light',
+          ),
+          maxBitrate: 200000,
+          audioIndex: audio,
+          subtitleIndex: subtitle,
+          sourceId: 'source-1',
+        );
+
+        final body =
+            jsonDecode(fake.requests.single.body) as Map<String, Object?>;
+        expect(body['MediaSourceId'], 'source-1');
+        expect(body['AudioStreamIndex'], audio);
+        expect(body['SubtitleStreamIndex'], subtitle);
+        expect(playback.audioIndex, audio);
+        expect(
+          playback.audio.firstWhere((track) => track.index == audio).place,
+          const InStream(1),
+        );
+        expect(playback.subtitleIndex, subtitle);
+      });
+
+      test(
+        'a subtitle the server burns into the picture is in the picture',
+        () async {
+          final answer = mediaFixtureMap(server, 'playback_other_audio');
+          final source =
+              ((answer['MediaSources']! as List).first as Map<String, Object?>);
+          final subtitle = emby ? 3 : 4;
+          for (final stream in source['MediaStreams']! as List) {
+            if (stream case {'Index': final int index} when index == subtitle) {
+              (stream as Map<String, Object?>)
+                ..['DeliveryMethod'] = 'Encode'
+                ..remove('DeliveryUrl');
+            }
+          }
+          final (media, _) = adapter((_) async => jsonAnswer(answer));
+
+          final playback = await media.playback(
+            const MediaItem(
+              id: 'm',
+              kind: MediaItemKind.movie,
+              title: 'Morning Light',
+            ),
+            subtitleIndex: subtitle,
+            sourceId: 'source-1',
+          );
+
+          expect(
+            playback.subtitles
+                .firstWhere((track) => track.index == subtitle)
+                .place,
+            const InPicture(),
+          );
+          expect(playback.subtitleIndex, subtitle);
+        },
+      );
+
+      test("a refusal is the server's, with its reason", () async {
+        final (refusing, _) = adapter(
+          (_) async =>
+              jsonAnswer({'MediaSources': [], 'ErrorCode': 'NotAllowed'}),
+        );
+        await expectLater(
+          refusing.playback(
+            const MediaItem(id: 'm', kind: MediaItemKind.movie, title: 'M'),
+          ),
+          throwsA(
+            isA<MediaServerRefusedPlayback>().having(
+              (error) => error.reason,
+              'reason',
+              'NotAllowed',
+            ),
+          ),
+        );
+
+        final answer = mediaFixtureMap(server, 'playback_transcode');
+        ((answer['MediaSources']! as List).first as Map<String, Object?>)
+            .remove('TranscodingUrl');
+        final (noWay, _) = adapter((_) async => jsonAnswer(answer));
+        await expectLater(
+          noWay.playback(
+            const MediaItem(id: 'm', kind: MediaItemKind.movie, title: 'M'),
+          ),
+          throwsA(isA<MediaServerRefusedPlayback>()),
+        );
+      });
+
+      test('the reports tell the server where the player is, and stopping a conversion names the '
+          'session', () async {
+        final (media, fake) = adapter((_) async => http.Response('', 204));
+        final playback = Playback(
+          itemId: 'm',
+          origin: record.addresses.first,
+          path: '/x',
+          headers: const {},
+          transcoding: true,
+          sessionId: 'session-1',
+          sourceId: 'source-1',
+        );
+
+        for (final (event, at) in [
+          (PlaybackEvent.started, Duration.zero),
+          (PlaybackEvent.progress, const Duration(seconds: 70)),
+          (PlaybackEvent.paused, const Duration(seconds: 75)),
+          (PlaybackEvent.stopped, const Duration(seconds: 80)),
+        ]) {
+          await media.report(playback, event, at);
+        }
+        await media.stopTranscode(playback);
+
+        final ids = {
+          'ItemId': 'm',
+          'MediaSourceId': 'source-1',
+          'PlaySessionId': 'session-1',
+        };
+        expect(
+          [
+            for (final request in fake.requests.take(4))
+              [request.method, request.url.path, jsonDecode(request.body)],
+          ],
+          [
+            [
+              'POST',
+              '${dialect.prefix}/Sessions/Playing',
+              {
+                ...ids,
+                'PositionTicks': 0,
+                'IsPaused': false,
+                'CanSeek': true,
+                'PlayMethod': 'Transcode',
+              },
+            ],
+            [
+              'POST',
+              '${dialect.prefix}/Sessions/Playing/Progress',
+              {
+                ...ids,
+                'PositionTicks': 700000000,
+                'IsPaused': false,
+                'CanSeek': true,
+                'PlayMethod': 'Transcode',
+              },
+            ],
+            [
+              'POST',
+              '${dialect.prefix}/Sessions/Playing/Progress',
+              {
+                ...ids,
+                'PositionTicks': 750000000,
+                'IsPaused': true,
+                'CanSeek': true,
+                'PlayMethod': 'Transcode',
+              },
+            ],
+            [
+              'POST',
+              '${dialect.prefix}/Sessions/Playing/Stopped',
+              {...ids, 'PositionTicks': 800000000},
+            ],
+          ],
+        );
+        final stop = fake.requests.last;
+        expect(stop.method, 'DELETE');
+        expect(stop.url.path, '${dialect.prefix}/Videos/ActiveEncodings');
+        expect(
+          stop.url.queryParameters,
+          emby
+              ? {'DeviceId': 'device-a', 'PlaySessionId': 'session-1'}
+              : {'deviceId': 'device-a', 'playSessionId': 'session-1'},
+        );
+      });
+
+      test('a picture comes at the width asked, with the sign-in', () async {
+        final (media, fake) = adapter(
+          (_) async => http.Response.bytes(
+            onePixelPng,
+            200,
+            headers: {'content-type': 'image/png'},
+          ),
+        );
+        final path = '${dialect.prefix}/Items/m/Images/Primary?tag=t1';
+
+        expect(await media.image(path, width: 300), onePixelPng);
+
+        final request = fake.requests.single;
+        expect(request.url.path, '${dialect.prefix}/Items/m/Images/Primary');
+        expect(
+          request.url.queryParameters,
+          emby
+              ? {'tag': 't1', 'MaxWidth': '300', 'Quality': '90'}
+              : {'tag': 't1', 'maxWidth': '300', 'quality': '90'},
+        );
+        expect(request.headers['accept'], 'image/*');
+        expect(request.headers[_signInHeader(dialect)], contains('token-1'));
+
+        final (notAPicture, _) = adapter((_) async => jsonAnswer({}));
+        await expectLater(
+          notAPicture.image(path, width: 300),
+          throwsFormatException,
+        );
+        await expectLater(
+          media.image('https://elsewhere.example/x.png', width: 300),
+          throwsFormatException,
+        );
+      });
+
+      test('signing out ends the session on the server; one it already ended is no failure', () async {
+        var status = 204;
+        final (media, fake) = adapter((_) async => http.Response('', status));
+
+        await media.signOut();
+        status = 401;
+        await media.signOut();
+        status = 500;
+        await expectLater(media.signOut(), throwsFormatException);
+
+        expect(fake.requests.first.method, 'POST');
+        expect(
+          fake.requests.first.url.path,
+          '${dialect.prefix}/Sessions/Logout',
+        );
+        expect(
+          fake.requests.first.headers[_signInHeader(dialect)],
+          contains('token-1'),
+        );
+      });
+    });
+  }
+}

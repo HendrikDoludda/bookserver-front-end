@@ -1,0 +1,40 @@
+{
+  "Items": [
+    {
+      "Id": "14",
+      "ImageTags": {},
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Morning Light",
+      "ProductionYear": 2001,
+      "RunTimeTicks": 3600230000,
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 800000000,
+        "Played": false,
+        "PlayedPercentage": 22.220802559836457
+      }
+    },
+    {
+      "Id": "9",
+      "ImageTags": {},
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Second Film",
+      "ProductionYear": 2003,
+      "RunTimeTicks": 600000000,
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    }
+  ],
+  "TotalRecordCount": 2
+}

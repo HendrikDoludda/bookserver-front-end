@@ -1,0 +1,9 @@
+{
+  "Id": "264c70f4b40b461a901178b2c9e66c74",
+  "LocalAddress": "http://media.example.net:8096",
+  "OperatingSystem": "",
+  "ProductName": "Jellyfin Server",
+  "ServerName": "Living room",
+  "StartupWizardCompleted": true,
+  "Version": "12.4.0"
+}

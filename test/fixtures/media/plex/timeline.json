@@ -1,0 +1,20 @@
+{
+  "MediaContainer": {
+    "Bandwidths": [
+      {
+        "Bandwidth": [
+          {
+            "bandwidth": 964,
+            "resolution": "SD",
+            "time": 0
+          }
+        ]
+      }
+    ],
+    "playbackState": "ignore",
+    "size": 1,
+    "skipCount": 0,
+    "viewCount": 0,
+    "viewOffset": 120000
+  }
+}

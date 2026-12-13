@@ -119,6 +119,8 @@ class _AdminAppState extends State<AdminApp> {
           session: widget.session,
           catalogs: widget.catalogs,
           account: widget.account,
+          // The web page plays no video.
+          mediaServers: null,
           offersManage: false,
         ),
       ],

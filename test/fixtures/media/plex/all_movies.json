@@ -1,0 +1,144 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Image": [
+          {
+            "alt": "Morning Light (2001)",
+            "type": "coverPoster",
+            "url": "/library/metadata/1/thumb/1797109791"
+          },
+          {
+            "alt": "Morning Light (2001)",
+            "type": "background",
+            "url": "/library/metadata/1/art/1797109791"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 360023,
+                "file": "/data/movies/Morning Light (2001)/Morning Light (2001).mkv",
+                "id": 1,
+                "key": "/library/parts/1/1797108512/file.mkv",
+                "size": 20676454,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 459,
+            "container": "mkv",
+            "duration": 360023,
+            "height": 360,
+            "id": 1,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108512,
+        "art": "/library/metadata/1/art/1797109791",
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 360023,
+        "guid": "tv.plex.agents.none://1",
+        "key": "/library/metadata/1",
+        "lastViewedAt": 1797110044,
+        "ratingKey": "1",
+        "subtype": "clip",
+        "summary": "",
+        "thumb": "/library/metadata/1/thumb/1797109791",
+        "title": "Morning Light (2001)",
+        "type": "movie",
+        "updatedAt": 1797109791,
+        "viewOffset": 120000
+      },
+      {
+        "Image": [
+          {
+            "alt": "Second Film",
+            "type": "coverPoster",
+            "url": "/library/metadata/2/thumb/1797109792"
+          },
+          {
+            "alt": "Second Film",
+            "type": "background",
+            "url": "/library/metadata/2/art/1797109792"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mp4",
+                "duration": 60000,
+                "file": "/data/movies/Second Film (2003)/Second Film (2003).mp4",
+                "has64bitOffsets": false,
+                "id": 2,
+                "key": "/library/parts/2/1797108010/file.mp4",
+                "optimizedForStreaming": true,
+                "size": 911885,
+                "videoProfile": "high 4:4:4 predictive"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 122,
+            "container": "mp4",
+            "duration": 60000,
+            "has64bitOffsets": false,
+            "height": 360,
+            "id": 2,
+            "optimizedForStreaming": 1,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high 4:4:4 predictive",
+            "videoResolution": "sd",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108010,
+        "art": "/library/metadata/2/art/1797109792",
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 60000,
+        "guid": "tv.plex.agents.none://2",
+        "key": "/library/metadata/2",
+        "originallyAvailableAt": "2026-12-12",
+        "ratingKey": "2",
+        "subtype": "clip",
+        "summary": "",
+        "thumb": "/library/metadata/2/thumb/1797109792",
+        "title": "Second Film",
+        "type": "movie",
+        "updatedAt": 1797109792,
+        "year": 2026
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/movie-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 1,
+    "librarySectionTitle": "Films",
+    "librarySectionUUID": "7ec11624-67b7-41b2-bc8a-57630cb5a6b3",
+    "offset": 0,
+    "size": 2,
+    "thumb": "/:/resources/video.png",
+    "title1": "Films",
+    "title2": "All Films",
+    "totalSize": 2,
+    "viewGroup": "movie",
+    "viewMode": 65592
+  }
+}

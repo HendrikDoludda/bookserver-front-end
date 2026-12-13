@@ -80,6 +80,45 @@ class CoverGrid extends StatelessWidget {
   }
 }
 
+/// Cover cards laid out as a [CoverGrid] lays out its own, as one sliver of a scroll view that
+/// holds more, such as Home's page once media servers show.
+class SliverCoverGrid extends StatelessWidget {
+  const SliverCoverGrid({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.withDetail = false,
+  });
+
+  final int itemCount;
+
+  /// Builds the card at an index: a [CoverCard].
+  final IndexedWidgetBuilder itemBuilder;
+
+  /// Whether the cards show a [CoverCard.detail] under their name, which every card gets room for.
+  final bool withDetail;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final (:columns, :rowHeight) = _gridShape(
+        context,
+        constraints.crossAxisExtent,
+        withDetail,
+      );
+      return SliverGrid.builder(
+        gridDelegate: _gridDelegate(columns, rowHeight),
+        itemCount: itemCount,
+        itemBuilder: itemBuilder,
+      );
+    },
+  );
+}
+
+/// The room around a scroll view of cover cards: the screen's safe area, and a gap.
+EdgeInsets coverPagePadding(BuildContext context) =>
+    MediaQuery.paddingOf(context) + const EdgeInsets.all(Spacing.medium);
+
 /// Groups of cover cards, each under its heading, one after the other in one scrolling list, each
 /// group's cards laid out as a [CoverGrid] lays out its own. A group without cards is left out.
 class CoverSections extends StatelessWidget {
@@ -241,6 +280,7 @@ class CoverCard extends StatelessWidget {
     this.finished = false,
     this.onLongPress,
     this.badge,
+    this.finishedLabel,
   });
 
   /// The cover, as wide as the card inside its border and padding.
@@ -259,6 +299,9 @@ class CoverCard extends StatelessWidget {
 
   /// Whether the user finished it, which shows a check in place of the bar.
   final bool finished;
+
+  /// What a screen reader says of the check; a book's "Read" when null.
+  final String? finishedLabel;
 
   /// What a long press or a right click does, such as a menu of the card's actions.
   final VoidCallback? onLongPress;
@@ -305,19 +348,9 @@ class CoverCard extends StatelessWidget {
                           Positioned(
                             top: Spacing.small,
                             right: Spacing.small,
-                            child: Container(
-                              width: Covers.checkCircle,
-                              height: Covers.checkCircle,
-                              decoration: BoxDecoration(
-                                color: colors.highlight,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.check,
-                                size: Covers.checkIcon,
-                                color: colors.onHighlight,
-                                semanticLabel: context.t('browse.finished'),
-                              ),
+                            child: FinishedCheck(
+                              label:
+                                  finishedLabel ?? context.t('browse.finished'),
                             ),
                           )
                         else if (progress != null)
@@ -325,13 +358,7 @@ class CoverCard extends StatelessWidget {
                             left: 0,
                             right: 0,
                             bottom: 0,
-                            child: LinearProgressIndicator(
-                              value: progress,
-                              color: colors.highlight,
-                              // Material's track, a mid gray, leaves the light theme's orange under
-                              // the 3:1 a bar needs.
-                              backgroundColor: colors.surfaceContainerLowest,
-                            ),
+                            child: ProgressBar(progress: progress),
                           ),
                       ],
                     ),
@@ -376,6 +403,50 @@ class CoverCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The check on a cover once the user finished what it shows; [label] is what a screen reader says.
+class FinishedCheck extends StatelessWidget {
+  const FinishedCheck({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: Covers.checkCircle,
+      height: Covers.checkCircle,
+      decoration: BoxDecoration(
+        color: colors.highlight,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        Icons.check,
+        size: Covers.checkIcon,
+        color: colors.onHighlight,
+        semanticLabel: label,
+      ),
+    );
+  }
+}
+
+/// The bar along a cover's bottom edge: how far the user is, from 0 to 1.
+class ProgressBar extends StatelessWidget {
+  const ProgressBar({super.key, required this.progress});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return LinearProgressIndicator(
+      value: progress,
+      color: colors.highlight,
+      // Material's track, a mid gray, leaves the light theme's orange under the 3:1 a bar needs.
+      backgroundColor: colors.surfaceContainerLowest,
     );
   }
 }

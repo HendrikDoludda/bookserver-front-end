@@ -1,5 +1,6 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -10,13 +11,14 @@ import 'package:material_ui/material_ui.dart';
 
 /// The signed-in user's menu, at the top right of the browse screens and the web page's Manage:
 /// Settings, Manage for an admin where it [offersManage], and Sign out — which, while the account
-/// has books downloaded, asks first and deletes them.
+/// has books downloaded or media servers added, asks first and deletes them.
 class UserMenu extends StatelessWidget {
   const UserMenu({
     super.key,
     required this.session,
     required this.catalogs,
     required this.account,
+    required this.mediaServers,
     this.offersManage = true,
     this.downloads,
   });
@@ -28,6 +30,9 @@ class UserMenu extends StatelessWidget {
 
   /// The account's downloads; null where the app keeps none, as on the web page.
   final DownloadsController? downloads;
+
+  /// The account's media servers; null where the app plays no video, as on the web page.
+  final MediaServersController? mediaServers;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +49,7 @@ class UserMenu extends StatelessWidget {
                   catalogs: catalogs,
                   account: account,
                   downloads: downloads,
+                  mediaServers: mediaServers,
                 ),
               ),
             );
@@ -79,24 +85,35 @@ class UserMenu extends StatelessWidget {
     );
   }
 
-  /// Signs out at once, or — while the account has books downloaded — after asking, sending the
-  /// places waiting on the device and deleting the downloads.
+  /// Signs out at once, or — while the account has books downloaded or media servers added —
+  /// after asking: signs out of the media servers and deletes them, sends the places waiting on
+  /// the device and deletes the downloads.
   Future<void> _signOut(BuildContext context) async {
     final downloads = this.downloads;
-    final count = downloads?.count ?? 0;
-    if (downloads == null || count == 0) {
-      await session.logOut();
+    final mediaServers = this.mediaServers;
+    final downloaded = downloads?.count ?? 0;
+    final added = mediaServers?.servers.length ?? 0;
+    if ((downloaded > 0 || added > 0) &&
+        !await confirmDeleteCounts(
+          context,
+          titleKey: 'menu.sign_out_title',
+          counts: [
+            ('menu.sign_out_downloads', downloaded),
+            ('menu.sign_out_media', added),
+          ],
+          explanationKey: 'menu.sign_out_explanation',
+          confirmKey: 'menu.sign_out',
+        )) {
       return;
     }
-    if (await confirmDelete(
-      context,
-      titleKey: 'menu.sign_out_question',
-      explanationKey: 'menu.sign_out_explanation',
-      confirmKey: 'menu.sign_out',
-      count: count,
-    )) {
+    // Gone from the device at once; the media servers are told while the book server is.
+    final mediaGone = mediaServers?.signOutAll();
+    if (downloads != null && downloaded > 0) {
       await downloads.signOut();
+    } else {
+      await session.logOut();
     }
+    await mediaGone;
   }
 }
 

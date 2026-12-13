@@ -87,17 +87,23 @@ class StoredCover extends StatelessWidget {
   }
 }
 
-/// In a cover's place, a shortcut's [icon] in the shape of a book cover.
+/// In a cover's place, a shortcut's [icon] in the shape of a book cover — or of [aspectRatio], such
+/// as an episode's picture.
 class ShortcutCover extends StatelessWidget {
-  const ShortcutCover({super.key, required this.icon});
+  const ShortcutCover({
+    super.key,
+    required this.icon,
+    this.aspectRatio = Covers.aspectRatio,
+  });
 
   final IconData icon;
+  final double aspectRatio;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return AspectRatio(
-      aspectRatio: Covers.aspectRatio,
+      aspectRatio: aspectRatio,
       // Another colour than the placeholder's, so a shortcut never looks like a missing cover; the
       // light theme's orange needs a gray this light for the 3:1 an icon needs.
       child: ColoredBox(

@@ -1,6 +1,7 @@
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -36,6 +37,7 @@ enum Shortcut {
     required CatalogController catalogs,
     required AccountController account,
     required DownloadsController downloads,
+    required MediaServersController mediaServers,
     required List<Library> libraries,
   }) => switch (this) {
     Shortcut.continueReading => StartedScreen(
@@ -43,6 +45,7 @@ enum Shortcut {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      mediaServers: mediaServers,
       libraries: libraries,
     ),
     Shortcut.planToRead => PlannedScreen(
@@ -50,6 +53,7 @@ enum Shortcut {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      mediaServers: mediaServers,
       libraries: libraries,
     ),
     Shortcut.downloads => DownloadsScreen(
@@ -57,6 +61,7 @@ enum Shortcut {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      mediaServers: mediaServers,
       libraries: libraries,
     ),
   };

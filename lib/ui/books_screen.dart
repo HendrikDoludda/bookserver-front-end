@@ -5,6 +5,7 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -43,6 +44,7 @@ class BooksScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
     required this.library,
     required this.libraries,
     required this.series,
@@ -52,6 +54,7 @@ class BooksScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
 
   /// The library the series was opened from.
   final Library library;
@@ -469,6 +472,7 @@ class _BooksScreenState extends State<BooksScreen>
           catalogs: widget.catalogs,
           account: widget.account,
           downloads: widget.downloads,
+          mediaServers: widget.mediaServers,
         ),
       ],
       sidebar: LibrarySidebar(
@@ -476,6 +480,7 @@ class _BooksScreenState extends State<BooksScreen>
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        mediaServers: widget.mediaServers,
         libraries: widget.libraries,
         current: widget.library,
       ),

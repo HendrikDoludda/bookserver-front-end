@@ -1,4 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/server_address.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -23,6 +25,12 @@ String errorTextKey(Exception error, Catalog catalog) {
       'server.local_needs_https',
     AddressException(problem: AddressProblem.localNotTheServer) =>
       'server.local_not_the_server',
+    MediaServerCredentialsRefused() => 'media.credentials_refused',
+    MediaServerSignedOut() => 'media.signed_out_by_server',
+    NotThatMediaServer() => 'media.not_a_media_server',
+    MediaServerTooOld() => 'server.update_server',
+    PlexCodeExpired() => 'media.plex_code_expired',
+    MediaServerRefusedPlayback() => 'player.refused',
     _ => 'connection.unexpected_answer',
   };
   return catalog.has(key) ? key : 'connection.unexpected_answer';

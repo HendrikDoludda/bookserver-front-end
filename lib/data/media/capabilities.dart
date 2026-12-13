@@ -14,6 +14,10 @@ class PlayerCapabilities {
 
   /// The subtitle formats media_kit draws itself, all of them text.
   final List<String> textSubtitles;
+
+  /// The subtitle formats the player loads from a file beside the stream.
+  List<String> get subtitleFiles =>
+      textSubtitles.where((format) => format != 'mov_text').toList();
 }
 
 // What media_kit's builds for macOS and iOS, Android and Windows all decode; Linux's libmpv, the
@@ -76,8 +80,9 @@ const playerCapabilities = PlayerCapabilities(
 );
 
 /// [capabilities] as the device profile Jellyfin's `PlaybackInfo` takes: what they list plays as it
-/// is up to [maxBitrate] bits a second, the rest comes as an HLS stream, and text subtitles stay in
-/// the stream; any other subtitle Jellyfin burns into the picture.
+/// is up to [maxBitrate] bits a second, the rest comes as an HLS stream; text subtitles stay in the
+/// file played, else come as files of their own; any other subtitle Jellyfin burns into the
+/// picture.
 Map<String, Object?> jellyfinDeviceProfile(
   PlayerCapabilities capabilities, {
   required int maxBitrate,
@@ -109,6 +114,9 @@ Map<String, Object?> jellyfinDeviceProfile(
     'SubtitleProfiles': [
       for (final format in capabilities.textSubtitles)
         {'Format': format, 'Method': 'Embed'},
+      // Without these, a subtitle file beside the video, or one in an HLS stream, is burned in.
+      for (final format in capabilities.subtitleFiles)
+        {'Format': format, 'Method': 'External'},
     ],
   };
 }

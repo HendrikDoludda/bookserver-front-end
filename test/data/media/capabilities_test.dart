@@ -8,11 +8,12 @@ void main() {
     containers: ['mkv', 'mp4'],
     videoCodecs: ['h264', 'hevc'],
     audioCodecs: ['aac', 'ac3'],
-    textSubtitles: ['subrip', 'ass'],
+    textSubtitles: ['subrip', 'ass', 'mov_text'],
   );
 
   test("Jellyfin's device profile plays what the capabilities list as it is, streams the rest "
-      'over HLS, and keeps text subtitles in the stream', () {
+      'over HLS, keeps text subtitles in the stream and takes them as files too — all but '
+      "MP4's own, which no file holds", () {
     expect(jellyfinDeviceProfile(small, maxBitrate: 8000000), {
       'MaxStreamingBitrate': 8000000,
       'MaxStaticBitrate': 8000000,
@@ -37,6 +38,9 @@ void main() {
       'SubtitleProfiles': [
         {'Format': 'subrip', 'Method': 'Embed'},
         {'Format': 'ass', 'Method': 'Embed'},
+        {'Format': 'mov_text', 'Method': 'Embed'},
+        {'Format': 'subrip', 'Method': 'External'},
+        {'Format': 'ass', 'Method': 'External'},
       ],
     });
   });

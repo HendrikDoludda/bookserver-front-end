@@ -7,8 +7,12 @@ import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/device_name.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/local_routes.dart';
+import 'package:bookserver/data/media/adapters.dart';
+import 'package:bookserver/data/media/jellyfin.dart';
+import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -45,12 +49,17 @@ Future<void> main() async {
     account: account,
     root: downloadsRootFor(Platform.operatingSystem),
   )..load();
+  final mediaClient = MediaClient(
+    deviceName: await readDeviceName() ?? MediaClient.name,
+    platform: Platform.operatingSystem,
+  );
   final mediaServers = MediaServersController(
     session: session,
     account: account,
     store: SecureMediaServerStore(),
-    connect: (record) =>
-        throw UnimplementedError('No adapter for ${record.kind.name} yet.'),
+    connect: (record) => connectMediaServer(record, client, mediaClient),
+    jellyfinSignIn: JellyfinSignIn(client, mediaClient),
+    plexSignIn: PlexSignIn(client, mediaClient, allowHttp: session.allowHttp),
   )..load();
   final preferences = PreferencesController(store: FilePreferencesStore());
   await preferences.load();

@@ -8,7 +8,10 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/jellyfin.dart';
+import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -22,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_media_servers.dart';
 import 'fake_server.dart';
+import 'media_sign_in_server.dart';
 import 'memory_catalog_store.dart';
 import 'memory_media_server_store.dart';
 import 'memory_preferences_store.dart';
@@ -124,6 +128,9 @@ Future<void> chooseInUserMenu(
   await tester.tap(find.text(catalog.text(key)));
 }
 
+/// How the app names itself to media servers in tests.
+const testMediaClient = MediaClient(deviceName: 'Test Mac', platform: 'macos');
+
 /// Starts the whole app as `main()` does, on [store]'s record and [server]. The app shows [catalog]
 /// throughout, unless [followCatalog]: then [catalog] is the built-in English and the app follows
 /// the session to [server]'s catalog, whose requests the test answers. The signed-in user counts
@@ -131,7 +138,9 @@ Future<void> chooseInUserMenu(
 /// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
 /// [downloadsRoot] once the account is known; without it, downloads stay off. The account's media
 /// servers are kept in [mediaStore] and reached through [mediaAdapters]; without them, in a store
-/// of their own that starts empty. The app asks [server] for its API versions, as `main()` does,
+/// of their own that starts empty. Signing in to a media server asks [mediaSignIn], and a plex.tv
+/// code is checked each time [plexWait] completes — at once, without it. The app asks [server] for
+/// its API versions, as `main()` does,
 /// only when [checkServer]. [routes] stand in for where requests go; without them, all go to the
 /// public address.
 Future<SessionController> pumpApp(
@@ -148,6 +157,8 @@ Future<SessionController> pumpApp(
   Directory? downloadsRoot,
   MemoryMediaServerStore? mediaStore,
   FakeMediaServers? mediaAdapters,
+  MediaSignInServer? mediaSignIn,
+  Future<void> Function()? plexWait,
 }) async {
   final session = SessionController(
     store: store,
@@ -178,11 +189,19 @@ Future<SessionController> pumpApp(
     account: account,
     root: downloadsRoot == null ? null : () async => downloadsRoot,
   )..load();
+  final signIns = mediaSignIn ?? MediaSignInServer();
   final mediaServers = MediaServersController(
     session: session,
     account: account,
     store: mediaStore ?? MemoryMediaServerStore(),
     connect: (mediaAdapters ?? FakeMediaServers()).connect,
+    jellyfinSignIn: JellyfinSignIn(signIns.client, testMediaClient),
+    plexSignIn: PlexSignIn(
+      signIns.client,
+      testMediaClient,
+      allowHttp: allowHttp,
+      wait: plexWait ?? () async {},
+    ),
     // A timer still running when a test ends fails it; the fakes answer at once.
     signOutLimit: () => Completer<void>().future,
   )..load();

@@ -1,0 +1,154 @@
+import 'dart:async';
+
+import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/player/controls.dart';
+import 'package:bookserver/ui/player/media_kit_engine.dart';
+import 'package:bookserver/ui/player/player_controller.dart';
+import 'package:bookserver/ui/player/video_engine.dart';
+import 'package:bookserver/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A movie or an episode playing from [start]: the video under the player's own controls, or why
+/// it doesn't play with Try again.
+class VideoPlayerScreen extends StatefulWidget {
+  const VideoPlayerScreen({
+    super.key,
+    required this.mediaServers,
+    required this.record,
+    required this.details,
+    required this.start,
+  });
+
+  final MediaServersController mediaServers;
+
+  /// The account's record of the server the item is on.
+  final MediaServerRecord record;
+  final MediaDetails details;
+  final Duration start;
+
+  /// Makes the engine in place of media_kit's, which tests can't load.
+  @visibleForTesting
+  static VideoEngine Function()? engineForTests;
+
+  @override
+  State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
+}
+
+class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
+  late final PlayerController _player = PlayerController(
+    mediaServers: widget.mediaServers,
+    recordId: widget.record.id,
+    details: widget.details,
+    engine: (VideoPlayerScreen.engineForTests ?? MediaKitEngine.new)(),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_player.start(widget.start));
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.details.item;
+    final episode = item.kind == MediaItemKind.episode;
+    final title = episode ? item.showTitle ?? item.title : item.title;
+    final subheading = episode ? episodeTitle(context, item) : null;
+    return Theme(
+      data: darkTheme,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: ListenableBuilder(
+          listenable: _player,
+          builder: (context, _) => switch (_player.problem) {
+            final problem? => _Problem(
+              title: title,
+              problem: problem,
+              onRetry: _player.retry,
+            ),
+            null => _player.engine.view(
+              (view) => PlayerControls(
+                player: _player,
+                view: view,
+                title: title,
+                subheading: subheading,
+              ),
+            ),
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Why the item doesn't play, with Try again unless the server ended the sign-in.
+class _Problem extends StatelessWidget {
+  const _Problem({
+    required this.title,
+    required this.problem,
+    required this.onRetry,
+  });
+
+  final String title;
+  final Exception problem;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = switch (problem) {
+      PlayerFailed() => context.t('player.failed'),
+      _ => context.t(errorTextKey(problem, CatalogScope.of(context))),
+    };
+    return SafeArea(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const BackButton(),
+              const SizedBox(width: Spacing.small),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(Spacing.large),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(text, textAlign: TextAlign.center),
+                    if (problem is! MediaServerSignedOut) ...[
+                      const SizedBox(height: Spacing.medium),
+                      FilledButton(
+                        onPressed: onRetry,
+                        child: Text(context.t('player.retry')),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,4 +1,8 @@
+import 'dart:math';
+
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 /// The kinds of media server the app plays from.
 enum MediaServerKind { plex, jellyfin, emby }
@@ -85,6 +89,33 @@ class MediaServerRecord {
   /// A Plex account's own token, which only plex.tv gets; null for the other kinds.
   final String? accountToken;
 
+  /// Whether the record holds a sign-in.
+  bool get signedIn => token != null;
+
+  /// The record under the id [id].
+  MediaServerRecord withId(String id) => MediaServerRecord(
+    id: id,
+    kind: kind,
+    name: name,
+    serverId: serverId,
+    addresses: addresses,
+    deviceId: deviceId,
+    userId: userId,
+    token: token,
+    accountToken: accountToken,
+  );
+
+  /// The record kept without its sign-in.
+  MediaServerRecord signedOut() => MediaServerRecord(
+    id: id,
+    kind: kind,
+    name: name,
+    serverId: serverId,
+    addresses: addresses,
+    deviceId: deviceId,
+    userId: userId,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind.name,
@@ -98,12 +129,141 @@ class MediaServerRecord {
   };
 }
 
-/// A media server, as the adapter for its kind talks to it.
+/// A media server, as the adapter for its kind talks to it with its record's sign-in.
+///
+/// Every call throws `ConnectionException` when the server doesn't answer, [MediaServerSignedOut]
+/// when it no longer takes the sign-in, and `FormatException` for an answer it can't read.
 abstract interface class MediaServer {
-  /// Ends the record's session on the server. Throws `ConnectionException` when the server doesn't
-  /// answer.
+  /// The libraries of movies and of shows, in the server's order.
+  Future<List<MediaLibrary>> libraries();
+
+  /// A library's movies or shows, by name.
+  Future<List<MediaItem>> items(MediaLibrary library);
+
+  /// A show's seasons, in order.
+  Future<List<MediaItem>> seasons(MediaItem show);
+
+  /// A season's episodes, in order.
+  Future<List<MediaItem>> episodes(MediaItem season);
+
+  /// A movie's or an episode's details, with the user's place as the server holds it now.
+  Future<MediaDetails> details(MediaItem item);
+
+  /// A new session playing [item]: its file as it is when the player plays it and it fits under
+  /// [maxBitrate] bits a second — any bitrate when null — else a stream the server converts.
+  /// [audioIndex] and [subtitleIndex] ask for a track by the server's number, which a stream then
+  /// carries — of the version [sourceId], the one an earlier session played, since the numbers are
+  /// its own; without them it has the server's choice and no subtitle in the picture. [start] is
+  /// where the player opens it. Throws [MediaServerRefusedPlayback] when the server won't play it
+  /// for the app.
+  Future<Playback> playback(
+    MediaItem item, {
+    int? maxBitrate,
+    int? audioIndex,
+    int? subtitleIndex,
+    String? sourceId,
+    Duration start = Duration.zero,
+  });
+
+  /// Tells the server that [playback] reached [position], with [event].
+  Future<void> report(
+    Playback playback,
+    PlaybackEvent event,
+    Duration position,
+  );
+
+  /// Ends the server's conversion for [playback].
+  Future<void> stopTranscode(Playback playback);
+
+  /// Opens [path] of [playback] — its stream, or a file beside it such as a subtitle — as the
+  /// player asks for it: a GET or a HEAD, for the [range] of bytes it wants. The answer comes back
+  /// as soon as it starts, its body still on its way, whatever its status but a redirect;
+  /// completing [abort] drops it.
+  Future<http.StreamedResponse> fetch(
+    Playback playback,
+    String method,
+    String path, {
+    String? range,
+    Future<void>? abort,
+  });
+
+  /// The picture at [path] — as a library or an item names it — at least [width] pixels wide
+  /// where the server has it that large.
+  Future<Uint8List> image(String path, {required int width});
+
+  /// Ends the record's session on the server.
   Future<void> signOut();
 }
+
+/// How the app names itself to media servers, which show it among their sessions and devices.
+@immutable
+class MediaClient {
+  const MediaClient({required this.deviceName, required this.platform});
+
+  static const name = 'Bookserver';
+  static const version = '1.0.0';
+
+  /// The device's own name, as its user gave it.
+  final String deviceName;
+
+  /// The operating system, as `Platform.operatingSystem` names it.
+  final String platform;
+}
+
+/// The media server refused the username or the password.
+class MediaServerCredentialsRefused implements Exception {
+  const MediaServerCredentialsRefused();
+
+  @override
+  String toString() => 'MediaServerCredentialsRefused()';
+}
+
+/// The media server no longer takes the record's sign-in.
+class MediaServerSignedOut implements Exception {
+  const MediaServerSignedOut();
+
+  @override
+  String toString() => 'MediaServerSignedOut()';
+}
+
+/// What answers at the address isn't the media server asked for: another kind, another server,
+/// or none at all.
+class NotThatMediaServer implements Exception {
+  const NotThatMediaServer();
+
+  @override
+  String toString() => 'NotThatMediaServer()';
+}
+
+/// The media server is older than the oldest version the app plays from.
+class MediaServerTooOld implements Exception {
+  const MediaServerTooOld(this.version);
+
+  final String version;
+
+  @override
+  String toString() => 'MediaServerTooOld($version)';
+}
+
+/// The media server won't play the item for the app.
+class MediaServerRefusedPlayback implements Exception {
+  const MediaServerRefusedPlayback(this.reason);
+
+  /// The server's own word for why, such as `NotAllowed`, when it gave one.
+  final String? reason;
+
+  @override
+  String toString() => 'MediaServerRefusedPlayback($reason)';
+}
+
+final _random = Random.secure();
+
+/// A new random id: 16 bytes as hex, as the app's own record ids and the device ids it signs in
+/// to a media server with are.
+String newMediaId() => [
+  for (var i = 0; i < 16; i++)
+    _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+].join();
 
 bool _isOrigin(Uri? address) =>
     address != null &&

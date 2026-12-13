@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -11,6 +14,8 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/library_menu.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/media/media_library_screen.dart';
+import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
@@ -23,7 +28,8 @@ import 'package:material_ui/material_ui.dart';
 /// of — then the server's libraries, each showing how much of it the user has read, and a search
 /// across them. A long press on a library offers the user's reading mode for its series, and an
 /// admin to edit it. When the libraries don't load, the books downloaded to the device stay in
-/// reach, under why and Reload.
+/// reach, under why and Reload. The account's media servers follow, a section each, whatever
+/// became of the book server's libraries.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -31,12 +37,14 @@ class HomeScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
   });
 
   final SessionController session;
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -48,6 +56,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Whether a screen lies over this one.
   var _covered = false;
+
+  /// The libraries the book server last gave, for the sidebar of a media server's library.
+  var _bookLibraries = const <Library>[];
 
   @override
   void didChangeDependencies() {
@@ -72,43 +83,194 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Why the libraries didn't load and [reload], above the Downloads card while the account has
-  /// books downloaded.
+  /// books downloaded, and above the media servers' sections.
   Widget _offline(BuildContext context, String text, Widget reload) =>
       ListenableBuilder(
-        listenable: widget.downloads,
+        listenable: Listenable.merge([widget.downloads, widget.mediaServers]),
         builder: (context, _) {
           final color = Theme.of(context).colorScheme.error;
-          if (widget.downloads.count == 0) {
+          final downloaded = widget.downloads.count > 0;
+          final withMedia = widget.mediaServers.servers.isNotEmpty;
+          if (!downloaded && !withMedia) {
             return Notice(text: text, color: color, action: reload);
           }
-          return CoverGrid(
-            header: Column(
-              spacing: Spacing.medium,
-              children: [
-                Text(
-                  text,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: color),
-                ),
-                reload,
-              ],
+          final failure = Column(
+            spacing: Spacing.medium,
+            children: [
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: color),
+              ),
+              reload,
+            ],
+          );
+          if (!withMedia) {
+            return CoverGrid(
+              header: failure,
+              itemCount: 1,
+              itemBuilder: (context, _) => _downloadsCard(context),
+            );
+          }
+          final padding = coverPagePadding(context);
+          return _withMediaSections(context, [
+            SliverPadding(
+              padding: padding.copyWith(bottom: 0),
+              sliver: SliverToBoxAdapter(child: failure),
             ),
-            itemCount: 1,
-            itemBuilder: (context, _) => CoverCard(
-              cover: ShortcutCover(icon: Shortcut.downloads.icon),
-              name: Shortcut.downloads.title(context),
-              onTap: () => _open(
-                DownloadsScreen(
-                  session: widget.session,
-                  catalogs: widget.catalogs,
-                  account: widget.account,
-                  downloads: widget.downloads,
+            if (downloaded)
+              SliverPadding(
+                padding: padding.copyWith(top: Spacing.large, bottom: 0),
+                sliver: SliverCoverGrid(
+                  itemCount: 1,
+                  itemBuilder: (context, _) => _downloadsCard(context),
                 ),
               ),
-            ),
-          );
+          ]);
         },
       );
+
+  Widget _downloadsCard(BuildContext context) => CoverCard(
+    cover: ShortcutCover(icon: Shortcut.downloads.icon),
+    name: Shortcut.downloads.title(context),
+    onTap: () => _open(
+      DownloadsScreen(
+        session: widget.session,
+        catalogs: widget.catalogs,
+        account: widget.account,
+        downloads: widget.downloads,
+        mediaServers: widget.mediaServers,
+      ),
+    ),
+  );
+
+  /// The libraries as a page of their own, [libraries] the book server's: the shortcuts and its
+  /// libraries' cards, or the text that it has none; the media servers' sections after them.
+  Widget _libraries(BuildContext context, List<Library> libraries) =>
+      ListenableBuilder(
+        listenable: widget.mediaServers,
+        builder: (context, _) {
+          final withMedia = widget.mediaServers.servers.isNotEmpty;
+          final count = libraries.isEmpty
+              ? 0
+              : Shortcut.values.length + libraries.length;
+          Widget card(BuildContext context, int index) =>
+              _card(context, libraries, index);
+          if (!withMedia) {
+            return libraries.isEmpty
+                ? Notice(text: context.t('home.empty'))
+                : CoverGrid(
+                    itemCount: count,
+                    withDetail: true,
+                    itemBuilder: card,
+                  );
+          }
+          final padding = coverPagePadding(context);
+          return _withMediaSections(context, [
+            SliverPadding(
+              padding: padding.copyWith(bottom: 0),
+              sliver: libraries.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: Text(
+                        context.t('home.empty'),
+                        textAlign: TextAlign.center,
+                      ),
+                    )
+                  : SliverCoverGrid(
+                      itemCount: count,
+                      withDetail: true,
+                      itemBuilder: card,
+                    ),
+            ),
+          ]);
+        },
+      );
+
+  /// The card at [index] of the book server's grid: a shortcut, then each of [libraries].
+  Widget _card(BuildContext context, List<Library> libraries, int index) {
+    if (index < Shortcut.values.length) {
+      final shortcut = Shortcut.values[index];
+      return CoverCard(
+        cover: ShortcutCover(icon: shortcut.icon),
+        name: shortcut.title(context),
+        onTap: () => _open(
+          shortcut.screen(
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            mediaServers: widget.mediaServers,
+            libraries: libraries,
+          ),
+        ),
+      );
+    }
+    final library = libraries[index - Shortcut.values.length];
+    final read = finishedShare(library.finishedCount, library.bookCount);
+    // The grid builds every card in its own context: the menu needs the card's.
+    return Builder(
+      builder: (cardContext) => CoverCard(
+        cover: Cover(
+          session: widget.session,
+          kind: CoverKind.library,
+          id: library.id,
+        ),
+        name: library.name,
+        detail: context.plural('browse.series_count', library.seriesCount),
+        progress: read.progress,
+        finished: read.finished,
+        onTap: () => _open(
+          SeriesScreen(
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            mediaServers: widget.mediaServers,
+            library: library,
+            libraries: libraries,
+          ),
+        ),
+        // A saved edit loads the libraries again by itself, as this screen comes back on
+        // top; a new mode does once the server has it.
+        onLongPress: () => offerLibraryMenu(
+          cardContext,
+          widget.session,
+          library,
+          isAdmin: widget.account.isAdmin,
+          onModeChanged: () => _reloads.value++,
+        ),
+      ),
+    );
+  }
+
+  /// [book], the book server's part of the page, then the media servers' sections.
+  Widget _withMediaSections(BuildContext context, List<Widget> book) =>
+      CustomScrollView(
+        slivers: [
+          ...book,
+          MediaSections(
+            session: widget.session,
+            mediaServers: widget.mediaServers,
+            onOpen: _openMedia,
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: coverPagePadding(context).bottom),
+          ),
+        ],
+      );
+
+  void _openMedia(MediaServerRecord record, MediaLibrary library) => _open(
+    MediaLibraryScreen(
+      session: widget.session,
+      catalogs: widget.catalogs,
+      account: widget.account,
+      downloads: widget.downloads,
+      mediaServers: widget.mediaServers,
+      record: record,
+      library: library,
+      libraries: _bookLibraries,
+    ),
+  );
 
   void _open(Widget screen) =>
       Navigator.of(context)
@@ -123,12 +285,15 @@ class _HomeScreenState extends State<HomeScreen> {
       reloadKey: 'home.reload',
       reloadOn: _reloads,
       load: () async {
+        unawaited(widget.mediaServers.loadLibraries());
         final libraries = await session.authorized(
           (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
         );
+        _bookLibraries = libraries;
         unawaited(widget.downloads.sendWaiting());
         return libraries;
       },
+      buildEmpty: true,
       failureBuilder: _offline,
       actions: [
         IconButton(
@@ -140,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+              mediaServers: widget.mediaServers,
             ),
           ),
         ),
@@ -148,68 +314,10 @@ class _HomeScreenState extends State<HomeScreen> {
           catalogs: widget.catalogs,
           account: widget.account,
           downloads: widget.downloads,
+          mediaServers: widget.mediaServers,
         ),
       ],
-      builder: (context, libraries) => CoverGrid(
-        itemCount: Shortcut.values.length + libraries.length,
-        withDetail: true,
-        itemBuilder: (context, index) {
-          if (index < Shortcut.values.length) {
-            final shortcut = Shortcut.values[index];
-            return CoverCard(
-              cover: ShortcutCover(icon: shortcut.icon),
-              name: shortcut.title(context),
-              onTap: () => _open(
-                shortcut.screen(
-                  session: session,
-                  catalogs: widget.catalogs,
-                  account: widget.account,
-                  downloads: widget.downloads,
-                  libraries: libraries,
-                ),
-              ),
-            );
-          }
-          final library = libraries[index - Shortcut.values.length];
-          final read = finishedShare(library.finishedCount, library.bookCount);
-          // The grid builds every card in its own context: the menu needs the card's.
-          return Builder(
-            builder: (cardContext) => CoverCard(
-              cover: Cover(
-                session: session,
-                kind: CoverKind.library,
-                id: library.id,
-              ),
-              name: library.name,
-              detail: context.plural(
-                'browse.series_count',
-                library.seriesCount,
-              ),
-              progress: read.progress,
-              finished: read.finished,
-              onTap: () => _open(
-                SeriesScreen(
-                  session: session,
-                  catalogs: widget.catalogs,
-                  account: widget.account,
-                  downloads: widget.downloads,
-                  library: library,
-                  libraries: libraries,
-                ),
-              ),
-              // A saved edit loads the libraries again by itself, as this screen comes back on
-              // top; a new mode does once the server has it.
-              onLongPress: () => offerLibraryMenu(
-                cardContext,
-                session,
-                library,
-                isAdmin: widget.account.isAdmin,
-                onModeChanged: () => _reloads.value++,
-              ),
-            ),
-          );
-        },
-      ),
+      builder: _libraries,
     );
   }
 }

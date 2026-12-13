@@ -8,7 +8,9 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'fake_media_servers.dart';
 import 'fake_server.dart';
+import 'memory_media_server_store.dart';
 import 'memory_session_store.dart';
 import 'screens.dart';
 
@@ -177,7 +179,8 @@ List<File> downloadedBooks(Directory root) => [
 ];
 
 /// Starts the app signed in to [server] as its member — on [store]'s record if given — its
-/// downloads kept in [root], and waits until they are known.
+/// downloads kept in [root], and waits until they are known. Its media servers are as
+/// [pumpApp] keeps them.
 Future<DownloadsController> pumpAppWithDownloads(
   WidgetTester tester, {
   required Catalog catalog,
@@ -185,6 +188,8 @@ Future<DownloadsController> pumpAppWithDownloads(
   required Directory root,
   MemorySessionStore? store,
   AddressRoutes? routes,
+  MemoryMediaServerStore? mediaStore,
+  FakeMediaServers? mediaAdapters,
 }) async {
   await pumpApp(
     tester,
@@ -194,6 +199,8 @@ Future<DownloadsController> pumpAppWithDownloads(
     routes: routes,
     followAccount: true,
     downloadsRoot: root,
+    mediaStore: mediaStore,
+    mediaAdapters: mediaAdapters,
   );
   await tester.pumpAndSettle();
   final downloads = downloadsOf(tester);

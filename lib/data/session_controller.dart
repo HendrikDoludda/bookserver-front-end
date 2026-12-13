@@ -99,6 +99,9 @@ class SessionController extends ChangeNotifier {
 
   SessionStage get stage => _stage;
 
+  /// Whether an `http://` address counts beyond the device's own, as in a debug build.
+  bool get allowHttp => _allowHttp;
+
   /// Tells its listeners whenever the server refuses a call because of the user's role
   /// (403 `forbidden`): an admin may have been made a member since signing in.
   Listenable get refusals => _refusals;

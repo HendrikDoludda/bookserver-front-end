@@ -1,0 +1,111 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Media": [
+          {
+            "Part": [
+              {
+                "Stream": [
+                  {
+                    "bitDepth": 8,
+                    "bitrate": 200,
+                    "codec": "h264",
+                    "decision": "transcode",
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD (H.264)",
+                    "frameRate": 24.0,
+                    "height": 360,
+                    "id": "1",
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "location": "segments-av",
+                    "streamType": 1,
+                    "width": 640
+                  },
+                  {
+                    "audioChannelLayout": "mono",
+                    "bitrateMode": "cbr",
+                    "channels": 1,
+                    "codec": "aac",
+                    "decision": "copy",
+                    "default": true,
+                    "displayTitle": "English (AAC Mono)",
+                    "extendedDisplayTitle": "English (AAC Mono)",
+                    "id": "2",
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "location": "segments-av",
+                    "profile": "lc",
+                    "samplingRate": 44100,
+                    "selected": true,
+                    "streamType": 2
+                  }
+                ],
+                "audioProfile": "lc",
+                "bitrate": 200,
+                "container": "mpegts",
+                "decision": "transcode",
+                "duration": 360023,
+                "height": 360,
+                "id": "1",
+                "protocol": "hls",
+                "selected": true,
+                "videoProfile": "high",
+                "width": 640
+              }
+            ],
+            "audioChannels": 1,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 200,
+            "container": "mpegts",
+            "duration": 360023,
+            "height": 360,
+            "id": "1",
+            "protocol": "hls",
+            "selected": true,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "SD",
+            "width": 640
+          }
+        ],
+        "addedAt": 1797108512,
+        "art": "/library/metadata/1/art/1797109791",
+        "createdAtAccuracy": "epoch",
+        "createdAtTZOffset": "0",
+        "duration": 360023,
+        "guid": "tv.plex.agents.none://1",
+        "key": "/library/metadata/1",
+        "lastViewedAt": 1797110732,
+        "librarySectionID": "1",
+        "librarySectionKey": "/library/sections/1",
+        "librarySectionTitle": "Films",
+        "ratingKey": "1",
+        "subtype": "clip",
+        "thumb": "/library/metadata/1/thumb/1797109791",
+        "title": "Morning Light (2001)",
+        "type": "movie",
+        "updatedAt": 1797109791,
+        "viewOffset": 80000
+      }
+    ],
+    "allowSync": "1",
+    "directPlayDecisionCode": 3000,
+    "directPlayDecisionText": "App cannot direct play this item. Direct play is disabled.",
+    "generalDecisionCode": 1001,
+    "generalDecisionText": "Direct play not available; Conversion OK.",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": "1",
+    "librarySectionTitle": "Films",
+    "librarySectionUUID": "7ec11624-67b7-41b2-bc8a-57630cb5a6b3",
+    "resourceSession": "eeea8e1e7bf8d679b33fdf843d6d715b",
+    "size": 1,
+    "transcodeDecisionCode": 1001,
+    "transcodeDecisionText": "Direct play not available; Conversion OK."
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -38,6 +39,7 @@ class SearchScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.mediaServers,
     this.libraries,
   });
 
@@ -45,6 +47,7 @@ class SearchScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final MediaServersController mediaServers;
 
   /// The libraries the screen it was opened from loaded; without them, they load when a series is
   /// opened.
@@ -141,6 +144,7 @@ class _SearchScreenState extends State<SearchScreen> {
       catalogs: widget.catalogs,
       account: widget.account,
       downloads: widget.downloads,
+      mediaServers: widget.mediaServers,
       series: series,
       libraries: _libraries,
     );
@@ -175,6 +179,7 @@ class _SearchScreenState extends State<SearchScreen> {
             catalogs: widget.catalogs,
             account: widget.account,
             downloads: widget.downloads,
+            mediaServers: widget.mediaServers,
           ),
         ],
       ),

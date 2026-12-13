@@ -17,6 +17,10 @@ const _notTheApps = {
   'lib/ui/readers/fixed_layout_page.dart': [
     'const _paper = Color(0xFFFFFFFF);',
   ],
+  // A video plays on black, the bars beside a picture of another shape included.
+  'lib/ui/player/video_player_screen.dart': ['backgroundColor: Colors.black,'],
+  // The shade that keeps the controls readable over any picture.
+  'lib/ui/player/controls.dart': ['Color(0x99000000),', 'Color(0x00000000),'],
   // An EPUB's own colours, read from its stylesheets.
   'lib/data/epub_layout.dart': [
     'this.color = const Color(0xFF000000),',

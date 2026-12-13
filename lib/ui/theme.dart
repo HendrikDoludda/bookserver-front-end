@@ -58,6 +58,18 @@ abstract final class Covers {
   // 48 high at the covers' shape: it fits a one-line list tile, which is 56 high.
   static const double thumbnailWidth = 32;
 
+  /// The shape of a video's picture, such as an episode's.
+  static const double videoAspectRatio = 16 / 9;
+
+  // An episode's picture in its row: 90 high, about two lines of title and the length under them,
+  // and it leaves the title most of a phone's width.
+  static const double stillWidth = 160;
+
+  // A movie's poster and an episode's picture on their own screen: large enough to recognise, small
+  // enough to leave the title and Play in view on a phone.
+  static const double detailPosterWidth = 240;
+  static const double detailStillWidth = 480;
+
   // Big enough to tell two editions' covers apart; 96 high, about a found entry's lines of text.
   static const double candidateWidth = 64;
 
