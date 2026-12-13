@@ -1,0 +1,567 @@
+{
+  "BackdropImageTags": [
+    "e0b06383c5bca8b37b01538ff2bd60f6_639327539609896565"
+  ],
+  "Bitrate": 794837,
+  "CanDelete": false,
+  "CanDownload": true,
+  "Chapters": [
+    {
+      "ChapterIndex": 0,
+      "ImageTag": "93a58fe90f51bc1dfeb3f5f799c6616b_0",
+      "MarkerType": "Chapter",
+      "Name": "The Cemetery",
+      "StartPositionTicks": 0
+    },
+    {
+      "ChapterIndex": 1,
+      "ImageTag": "bea8d5df43a80b2a859ff5623dad305e_0",
+      "MarkerType": "Chapter",
+      "Name": "The Farmhouse",
+      "StartPositionTicks": 1000000000
+    },
+    {
+      "ChapterIndex": 2,
+      "ImageTag": "9d3e0636595d9145d7702c428763eefe_0",
+      "MarkerType": "Chapter",
+      "Name": "Dawn",
+      "StartPositionTicks": 2000000000
+    }
+  ],
+  "CommunityRating": 7.8,
+  "Container": "mkv",
+  "CriticRating": 95,
+  "DateCreated": "2026-12-13T10:17:34.0000000Z",
+  "DateModified": "2026-12-13T10:25:03.0000000Z",
+  "DisplayPreferencesId": "dbf7709c41faaa746463d67978eb863d",
+  "Etag": "ee83c7744cea8b4a00d4e73b16fb3c1c",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0063350"
+    },
+    {
+      "Name": "TheMovieDb",
+      "Url": "https://www.themoviedb.org/movie/10331"
+    },
+    {
+      "Name": "Trakt",
+      "Url": "https://trakt.tv/search/tmdb/10331?id_type=movie"
+    }
+  ],
+  "FileName": "Night of the Living Dead (1968).mkv",
+  "ForcedSortName": "Night of the Living Dead",
+  "GenreItems": [
+    {
+      "Id": 74,
+      "Name": "Horror"
+    },
+    {
+      "Id": 75,
+      "Name": "Science Fiction"
+    }
+  ],
+  "Genres": [
+    "Horror",
+    "Science Fiction"
+  ],
+  "Height": 720,
+  "Id": "33",
+  "ImageTags": {
+    "Logo": "c295582a77428e0503a40975061f5dea_639327539609870828",
+    "Primary": "8250452551f3b66f2e6a968a010c3a19_639327539609864990",
+    "Thumb": "5306e500f7f9d8a6478c39b0eca80265_639327539609871871"
+  },
+  "IsFolder": false,
+  "LocalTrailerCount": 0,
+  "LockData": false,
+  "LockedFields": [],
+  "MediaSources": [
+    {
+      "AddApiKeyToDirectStreamUrl": false,
+      "Bitrate": 794837,
+      "Chapters": [
+        {
+          "ChapterIndex": 0,
+          "ImageTag": "93a58fe90f51bc1dfeb3f5f799c6616b_0",
+          "MarkerType": "Chapter",
+          "Name": "The Cemetery",
+          "StartPositionTicks": 0
+        },
+        {
+          "ChapterIndex": 1,
+          "ImageTag": "bea8d5df43a80b2a859ff5623dad305e_0",
+          "MarkerType": "Chapter",
+          "Name": "The Farmhouse",
+          "StartPositionTicks": 1000000000
+        },
+        {
+          "ChapterIndex": 2,
+          "ImageTag": "9d3e0636595d9145d7702c428763eefe_0",
+          "MarkerType": "Chapter",
+          "Name": "Dawn",
+          "StartPositionTicks": 2000000000
+        }
+      ],
+      "Container": "mkv",
+      "DefaultAudioStreamIndex": 1,
+      "DefaultSubtitleStreamIndex": 4,
+      "Formats": [],
+      "HasMixedProtocols": false,
+      "Id": "mediasource_33",
+      "IsInfiniteStream": false,
+      "IsRemote": false,
+      "ItemId": "33",
+      "MediaStreams": [
+        {
+          "AspectRatio": "16:9",
+          "AttachmentSize": 0,
+          "AverageFrameRate": 24,
+          "BitDepth": 8,
+          "BitRate": 794837,
+          "Codec": "h264",
+          "DisplayTitle": "720p H264",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Height": 720,
+          "Index": 0,
+          "IsAnamorphic": false,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": false,
+          "Level": 31,
+          "NalLengthSize": "4",
+          "PixelFormat": "yuv420p",
+          "Profile": "High",
+          "Protocol": "File",
+          "RealFrameRate": 24,
+          "RefFrames": 1,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Video",
+          "VideoRange": "SDR",
+          "Width": 1280
+        },
+        {
+          "AttachmentSize": 0,
+          "BitRate": 192000,
+          "ChannelLayout": "stereo",
+          "Channels": 2,
+          "Codec": "aac",
+          "DisplayLanguage": "English",
+          "DisplayTitle": "English AAC stereo (Default)",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 1,
+          "IsDefault": true,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": false,
+          "Language": "eng",
+          "Profile": "LC",
+          "Protocol": "File",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio"
+        },
+        {
+          "AttachmentSize": 0,
+          "BitRate": 192000,
+          "ChannelLayout": "5.1",
+          "Channels": 6,
+          "Codec": "ac3",
+          "DisplayLanguage": "German",
+          "DisplayTitle": "German AC3 5.1",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 2,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": false,
+          "Language": "deu",
+          "Protocol": "File",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio"
+        },
+        {
+          "AttachmentSize": 0,
+          "Codec": "subrip",
+          "DisplayLanguage": "English",
+          "DisplayTitle": "English (SUBRIP)",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 3,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "Protocol": "File",
+          "SubtitleLocationType": "InternalStream",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle"
+        },
+        {
+          "AttachmentSize": 0,
+          "Codec": "subrip",
+          "DisplayLanguage": "English",
+          "DisplayTitle": "English (Forced SUBRIP)",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 4,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": true,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "Protocol": "File",
+          "SubtitleLocationType": "InternalStream",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle"
+        },
+        {
+          "AttachmentSize": 0,
+          "Codec": "subrip",
+          "DisplayLanguage": "German",
+          "DisplayTitle": "German (SUBRIP)",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 5,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": true,
+          "Language": "deu",
+          "Protocol": "File",
+          "SubtitleLocationType": "InternalStream",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle"
+        }
+      ],
+      "MimeType": "video/x-matroska",
+      "Name": "Night of the Living Dead (1968)",
+      "Path": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+      "Protocol": "File",
+      "ReadAtNativeFramerate": false,
+      "RequiredHttpHeaders": {},
+      "RequiresClosing": false,
+      "RequiresLooping": false,
+      "RequiresOpening": false,
+      "RunTimeTicks": 3000210000,
+      "Size": 29808479,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsProbing": true,
+      "SupportsTranscoding": true,
+      "Type": "Default"
+    }
+  ],
+  "MediaStreams": [
+    {
+      "AspectRatio": "16:9",
+      "AttachmentSize": 0,
+      "AverageFrameRate": 24,
+      "BitDepth": 8,
+      "BitRate": 794837,
+      "Codec": "h264",
+      "DisplayTitle": "720p H264",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Height": 720,
+      "Index": 0,
+      "IsAnamorphic": false,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": false,
+      "Level": 31,
+      "NalLengthSize": "4",
+      "PixelFormat": "yuv420p",
+      "Profile": "High",
+      "Protocol": "File",
+      "RealFrameRate": 24,
+      "RefFrames": 1,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Video",
+      "VideoRange": "SDR",
+      "Width": 1280
+    },
+    {
+      "AttachmentSize": 0,
+      "BitRate": 192000,
+      "ChannelLayout": "stereo",
+      "Channels": 2,
+      "Codec": "aac",
+      "DisplayLanguage": "English",
+      "DisplayTitle": "English AAC stereo (Default)",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 1,
+      "IsDefault": true,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": false,
+      "Language": "eng",
+      "Profile": "LC",
+      "Protocol": "File",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio"
+    },
+    {
+      "AttachmentSize": 0,
+      "BitRate": 192000,
+      "ChannelLayout": "5.1",
+      "Channels": 6,
+      "Codec": "ac3",
+      "DisplayLanguage": "German",
+      "DisplayTitle": "German AC3 5.1",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 2,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": false,
+      "Language": "deu",
+      "Protocol": "File",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio"
+    },
+    {
+      "AttachmentSize": 0,
+      "Codec": "subrip",
+      "DisplayLanguage": "English",
+      "DisplayTitle": "English (SUBRIP)",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 3,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "Protocol": "File",
+      "SubtitleLocationType": "InternalStream",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle"
+    },
+    {
+      "AttachmentSize": 0,
+      "Codec": "subrip",
+      "DisplayLanguage": "English",
+      "DisplayTitle": "English (Forced SUBRIP)",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 4,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": true,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "Protocol": "File",
+      "SubtitleLocationType": "InternalStream",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle"
+    },
+    {
+      "AttachmentSize": 0,
+      "Codec": "subrip",
+      "DisplayLanguage": "German",
+      "DisplayTitle": "German (SUBRIP)",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 5,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": true,
+      "Language": "deu",
+      "Protocol": "File",
+      "SubtitleLocationType": "InternalStream",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle"
+    }
+  ],
+  "MediaType": "Video",
+  "MimeType": "video/x-matroska",
+  "Name": "Night of the Living Dead",
+  "OfficialRating": "NR",
+  "OriginalTitle": "Night of the Living Dead",
+  "Overview": "Overview 1.",
+  "ParentId": "31",
+  "PartCount": 1,
+  "Path": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+  "People": [
+    {
+      "Id": "35",
+      "Name": "Person 1",
+      "PrimaryImageTag": "e2bbc29311219dd3b5ae30ee82877de3_639327539609981497",
+      "Role": "Role 1",
+      "Type": "Actor"
+    },
+    {
+      "Id": "36",
+      "Name": "Person 2",
+      "PrimaryImageTag": "b73347f0f7b69c3ec544770f26a9c427_639327539610692909",
+      "Role": "Role 2",
+      "Type": "Actor"
+    },
+    {
+      "Id": "37",
+      "Name": "Person 3",
+      "PrimaryImageTag": "72dee6d4fa43127b1334fbe6ccc07c41_639327539610698741",
+      "Role": "Role 3",
+      "Type": "Actor"
+    },
+    {
+      "Id": "38",
+      "Name": "Person 4",
+      "PrimaryImageTag": "6f7c2cb40ad88257e7c02cd8dea33ad7_639327539610701248",
+      "Role": "Role 4",
+      "Type": "Actor"
+    },
+    {
+      "Id": "39",
+      "Name": "Person 5",
+      "PrimaryImageTag": "eef1bc3f6d8a746be8a007a9e62aa1b5_639327539610703719",
+      "Role": "Role 5",
+      "Type": "Actor"
+    },
+    {
+      "Id": "40",
+      "Name": "Person 6",
+      "PrimaryImageTag": "043e9e98afbe65958a391c819761823e_639327539610706813",
+      "Role": "Role 6",
+      "Type": "Actor"
+    },
+    {
+      "Id": "69",
+      "Name": "Person 7",
+      "PrimaryImageTag": "a6b06ab9e89fc5736506a0c28ad270a5_639327539610800121",
+      "Role": "Screenplay",
+      "Type": "Writer"
+    },
+    {
+      "Id": "70",
+      "Name": "Person 8",
+      "Role": "Screenplay",
+      "Type": "Writer"
+    },
+    {
+      "Id": "71",
+      "Name": "Person 9",
+      "Role": "Producer",
+      "Type": "Producer"
+    },
+    {
+      "Id": "69",
+      "Name": "Person 7",
+      "PrimaryImageTag": "a6b06ab9e89fc5736506a0c28ad270a5_639327539610800121",
+      "Role": "Director",
+      "Type": "Director"
+    },
+    {
+      "Id": "38",
+      "Name": "Person 4",
+      "PrimaryImageTag": "6f7c2cb40ad88257e7c02cd8dea33ad7_639327539610701248",
+      "Role": "Producer",
+      "Type": "Producer"
+    }
+  ],
+  "PremiereDate": "1968-10-04T00:00:00.0000000Z",
+  "PresentationUniqueKey": "p-tmdb-Movie-10331-f4432fdb4bcf4524ae243c693c39b216",
+  "PrimaryImageAspectRatio": 0.6666666666666666,
+  "ProductionLocations": [
+    "United States"
+  ],
+  "ProductionYear": 1968,
+  "ProviderIds": {
+    "Imdb": "tt0063350",
+    "Tmdb": "10331"
+  },
+  "RemoteTrailers": [
+    {
+      "Url": "https://www.youtube.com/watch?v=V5XwrRFP7Zw"
+    },
+    {
+      "Url": "https://www.youtube.com/watch?v=DIuI6T48Sj0"
+    }
+  ],
+  "RunTimeTicks": 3000210000,
+  "ServerId": "e24302b1363f4280b6849115264e1d5c",
+  "Size": 29808479,
+  "SortName": "Night of the Living Dead",
+  "Studios": [
+    {
+      "Id": 76,
+      "Name": "Image Ten"
+    }
+  ],
+  "SupportsSync": true,
+  "TagItems": [],
+  "Taglines": [
+    "Tagline 1."
+  ],
+  "Type": "Movie",
+  "UserData": {
+    "IsFavorite": false,
+    "LastPlayedDate": "2026-12-13T10:25:29.0000000Z",
+    "PlayCount": 1,
+    "PlaybackPositionTicks": 1200000000,
+    "Played": false,
+    "PlayedPercentage": 39.99720019598628
+  },
+  "Width": 1280
+}

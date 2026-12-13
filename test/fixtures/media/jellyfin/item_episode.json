@@ -1,0 +1,436 @@
+{
+  "BackdropImageTags": [],
+  "CanDelete": false,
+  "CanDownload": true,
+  "ChannelId": null,
+  "Chapters": [
+    {
+      "ImageDateModified": "2026-12-13T10:19:28.9881441Z",
+      "ImagePath": "/config/metadata/chapters/4.jpg",
+      "ImageTag": "3e921fd6981e0db04c990b1340749deb",
+      "Name": "Cold Open",
+      "StartPositionTicks": 0
+    },
+    {
+      "ImageDateModified": "2026-12-13T10:19:29.2846955Z",
+      "ImagePath": "/config/metadata/chapters/5.jpg",
+      "ImageTag": "a20d99a99dfedf8128a13e9a627eaec4",
+      "Name": "Act One",
+      "StartPositionTicks": 100000000
+    }
+  ],
+  "CommunityRating": 7.75,
+  "Container": "mkv",
+  "DateCreated": "2026-12-13T10:17:34.9791144Z",
+  "DisplayPreferencesId": "26dd4a82b00c839c498471cdba80a99c",
+  "EnableMediaSourceDisplay": true,
+  "Etag": "2763c8000abf1146b55bae241f944888",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0786437"
+    },
+    {
+      "Name": "TMDB",
+      "Url": "https://www.themoviedb.org/tv/1930/season/1/episode/2"
+    }
+  ],
+  "GenreItems": [
+    {
+      "Id": "08d31605d366d63a7a924f944b4417f1",
+      "Name": "Comedy"
+    },
+    {
+      "Id": "ccbd8d9008aab2b5e749e1cc4bc458a4",
+      "Name": "Family"
+    }
+  ],
+  "Genres": [
+    "Comedy",
+    "Family"
+  ],
+  "HasSubtitles": true,
+  "Height": 720,
+  "Id": "3a99b8067e763237ad25d3551880c80b",
+  "ImageBlurHashes": {
+    "Backdrop": {
+      "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+    },
+    "Logo": {
+      "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+    },
+    "Primary": {
+      "0a36abeebe10e8a6645a30e99efecf08": "N9Ad7f~q?b-;%Mof~q%Mt7xuxuRjxut7Rjt7ayM{",
+      "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt",
+      "8faf2761a1730f79fa60f67d6f062c18": "dNHe5+s:0KxaxvtRxYWBIojYe-WB%fRjM{ofM^R+%Mt6"
+    }
+  },
+  "ImageTags": {
+    "Primary": "0a36abeebe10e8a6645a30e99efecf08"
+  },
+  "IndexNumber": 2,
+  "IsFolder": false,
+  "IsHD": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaSources": [
+    {
+      "Bitrate": 140658,
+      "Container": "mkv",
+      "DefaultAudioStreamIndex": 1,
+      "ETag": "03dd93a5685977baa71b774b094c481b",
+      "Formats": [],
+      "GenPtsInput": false,
+      "HasSegments": false,
+      "Id": "3a99b8067e763237ad25d3551880c80b",
+      "IgnoreDts": false,
+      "IgnoreIndex": false,
+      "IsInfiniteStream": false,
+      "IsRemote": false,
+      "MediaAttachments": [],
+      "MediaStreams": [
+        {
+          "AspectRatio": "16:9",
+          "AudioSpatialFormat": "None",
+          "AverageFrameRate": 24,
+          "BitDepth": 8,
+          "Codec": "h264",
+          "ColorSpace": "bt470bg",
+          "DisplayTitle": "720p H264 SDR",
+          "Height": 720,
+          "Index": 0,
+          "IsAVC": true,
+          "IsAnamorphic": false,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": false,
+          "Level": 31,
+          "NalLengthSize": "4",
+          "PixelFormat": "yuv420p",
+          "Profile": "High",
+          "RealFrameRate": 24,
+          "RefFrames": 1,
+          "ReferenceFrameRate": 24,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Video",
+          "VideoRange": "SDR",
+          "VideoRangeType": "SDR",
+          "Width": 1280
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "BitRate": 192000,
+          "ChannelLayout": "stereo",
+          "Channels": 2,
+          "Codec": "aac",
+          "DisplayTitle": "English - AAC - Stereo",
+          "Index": 1,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": false,
+          "Language": "eng",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedLanguage": "English",
+          "LocalizedOriginal": "Original",
+          "Profile": "LC",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "Codec": "subrip",
+          "DisplayTitle": "English - SUBRIP",
+          "Index": 2,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedForced": "Forced",
+          "LocalizedHearingImpaired": "Hearing Impaired",
+          "LocalizedLanguage": "English",
+          "LocalizedUndefined": "Undefined",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        }
+      ],
+      "Name": "The Beverly Hillbillies S01E02",
+      "Path": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+      "Protocol": "File",
+      "ReadAtNativeFramerate": false,
+      "RequiredHttpHeaders": {},
+      "RequiresClosing": false,
+      "RequiresLooping": false,
+      "RequiresOpening": false,
+      "RunTimeTicks": 200210000,
+      "Size": 352016,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsProbing": true,
+      "SupportsTranscoding": true,
+      "TranscodingSubProtocol": "http",
+      "Type": "Default",
+      "UseMostCompatibleTranscodingProfile": false,
+      "VideoType": "VideoFile"
+    }
+  ],
+  "MediaStreams": [
+    {
+      "AspectRatio": "16:9",
+      "AudioSpatialFormat": "None",
+      "AverageFrameRate": 24,
+      "BitDepth": 8,
+      "Codec": "h264",
+      "ColorSpace": "bt470bg",
+      "DisplayTitle": "720p H264 SDR",
+      "Height": 720,
+      "Index": 0,
+      "IsAVC": true,
+      "IsAnamorphic": false,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": false,
+      "Level": 31,
+      "NalLengthSize": "4",
+      "PixelFormat": "yuv420p",
+      "Profile": "High",
+      "RealFrameRate": 24,
+      "RefFrames": 1,
+      "ReferenceFrameRate": 24,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Video",
+      "VideoRange": "SDR",
+      "VideoRangeType": "SDR",
+      "Width": 1280
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "BitRate": 192000,
+      "ChannelLayout": "stereo",
+      "Channels": 2,
+      "Codec": "aac",
+      "DisplayTitle": "English - AAC - Stereo",
+      "Index": 1,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": false,
+      "Language": "eng",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedLanguage": "English",
+      "LocalizedOriginal": "Original",
+      "Profile": "LC",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "Codec": "subrip",
+      "DisplayTitle": "English - SUBRIP",
+      "Index": 2,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedForced": "Forced",
+      "LocalizedHearingImpaired": "Hearing Impaired",
+      "LocalizedLanguage": "English",
+      "LocalizedUndefined": "Undefined",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    }
+  ],
+  "MediaType": "Video",
+  "Name": "Getting Settled",
+  "OfficialRating": "TV-PG",
+  "OriginalLanguage": "en",
+  "Overview": "Overview 3.",
+  "ParentBackdropImageTags": [
+    "4417ea2d606d1451adea67220dd6672e"
+  ],
+  "ParentBackdropItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+  "ParentId": "6bd81715f68784541d048d64c017e8dd",
+  "ParentIndexNumber": 1,
+  "ParentLogoImageTag": "acc883eb8c922da3225846145035ed3d",
+  "ParentLogoItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+  "ParentPrimaryImageItemId": "6bd81715f68784541d048d64c017e8dd",
+  "ParentPrimaryImageTag": "8faf2761a1730f79fa60f67d6f062c18",
+  "Path": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+  "People": [
+    {
+      "Id": "711a4e45a9fa69a3fee5aef3b84b29c6",
+      "ImageBlurHashes": {
+        "Primary": {
+          "b61c14adee3fb324c88ebcea85a1a130": "dSE.|-s=B?ks?dtSOHkE9Fx]rCR5TLVrivS1XUWBkXbw"
+        }
+      },
+      "Name": "Person 10",
+      "PrimaryImageTag": "b61c14adee3fb324c88ebcea85a1a130",
+      "Role": "Role 7",
+      "Type": "Actor"
+    },
+    {
+      "Id": "3326a5558bd5024a00c5ccf18c55d3b6",
+      "ImageBlurHashes": {
+        "Primary": {
+          "943ba4ff151819a82675c40d1bfd6679": "dYODnI-;~q~qRjRjRjWB-;RjRjof_3Rj-;-;%Moft7xu"
+        }
+      },
+      "Name": "Person 11",
+      "PrimaryImageTag": "943ba4ff151819a82675c40d1bfd6679",
+      "Role": "Role 8",
+      "Type": "Actor"
+    },
+    {
+      "Id": "abac70a8ae41f3cc319394c33a2bdcc4",
+      "ImageBlurHashes": {
+        "Primary": {
+          "8bebccbf9c8fb215d7fb5d54a4ccf4ea": "dXI}-Q~qxu?bRjM{D%RjIUWBRjRjxufQj[j[D%xuM{Rj"
+        }
+      },
+      "Name": "Person 12",
+      "PrimaryImageTag": "8bebccbf9c8fb215d7fb5d54a4ccf4ea",
+      "Role": "Role 9",
+      "Type": "Actor"
+    },
+    {
+      "Id": "24ddd339275fa5adc442e8f3b5d9b7f8",
+      "ImageBlurHashes": {
+        "Primary": {
+          "f44d43eb24de51d8376f0baa40ce5877": "dOEV+:IU9FRj%MWB%MM{00t7t7t7D%t7IUxuRjay%MWB"
+        }
+      },
+      "Name": "Person 13",
+      "PrimaryImageTag": "f44d43eb24de51d8376f0baa40ce5877",
+      "Role": "Role 10",
+      "Type": "Actor"
+    },
+    {
+      "Id": "d8931e4af602bd9b950a0285232a678d",
+      "ImageBlurHashes": {
+        "Primary": {
+          "317d3d789c53a836a5caf2dd0506798c": "dEG98G%M-:-;%M-;%L-;00-:IUM{RjozxuRjM{WB%Mt7"
+        }
+      },
+      "Name": "Person 14",
+      "PrimaryImageTag": "317d3d789c53a836a5caf2dd0506798c",
+      "Role": "Role 11",
+      "Type": "Actor"
+    },
+    {
+      "Id": "2be73d58301a89898b42046da8a0f28a",
+      "ImageBlurHashes": {
+        "Primary": {
+          "31f9c14b78ce13e0839a3759dc60e8d0": "dXH.Qbofxu~qWB-;Rj%MIU%M%MWBt7ay%MofM{offQM{"
+        }
+      },
+      "Name": "Person 15",
+      "PrimaryImageTag": "31f9c14b78ce13e0839a3759dc60e8d0",
+      "Role": "Role 12",
+      "Type": "Actor"
+    },
+    {
+      "Id": "a4e1fa0d557aaa5afe1eb3abe9409b1a",
+      "ImageBlurHashes": {
+        "Primary": {
+          "8be3d5baeeee04576b710c9203554972": "dJF={%~q~q?b?bof-;?b4nM{4nD%IUj[M{M{%Mof-;%M"
+        }
+      },
+      "Name": "Person 18",
+      "PrimaryImageTag": "8be3d5baeeee04576b710c9203554972",
+      "Role": "Director",
+      "Type": "Director"
+    },
+    {
+      "Id": "99836bb6956654f712b44bb31830c2f4",
+      "ImageBlurHashes": {
+        "Primary": {}
+      },
+      "Name": "Person 17",
+      "Role": "Writer",
+      "Type": "Writer"
+    }
+  ],
+  "PlayAccess": "Full",
+  "PremiereDate": "1962-10-03T00:00:00.0000000Z",
+  "PrimaryImageAspectRatio": 1.779372197309417,
+  "ProductionYear": 1962,
+  "ProviderIds": {
+    "Imdb": "tt0786437",
+    "Tmdb": "130423",
+    "TvRage": "174535",
+    "Tvdb": "46687"
+  },
+  "RemoteTrailers": [],
+  "RunTimeTicks": 200210000,
+  "SeasonId": "6bd81715f68784541d048d64c017e8dd",
+  "SeasonName": "Season 1",
+  "SeriesId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+  "SeriesName": "The Beverly Hillbillies",
+  "SeriesPrimaryImageTag": "524371c3cef587dc45dab31a9113263c",
+  "SeriesStudio": "CBS",
+  "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+  "SortName": "001 - 0002 - Getting Settled",
+  "SpecialFeatureCount": 0,
+  "Studios": [],
+  "Taglines": [],
+  "Tags": [],
+  "Trickplay": {},
+  "Type": "Episode",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "3a99b8067e763237ad25d3551880c80b",
+    "Key": "71471001002",
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false
+  },
+  "VideoType": "VideoFile",
+  "Width": 1280
+}

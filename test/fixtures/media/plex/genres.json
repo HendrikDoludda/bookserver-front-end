@@ -1,0 +1,34 @@
+{
+  "MediaContainer": {
+    "Directory": [
+      {
+        "fastKey": "/library/sections/3/all?genre=9",
+        "key": "9",
+        "title": "Horror",
+        "type": "genre"
+      },
+      {
+        "fastKey": "/library/sections/3/all?genre=11",
+        "key": "11",
+        "title": "Science Fiction",
+        "type": "genre"
+      },
+      {
+        "fastKey": "/library/sections/3/all?genre=10",
+        "key": "10",
+        "title": "Thriller",
+        "type": "genre"
+      }
+    ],
+    "allowSync": false,
+    "art": "/:/resources/movie-fanart.jpg",
+    "content": "secondary",
+    "identifier": "com.plexapp.plugins.library",
+    "size": 3,
+    "thumb": "/:/resources/movie.png",
+    "title1": "Classics",
+    "title2": "By Genre",
+    "viewGroup": "secondary",
+    "viewMode": 65592
+  }
+}

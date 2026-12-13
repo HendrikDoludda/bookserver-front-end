@@ -1,0 +1,234 @@
+{
+  "AirDays": [],
+  "BackdropImageTags": [
+    "4417ea2d606d1451adea67220dd6672e"
+  ],
+  "CanDelete": false,
+  "CanDownload": false,
+  "ChannelId": null,
+  "Chapters": [],
+  "ChildCount": 2,
+  "CommunityRating": 6.9,
+  "CumulativeRunTimeTicks": 15000000000,
+  "DateCreated": "2026-12-13T10:19:19.1656096Z",
+  "DateLastMediaAdded": "2026-12-13T10:17:34.9838761Z",
+  "DisplayPreferencesId": "f63033ff6886ecc7083a696cbeced1b0",
+  "EnableMediaSourceDisplay": true,
+  "EndDate": "1971-03-23T00:00:00.0000000Z",
+  "Etag": "52508b2b3c2073b6b46dd67ddb593e6d",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0055662"
+    },
+    {
+      "Name": "TMDB",
+      "Url": "https://www.themoviedb.org/tv/1930"
+    }
+  ],
+  "GenreItems": [
+    {
+      "Id": "08d31605d366d63a7a924f944b4417f1",
+      "Name": "Comedy"
+    },
+    {
+      "Id": "ccbd8d9008aab2b5e749e1cc4bc458a4",
+      "Name": "Family"
+    }
+  ],
+  "Genres": [
+    "Comedy",
+    "Family"
+  ],
+  "Id": "b0e4ded48bdbfcafb3629fc51a26db7e",
+  "ImageBlurHashes": {
+    "Backdrop": {
+      "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+    },
+    "Logo": {
+      "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+    },
+    "Primary": {
+      "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt"
+    }
+  },
+  "ImageTags": {
+    "Logo": "acc883eb8c922da3225846145035ed3d",
+    "Primary": "524371c3cef587dc45dab31a9113263c"
+  },
+  "IsFolder": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaType": "Unknown",
+  "Name": "The Beverly Hillbillies",
+  "OfficialRating": "TV-G",
+  "OriginalLanguage": "en",
+  "OriginalTitle": "The Beverly Hillbillies",
+  "Overview": "Overview 2.",
+  "ParentId": "cf0920c488f94ec1a66e18370156859c",
+  "Path": "/media/classic-shows/The Beverly Hillbillies (1962)",
+  "People": [
+    {
+      "Id": "711a4e45a9fa69a3fee5aef3b84b29c6",
+      "ImageBlurHashes": {
+        "Primary": {
+          "b61c14adee3fb324c88ebcea85a1a130": "dSE.|-s=B?ks?dtSOHkE9Fx]rCR5TLVrivS1XUWBkXbw"
+        }
+      },
+      "Name": "Person 10",
+      "PrimaryImageTag": "b61c14adee3fb324c88ebcea85a1a130",
+      "Role": "Role 7",
+      "Type": "Actor"
+    },
+    {
+      "Id": "3326a5558bd5024a00c5ccf18c55d3b6",
+      "ImageBlurHashes": {
+        "Primary": {
+          "943ba4ff151819a82675c40d1bfd6679": "dYODnI-;~q~qRjRjRjWB-;RjRjof_3Rj-;-;%Moft7xu"
+        }
+      },
+      "Name": "Person 11",
+      "PrimaryImageTag": "943ba4ff151819a82675c40d1bfd6679",
+      "Role": "Role 8",
+      "Type": "Actor"
+    },
+    {
+      "Id": "abac70a8ae41f3cc319394c33a2bdcc4",
+      "ImageBlurHashes": {
+        "Primary": {
+          "8bebccbf9c8fb215d7fb5d54a4ccf4ea": "dXI}-Q~qxu?bRjM{D%RjIUWBRjRjxufQj[j[D%xuM{Rj"
+        }
+      },
+      "Name": "Person 12",
+      "PrimaryImageTag": "8bebccbf9c8fb215d7fb5d54a4ccf4ea",
+      "Role": "Role 9",
+      "Type": "Actor"
+    },
+    {
+      "Id": "24ddd339275fa5adc442e8f3b5d9b7f8",
+      "ImageBlurHashes": {
+        "Primary": {
+          "f44d43eb24de51d8376f0baa40ce5877": "dOEV+:IU9FRj%MWB%MM{00t7t7t7D%t7IUxuRjay%MWB"
+        }
+      },
+      "Name": "Person 13",
+      "PrimaryImageTag": "f44d43eb24de51d8376f0baa40ce5877",
+      "Role": "Role 10",
+      "Type": "Actor"
+    },
+    {
+      "Id": "d8931e4af602bd9b950a0285232a678d",
+      "ImageBlurHashes": {
+        "Primary": {
+          "317d3d789c53a836a5caf2dd0506798c": "dEG98G%M-:-;%M-;%L-;00-:IUM{RjozxuRjM{WB%Mt7"
+        }
+      },
+      "Name": "Person 14",
+      "PrimaryImageTag": "317d3d789c53a836a5caf2dd0506798c",
+      "Role": "Role 11",
+      "Type": "Actor"
+    },
+    {
+      "Id": "2be73d58301a89898b42046da8a0f28a",
+      "ImageBlurHashes": {
+        "Primary": {
+          "31f9c14b78ce13e0839a3759dc60e8d0": "dXH.Qbofxu~qWB-;Rj%MIU%M%MWBt7ay%MofM{offQM{"
+        }
+      },
+      "Name": "Person 15",
+      "PrimaryImageTag": "31f9c14b78ce13e0839a3759dc60e8d0",
+      "Role": "Role 12",
+      "Type": "Actor"
+    },
+    {
+      "Id": "510bfdabe6fbf09a2557f83cb4b65d52",
+      "ImageBlurHashes": {
+        "Primary": {
+          "cca31dcb534d3e3a87142000831b6c2f": "dRJb25t7_3_300IUofRjxu-;xuM{%MRjof-;RjRjIUIU"
+        }
+      },
+      "Name": "Person 16",
+      "PrimaryImageTag": "cca31dcb534d3e3a87142000831b6c2f",
+      "Role": "Producer",
+      "Type": "Producer"
+    },
+    {
+      "Id": "99836bb6956654f712b44bb31830c2f4",
+      "ImageBlurHashes": {
+        "Primary": {}
+      },
+      "Name": "Person 17",
+      "Role": "Producer",
+      "Type": "Producer"
+    },
+    {
+      "Id": "99836bb6956654f712b44bb31830c2f4",
+      "ImageBlurHashes": {
+        "Primary": {}
+      },
+      "Name": "Person 17",
+      "Role": "",
+      "Type": "Creator"
+    }
+  ],
+  "PlayAccess": "Full",
+  "PremiereDate": "1962-09-26T00:00:00.0000000Z",
+  "PrimaryImageAspectRatio": 0.6666666666666666,
+  "ProductionYear": 1962,
+  "ProviderIds": {
+    "Imdb": "tt0055662",
+    "Tmdb": "1930",
+    "Tvdb": "71471"
+  },
+  "RecursiveItemCount": 3,
+  "RemoteTrailers": [
+    {
+      "Name": "Beverly Hillbillies CBS Color Promo",
+      "Url": "https://www.youtube.com/watch?v=bg0z2Hx-cNI"
+    }
+  ],
+  "RunTimeTicks": 15000000000,
+  "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+  "SortName": "beverly hillbillies",
+  "SpecialFeatureCount": 0,
+  "Status": "Ended",
+  "Studios": [
+    {
+      "Id": "0f59424070d17d52775061ff61a822b8",
+      "Name": "CBS"
+    },
+    {
+      "Id": "112c94aa0ba5d45196a767be38ccae26",
+      "Name": "McCadden Productions"
+    },
+    {
+      "Id": "dd087c792fe7d24b159ac14142399058",
+      "Name": "Filmways Television"
+    },
+    {
+      "Id": "1b01411fa5fb312d1b0f2f64ea1b80dd",
+      "Name": "Filmways Pictures"
+    }
+  ],
+  "Taglines": [],
+  "Tags": [
+    "wealthy",
+    "fish out of water",
+    "campy",
+    "beverly hills",
+    "sitcom"
+  ],
+  "Type": "Series",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+    "Key": "71471",
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false,
+    "PlayedPercentage": 33.33333333333333,
+    "UnplayedItemCount": 2
+  }
+}

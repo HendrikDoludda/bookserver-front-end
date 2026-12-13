@@ -1,0 +1,408 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Chapter": [
+          {
+            "endTimeOffset": 100000,
+            "filter": "thumb=4",
+            "id": 4,
+            "index": 1,
+            "startTimeOffset": 0,
+            "tag": "The Cemetery"
+          },
+          {
+            "endTimeOffset": 200000,
+            "filter": "thumb=5",
+            "id": 5,
+            "index": 2,
+            "startTimeOffset": 100000,
+            "tag": "The Farmhouse"
+          },
+          {
+            "endTimeOffset": 300000,
+            "filter": "thumb=6",
+            "id": 6,
+            "index": 3,
+            "startTimeOffset": 200000,
+            "tag": "Dawn"
+          }
+        ],
+        "CommonSenseMedia": [
+          {
+            "AgeRating": [
+              {
+                "age": 17,
+                "rating": 4,
+                "type": "official"
+              }
+            ],
+            "id": 87,
+            "oneLiner": "'60s zombie classic is still intense and gory."
+          }
+        ],
+        "Country": [
+          {
+            "filter": "country=56",
+            "id": 56,
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "filter": "director=12",
+            "id": 12,
+            "tag": "Person 11",
+            "tagKey": "5d7768253c3c2a001fbcacd0",
+            "thumb": "https://images.example.net/people/9.jpg"
+          }
+        ],
+        "Genre": [
+          {
+            "filter": "genre=9",
+            "id": 9,
+            "tag": "Horror"
+          },
+          {
+            "filter": "genre=10",
+            "id": 10,
+            "tag": "Thriller"
+          },
+          {
+            "filter": "genre=11",
+            "id": 11,
+            "tag": "Science Fiction"
+          }
+        ],
+        "Guid": [
+          {
+            "id": "imdb://tt0063350"
+          },
+          {
+            "id": "tmdb://10331"
+          },
+          {
+            "id": "tvdb://1831"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Night of the Living Dead",
+            "type": "coverPoster",
+            "url": "/library/metadata/24/thumb/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "background",
+            "url": "/library/metadata/24/art/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "clearLogo",
+            "url": "/library/metadata/24/clearLogo/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/24/squareArt/1797157166"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "Stream": [
+                  {
+                    "bitDepth": 8,
+                    "bitrate": 603,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codec": "h264",
+                    "codedHeight": 720,
+                    "codedWidth": 1280,
+                    "colorRange": "tv",
+                    "displayTitle": "720p",
+                    "extendedDisplayTitle": "720p (H.264)",
+                    "frameRate": 24.0,
+                    "hasScalingMatrix": false,
+                    "height": 720,
+                    "id": 58,
+                    "index": 0,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "level": 31,
+                    "profile": "high",
+                    "refFrames": 4,
+                    "scanType": "progressive",
+                    "streamType": 1,
+                    "width": 1280
+                  },
+                  {
+                    "audioChannelLayout": "stereo",
+                    "channels": 2,
+                    "codec": "aac",
+                    "default": true,
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)",
+                    "id": 59,
+                    "index": 1,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "profile": "lc",
+                    "samplingRate": 48000,
+                    "selected": true,
+                    "streamType": 2
+                  },
+                  {
+                    "audioChannelLayout": "5.1(side)",
+                    "bitrate": 192,
+                    "channels": 6,
+                    "codec": "ac3",
+                    "displayTitle": "Deutsch (AC3 5.1)",
+                    "extendedDisplayTitle": "Deutsch (AC3 5.1)",
+                    "id": 60,
+                    "index": 2,
+                    "language": "Deutsch",
+                    "languageCode": "deu",
+                    "languageTag": "de",
+                    "samplingRate": 48000,
+                    "streamType": 2
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "English",
+                    "extendedDisplayTitle": "English (SRT)",
+                    "id": 61,
+                    "index": 3,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "streamType": 3
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "English Forced",
+                    "extendedDisplayTitle": "English Forced (SRT)",
+                    "forced": true,
+                    "id": 62,
+                    "index": 4,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "streamType": 3
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "Deutsch",
+                    "extendedDisplayTitle": "Deutsch (SRT)",
+                    "id": 63,
+                    "index": 5,
+                    "language": "Deutsch",
+                    "languageCode": "deu",
+                    "languageTag": "de",
+                    "streamType": 3
+                  }
+                ],
+                "container": "mkv",
+                "duration": 300021,
+                "file": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+                "id": 24,
+                "key": "/library/parts/24/1797157503/file.mkv",
+                "size": 29808479,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "ac3",
+            "bitrate": 795,
+            "container": "mkv",
+            "duration": 300021,
+            "height": 720,
+            "id": 24,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Producer": [
+          {
+            "filter": "producer=54",
+            "id": 54,
+            "tag": "Person 16",
+            "tagKey": "5d77683685719b001f3a3e60",
+            "thumb": "https://images.example.net/people/10.jpg"
+          },
+          {
+            "filter": "producer=55",
+            "id": 55,
+            "tag": "Person 17",
+            "tagKey": "5d77683685719b001f3a3e61",
+            "thumb": "https://images.example.net/people/11.jpg"
+          }
+        ],
+        "Rating": [
+          {
+            "image": "imdb://image.rating",
+            "type": "audience",
+            "value": 7.8
+          },
+          {
+            "image": "rottentomatoes://image.rating.ripe",
+            "type": "critic",
+            "value": 9.5
+          },
+          {
+            "image": "rottentomatoes://image.rating.upright",
+            "type": "audience",
+            "value": 8.7
+          },
+          {
+            "image": "themoviedb://image.rating",
+            "type": "audience",
+            "value": 7.6
+          }
+        ],
+        "Review": [
+          {
+            "filter": "=57",
+            "id": 57,
+            "image": "rottentomatoes://image.review.rotten",
+            "link": "https://reviews.example.net/1",
+            "source": "Publication 1",
+            "tag": "Critic 1",
+            "text": "Review text 1."
+          },
+          {
+            "filter": "=58",
+            "id": 58,
+            "image": "rottentomatoes://image.review.fresh",
+            "link": "https://reviews.example.net/2",
+            "source": "Publication 2",
+            "tag": "Critic 2",
+            "text": "Review text 2."
+          },
+          {
+            "filter": "=59",
+            "id": 59,
+            "image": "rottentomatoes://image.review.fresh",
+            "link": "https://reviews.example.net/3",
+            "source": "Publication 3",
+            "tag": "Critic 3",
+            "text": "Review text 3."
+          }
+        ],
+        "Role": [
+          {
+            "filter": "actor=15",
+            "id": 15,
+            "role": "Role 7",
+            "tag": "Person 12",
+            "tagKey": "5d77683685719b001f3a3e63",
+            "thumb": "https://images.example.net/people/12.jpg"
+          },
+          {
+            "filter": "actor=16",
+            "id": 16,
+            "role": "Role 8",
+            "tag": "Person 13",
+            "tagKey": "5d77683685719b001f3a3e62",
+            "thumb": "https://images.example.net/people/13.jpg"
+          },
+          {
+            "filter": "actor=17",
+            "id": 17,
+            "role": "Role 9",
+            "tag": "Person 14",
+            "tagKey": "5d77683685719b001f3a3e64",
+            "thumb": "https://images.example.net/people/14.jpg"
+          },
+          {
+            "filter": "actor=18",
+            "id": 18,
+            "role": "Role 10",
+            "tag": "Person 17",
+            "tagKey": "5d77683685719b001f3a3e61",
+            "thumb": "https://images.example.net/people/11.jpg"
+          },
+          {
+            "filter": "actor=19",
+            "id": 19,
+            "role": "Role 11",
+            "tag": "Person 18",
+            "tagKey": "5d77683685719b001f3a3e66",
+            "thumb": "https://images.example.net/people/15.jpg"
+          },
+          {
+            "filter": "actor=20",
+            "id": 20,
+            "role": "Role 12",
+            "tag": "Person 19",
+            "tagKey": "5d77683685719b001f3a3e65",
+            "thumb": "https://images.example.net/people/16.jpg"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "5c1214",
+          "bottomRight": "982a2a",
+          "topLeft": "551210",
+          "topRight": "38090d"
+        },
+        "Writer": [
+          {
+            "filter": "writer=13",
+            "id": 13,
+            "tag": "Person 15",
+            "tagKey": "5d77682d54c0f0001f302818"
+          },
+          {
+            "filter": "writer=14",
+            "id": 14,
+            "tag": "Person 11",
+            "tagKey": "5d7768253c3c2a001fbcacd0",
+            "thumb": "https://images.example.net/people/9.jpg"
+          }
+        ],
+        "addedAt": 1797157054,
+        "art": "/library/metadata/24/art/1797157166",
+        "audienceRating": 8.7,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "chapterSource": "media",
+        "contentRating": "Not Rated",
+        "contentRatingAge": 17,
+        "duration": 300021,
+        "guid": "plex://movie/5d77683585719b001f3a3946",
+        "hasPremiumPrimaryExtra": "1",
+        "key": "/library/metadata/24",
+        "lastViewedAt": 1797157656,
+        "librarySectionID": 3,
+        "librarySectionKey": "/library/sections/3",
+        "librarySectionTitle": "Classics",
+        "originallyAvailableAt": "1968-10-04",
+        "rating": 9.5,
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "ratingKey": "24",
+        "slug": "night-of-the-living-dead-1968",
+        "studio": "Image Ten",
+        "summary": "Overview 5.",
+        "tagline": "Tagline 2.",
+        "thumb": "/library/metadata/24/thumb/1797157166",
+        "title": "Night of the Living Dead",
+        "type": "movie",
+        "updatedAt": 1797157166,
+        "viewOffset": 120000,
+        "year": 1968
+      }
+    ],
+    "allowSync": true,
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 3,
+    "librarySectionTitle": "Classics",
+    "librarySectionUUID": "86ee84ec-daf1-4525-9591-37701bb1324d",
+    "size": 1
+  }
+}

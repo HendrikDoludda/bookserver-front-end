@@ -1,0 +1,385 @@
+{
+  "BackdropImageTags": [],
+  "Bitrate": 140658,
+  "CanDelete": false,
+  "CanDownload": true,
+  "Chapters": [
+    {
+      "ChapterIndex": 0,
+      "ImageTag": "820a375bead2ddf17bded40b4685ec38_0",
+      "MarkerType": "Chapter",
+      "Name": "Cold Open",
+      "StartPositionTicks": 0
+    },
+    {
+      "ChapterIndex": 1,
+      "ImageTag": "6cc1dc5a05ba1ddd2e82b6957b733ae6_0",
+      "MarkerType": "Chapter",
+      "Name": "Act One",
+      "StartPositionTicks": 100000000
+    }
+  ],
+  "CommunityRating": 8.1,
+  "Container": "mkv",
+  "DateCreated": "2026-12-13T10:17:34.0000000Z",
+  "DateModified": "2026-12-13T10:17:34.0000000Z",
+  "DisplayPreferencesId": "26dd4a82b00c839c498471cdba80a99c",
+  "Etag": "887faa7086358da2bbfc869b3a5d73d2",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0786437"
+    },
+    {
+      "Name": "TheTVDB",
+      "Url": "https://thetvdb.com/?tab=episode&id=46687"
+    },
+    {
+      "Name": "Trakt",
+      "Url": "https://trakt.tv/search/imdb/tt0786437"
+    }
+  ],
+  "FileName": "The Beverly Hillbillies S01E02.mkv",
+  "ForcedSortName": "Getting Settled",
+  "GenreItems": [
+    {
+      "Id": 89,
+      "Name": "Comedy"
+    },
+    {
+      "Id": 90,
+      "Name": "Family"
+    }
+  ],
+  "Genres": [
+    "Comedy",
+    "Family"
+  ],
+  "Height": 720,
+  "Id": "80",
+  "ImageTags": {
+    "Primary": "f036454f352ad957456f725d71c4e737_639327539633699329"
+  },
+  "IndexNumber": 2,
+  "IsFolder": false,
+  "LocalTrailerCount": 0,
+  "LockData": false,
+  "LockedFields": [],
+  "MediaSources": [
+    {
+      "AddApiKeyToDirectStreamUrl": false,
+      "Bitrate": 140658,
+      "Chapters": [
+        {
+          "ChapterIndex": 0,
+          "ImageTag": "820a375bead2ddf17bded40b4685ec38_0",
+          "MarkerType": "Chapter",
+          "Name": "Cold Open",
+          "StartPositionTicks": 0
+        },
+        {
+          "ChapterIndex": 1,
+          "ImageTag": "6cc1dc5a05ba1ddd2e82b6957b733ae6_0",
+          "MarkerType": "Chapter",
+          "Name": "Act One",
+          "StartPositionTicks": 100000000
+        }
+      ],
+      "Container": "mkv",
+      "DefaultAudioStreamIndex": 1,
+      "Formats": [],
+      "HasMixedProtocols": false,
+      "Id": "mediasource_80",
+      "IsInfiniteStream": false,
+      "IsRemote": false,
+      "ItemId": "80",
+      "MediaStreams": [
+        {
+          "AspectRatio": "16:9",
+          "AttachmentSize": 0,
+          "AverageFrameRate": 24,
+          "BitDepth": 8,
+          "BitRate": 140658,
+          "Codec": "h264",
+          "ColorSpace": "bt470bg",
+          "DisplayTitle": "720p H264",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Height": 720,
+          "Index": 0,
+          "IsAnamorphic": false,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": false,
+          "Level": 31,
+          "NalLengthSize": "4",
+          "PixelFormat": "yuv420p",
+          "Profile": "High",
+          "Protocol": "File",
+          "RealFrameRate": 24,
+          "RefFrames": 1,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Video",
+          "VideoRange": "SDR",
+          "Width": 1280
+        },
+        {
+          "AttachmentSize": 0,
+          "BitRate": 192000,
+          "ChannelLayout": "stereo",
+          "Channels": 2,
+          "Codec": "aac",
+          "DisplayLanguage": "English",
+          "DisplayTitle": "English AAC stereo",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 1,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": false,
+          "Language": "eng",
+          "Profile": "LC",
+          "Protocol": "File",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio"
+        },
+        {
+          "AttachmentSize": 0,
+          "Codec": "subrip",
+          "DisplayLanguage": "English",
+          "DisplayTitle": "English (SUBRIP)",
+          "ExtendedVideoSubType": "None",
+          "ExtendedVideoSubTypeDescription": "None",
+          "ExtendedVideoType": "None",
+          "Index": 2,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "Protocol": "File",
+          "SubtitleLocationType": "InternalStream",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle"
+        }
+      ],
+      "MimeType": "video/x-matroska",
+      "Name": "The Beverly Hillbillies S01E02",
+      "Path": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+      "Protocol": "File",
+      "ReadAtNativeFramerate": false,
+      "RequiredHttpHeaders": {},
+      "RequiresClosing": false,
+      "RequiresLooping": false,
+      "RequiresOpening": false,
+      "RunTimeTicks": 200210000,
+      "Size": 352016,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsProbing": true,
+      "SupportsTranscoding": true,
+      "Type": "Default"
+    }
+  ],
+  "MediaStreams": [
+    {
+      "AspectRatio": "16:9",
+      "AttachmentSize": 0,
+      "AverageFrameRate": 24,
+      "BitDepth": 8,
+      "BitRate": 140658,
+      "Codec": "h264",
+      "ColorSpace": "bt470bg",
+      "DisplayTitle": "720p H264",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Height": 720,
+      "Index": 0,
+      "IsAnamorphic": false,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": false,
+      "Level": 31,
+      "NalLengthSize": "4",
+      "PixelFormat": "yuv420p",
+      "Profile": "High",
+      "Protocol": "File",
+      "RealFrameRate": 24,
+      "RefFrames": 1,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Video",
+      "VideoRange": "SDR",
+      "Width": 1280
+    },
+    {
+      "AttachmentSize": 0,
+      "BitRate": 192000,
+      "ChannelLayout": "stereo",
+      "Channels": 2,
+      "Codec": "aac",
+      "DisplayLanguage": "English",
+      "DisplayTitle": "English AAC stereo",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 1,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": false,
+      "Language": "eng",
+      "Profile": "LC",
+      "Protocol": "File",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio"
+    },
+    {
+      "AttachmentSize": 0,
+      "Codec": "subrip",
+      "DisplayLanguage": "English",
+      "DisplayTitle": "English (SUBRIP)",
+      "ExtendedVideoSubType": "None",
+      "ExtendedVideoSubTypeDescription": "None",
+      "ExtendedVideoType": "None",
+      "Index": 2,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "Protocol": "File",
+      "SubtitleLocationType": "InternalStream",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle"
+    }
+  ],
+  "MediaType": "Video",
+  "MimeType": "video/x-matroska",
+  "Name": "Getting Settled",
+  "OfficialRating": "TV-PG",
+  "Overview": "Overview 3.",
+  "ParentBackdropImageTags": [
+    "20a215f660c4cbb5e218ef4d5910e89e_639327539623389238"
+  ],
+  "ParentBackdropItemId": "77",
+  "ParentId": "78",
+  "ParentIndexNumber": 1,
+  "ParentLogoImageTag": "24307771d0a14b2364b99b88129ce6f7_639327539623389131",
+  "ParentLogoItemId": "77",
+  "PartCount": 1,
+  "Path": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+  "People": [
+    {
+      "Id": "83",
+      "Name": "Person 10",
+      "PrimaryImageTag": "f22005ff8e8b76b6013904ef6939d5a6_639327539623399455",
+      "Role": "Role 7",
+      "Type": "Actor"
+    },
+    {
+      "Id": "84",
+      "Name": "Person 11",
+      "PrimaryImageTag": "3821b9ee3ddf6dcc9ff9b1ca4826d50c_639327539623406728",
+      "Role": "Role 8",
+      "Type": "Actor"
+    },
+    {
+      "Id": "85",
+      "Name": "Person 12",
+      "PrimaryImageTag": "8d70d3cb40ac710e910b0499f9f8f91b_639327539623411399",
+      "Role": "Role 9",
+      "Type": "Actor"
+    },
+    {
+      "Id": "86",
+      "Name": "Person 13",
+      "PrimaryImageTag": "f27f8c68d67aaefba097289402c1572b_639327539623417106",
+      "Role": "Role 10",
+      "Type": "Actor"
+    },
+    {
+      "Id": "87",
+      "Name": "Person 14",
+      "PrimaryImageTag": "81b2a90f9ca36e43693a01892f4b0084_639327539623420758",
+      "Role": "Role 11",
+      "Type": "Actor"
+    },
+    {
+      "Id": "88",
+      "Name": "Person 15",
+      "PrimaryImageTag": "0cf225d5cfe049ab146606692a9c3fc3_639327539623425682",
+      "Role": "Role 12",
+      "Type": "Actor"
+    },
+    {
+      "Id": "92",
+      "Name": "Person 16",
+      "Role": "Writer",
+      "Type": "Writer"
+    },
+    {
+      "Id": "93",
+      "Name": "Person 17",
+      "PrimaryImageTag": "3b754c800a7259128eb84e826ae54da3_639327539633746209",
+      "Role": "Director",
+      "Type": "Director"
+    }
+  ],
+  "PremiereDate": "1962-10-03T00:00:00.0000000Z",
+  "PresentationUniqueKey": "71471-en-1d8bd75ae45b4a8280c051d720543cc0-001 - 0002",
+  "PrimaryImageAspectRatio": 1.7777777777777777,
+  "ProductionYear": 1962,
+  "ProviderIds": {
+    "Imdb": "tt0786437",
+    "TvRage": "174535",
+    "Tvdb": "46687"
+  },
+  "RemoteTrailers": [],
+  "RunTimeTicks": 200210000,
+  "SeasonId": "78",
+  "SeasonName": "Season 1",
+  "SeriesId": "77",
+  "SeriesName": "The Beverly Hillbillies",
+  "SeriesPrimaryImageTag": "e55ac64739740b7cc339ca221c307cee_639327539623388955",
+  "ServerId": "e24302b1363f4280b6849115264e1d5c",
+  "Size": 352016,
+  "SortName": "Getting Settled",
+  "Studios": [],
+  "SupportsSync": true,
+  "TagItems": [],
+  "Taglines": [],
+  "Type": "Episode",
+  "UserData": {
+    "IsFavorite": false,
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false
+  },
+  "Width": 1280
+}

@@ -1,0 +1,139 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 11"
+          }
+        ],
+        "Genre": [
+          {
+            "tag": "Horror"
+          },
+          {
+            "tag": "Thriller"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Night of the Living Dead",
+            "type": "coverPoster",
+            "url": "/library/metadata/24/thumb/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "background",
+            "url": "/library/metadata/24/art/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "clearLogo",
+            "url": "/library/metadata/24/clearLogo/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/24/squareArt/1797157166"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "container": "mkv",
+                "duration": 300021,
+                "file": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+                "id": 24,
+                "key": "/library/parts/24/1797157503/file.mkv",
+                "size": 29808479,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "ac3",
+            "bitrate": 795,
+            "container": "mkv",
+            "duration": 300021,
+            "height": 720,
+            "id": 24,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 12"
+          },
+          {
+            "tag": "Person 13"
+          },
+          {
+            "tag": "Person 14"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "5c1214",
+          "bottomRight": "982a2a",
+          "topLeft": "551210",
+          "topRight": "38090d"
+        },
+        "Writer": [
+          {
+            "tag": "Person 15"
+          },
+          {
+            "tag": "Person 11"
+          }
+        ],
+        "addedAt": 1797157054,
+        "art": "/library/metadata/24/art/1797157166",
+        "audienceRating": 8.7,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "chapterSource": "media",
+        "contentRating": "Not Rated",
+        "contentRatingAge": 17,
+        "duration": 300021,
+        "guid": "plex://movie/5d77683585719b001f3a3946",
+        "hasPremiumPrimaryExtra": "1",
+        "key": "/library/metadata/24",
+        "lastViewedAt": 1797157656,
+        "originallyAvailableAt": "1968-10-04",
+        "rating": 9.5,
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "ratingKey": "24",
+        "slug": "night-of-the-living-dead-1968",
+        "studio": "Image Ten",
+        "summary": "Overview 5.",
+        "tagline": "Tagline 2.",
+        "thumb": "/library/metadata/24/thumb/1797157166",
+        "title": "Night of the Living Dead",
+        "type": "movie",
+        "updatedAt": 1797157166,
+        "viewOffset": 120000,
+        "year": 1968
+      }
+    ],
+    "allowSync": true,
+    "art": "/:/resources/movie-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 3,
+    "librarySectionTitle": "Classics",
+    "librarySectionUUID": "86ee84ec-daf1-4525-9591-37701bb1324d",
+    "size": 1,
+    "thumb": "/:/resources/movie.png",
+    "title1": "Classics",
+    "title2": "All Classics",
+    "viewGroup": "movie",
+    "viewMode": 65592
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "Items": [
+    {
+      "AirDays": [],
+      "ChannelId": null,
+      "CommunityRating": 6.9,
+      "EndDate": "1971-03-23T00:00:00.0000000Z",
+      "Id": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ImageBlurHashes": {
+        "Primary": {
+          "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt"
+        }
+      },
+      "ImageTags": {
+        "Primary": "524371c3cef587dc45dab31a9113263c"
+      },
+      "IsFolder": true,
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "The Beverly Hillbillies",
+      "OfficialRating": "TV-G",
+      "OriginalLanguage": "en",
+      "PremiereDate": "1962-09-26T00:00:00.0000000Z",
+      "ProductionYear": 1962,
+      "RecursiveItemCount": 3,
+      "RunTimeTicks": 15000000000,
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "SortName": "beverly hillbillies",
+      "Status": "Ended",
+      "Type": "Series",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+        "Key": "b0e4ded4-8bdb-fcaf-b362-9fc51a26db7e",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false,
+        "PlayedPercentage": 0,
+        "UnplayedItemCount": 3
+      }
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 1
+}

@@ -1,0 +1,27 @@
+{
+  "Items": [
+    {
+      "AirDays": [],
+      "Id": "77",
+      "ImageTags": {
+        "Primary": "e55ac64739740b7cc339ca221c307cee_639327539623388955"
+      },
+      "IsFolder": true,
+      "Name": "The Beverly Hillbillies",
+      "ProductionYear": 1962,
+      "RecursiveItemCount": 3,
+      "RunTimeTicks": 15000000000,
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "SortName": "Beverly Hillbillies",
+      "Type": "Series",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false,
+        "UnplayedItemCount": 3
+      }
+    }
+  ],
+  "TotalRecordCount": 1
+}

@@ -1,0 +1,43 @@
+{
+  "Items": [
+    {
+      "ChannelId": null,
+      "CommunityRating": 7.602,
+      "Container": "mkv",
+      "CriticRating": 95,
+      "HasSubtitles": true,
+      "Id": "dab7fd616cb71f0ed1ff893b22c5328c",
+      "ImageBlurHashes": {
+        "Primary": {
+          "e06e22d67d4f19c70aeee2423fd4e14d": "dB97hVWB00ayayfQofWA4nof%MM{xuoffkWBRjRjWB%M"
+        }
+      },
+      "ImageTags": {
+        "Primary": "e06e22d67d4f19c70aeee2423fd4e14d"
+      },
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Night of the Living Dead",
+      "OfficialRating": "NR",
+      "OriginalLanguage": "en",
+      "PremiereDate": "1968-10-04T00:00:00.0000000Z",
+      "ProductionYear": 1968,
+      "RunTimeTicks": 3000210000,
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "SortName": "night of living dead",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "dab7fd616cb71f0ed1ff893b22c5328c",
+        "Key": "dab7fd61-6cb7-1f0e-d1ff-893b22c5328c",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 1
+}

@@ -1,0 +1,65 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "CommunityRating": 7.75,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "3a99b8067e763237ad25d3551880c80b",
+      "ImageBlurHashes": {
+        "Backdrop": {
+          "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+        },
+        "Logo": {
+          "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+        },
+        "Primary": {
+          "0a36abeebe10e8a6645a30e99efecf08": "N9Ad7f~q?b-;%Mof~q%Mt7xuxuRjxut7Rjt7ayM{",
+          "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt",
+          "8faf2761a1730f79fa60f67d6f062c18": "dNHe5+s:0KxaxvtRxYWBIojYe-WB%fRjM{ofM^R+%Mt6"
+        }
+      },
+      "ImageTags": {
+        "Primary": "0a36abeebe10e8a6645a30e99efecf08"
+      },
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Getting Settled",
+      "OfficialRating": "TV-PG",
+      "OriginalLanguage": "en",
+      "ParentBackdropImageTags": [
+        "4417ea2d606d1451adea67220dd6672e"
+      ],
+      "ParentBackdropItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentIndexNumber": 1,
+      "ParentLogoImageTag": "acc883eb8c922da3225846145035ed3d",
+      "ParentLogoItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentPrimaryImageItemId": "6bd81715f68784541d048d64c017e8dd",
+      "ParentPrimaryImageTag": "8faf2761a1730f79fa60f67d6f062c18",
+      "PremiereDate": "1962-10-03T00:00:00.0000000Z",
+      "ProductionYear": 1962,
+      "RunTimeTicks": 200210000,
+      "SeasonId": "6bd81715f68784541d048d64c017e8dd",
+      "SeasonName": "Season 1",
+      "SeriesId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "524371c3cef587dc45dab31a9113263c",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "3a99b8067e763237ad25d3551880c80b",
+        "Key": "3a99b806-7e76-3237-ad25-d3551880c80b",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 1
+}

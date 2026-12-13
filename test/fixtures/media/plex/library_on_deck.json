@@ -1,0 +1,387 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 11"
+          }
+        ],
+        "Genre": [
+          {
+            "tag": "Horror"
+          },
+          {
+            "tag": "Thriller"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Night of the Living Dead",
+            "type": "coverPoster",
+            "url": "/library/metadata/24/thumb/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "background",
+            "url": "/library/metadata/24/art/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "clearLogo",
+            "url": "/library/metadata/24/clearLogo/1797157166"
+          },
+          {
+            "alt": "Night of the Living Dead",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/24/squareArt/1797157166"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "container": "mkv",
+                "duration": 300021,
+                "file": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+                "id": 24,
+                "key": "/library/parts/24/1797157503/file.mkv",
+                "size": 29808479,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "ac3",
+            "bitrate": 795,
+            "container": "mkv",
+            "duration": 300021,
+            "height": 720,
+            "id": 24,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 12"
+          },
+          {
+            "tag": "Person 13"
+          },
+          {
+            "tag": "Person 14"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "5c1214",
+          "bottomRight": "982a2a",
+          "topLeft": "551210",
+          "topRight": "38090d"
+        },
+        "Writer": [
+          {
+            "tag": "Person 15"
+          },
+          {
+            "tag": "Person 11"
+          }
+        ],
+        "addedAt": 1797157054,
+        "allowSync": true,
+        "art": "/library/metadata/24/art/1797157166",
+        "audienceRating": 8.7,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "chapterSource": "media",
+        "contentRating": "Not Rated",
+        "contentRatingAge": 17,
+        "duration": 300021,
+        "guid": "plex://movie/5d77683585719b001f3a3946",
+        "hasPremiumPrimaryExtra": "1",
+        "key": "/library/metadata/24",
+        "lastViewedAt": 1797157656,
+        "librarySectionID": 3,
+        "librarySectionTitle": "Classics",
+        "librarySectionUUID": "86ee84ec-daf1-4525-9591-37701bb1324d",
+        "originallyAvailableAt": "1968-10-04",
+        "rating": 9.5,
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "ratingKey": "24",
+        "slug": "night-of-the-living-dead-1968",
+        "studio": "Image Ten",
+        "summary": "Overview 5.",
+        "tagline": "Tagline 2.",
+        "thumb": "/library/metadata/24/thumb/1797157166",
+        "title": "Night of the Living Dead",
+        "type": "movie",
+        "updatedAt": 1797157166,
+        "viewOffset": 120000,
+        "year": 1968
+      },
+      {
+        "Director": [
+          {
+            "filter": "director=335",
+            "id": 335,
+            "tag": "Person 6",
+            "tagKey": "5d7768427228e5001f1e0980",
+            "thumb": "https://images.example.net/people/8.jpg"
+          }
+        ],
+        "Guid": [
+          {
+            "id": "imdb://tt0786437"
+          },
+          {
+            "id": "tmdb://130423"
+          },
+          {
+            "id": "tvdb://46687"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Getting Settled",
+            "type": "coverPoster",
+            "url": "/library/metadata/25/thumb/1797157167"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "snapshot",
+            "url": "/library/metadata/28/thumb/1797157169"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "background",
+            "url": "/library/metadata/25/art/1797157167"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/25/squareArt/1797157167"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "Stream": [
+                  {
+                    "bitDepth": 8,
+                    "bitrate": 141,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codec": "h264",
+                    "codedHeight": 720,
+                    "codedWidth": 1280,
+                    "colorRange": "tv",
+                    "colorSpace": "bt470bg",
+                    "displayTitle": "720p",
+                    "extendedDisplayTitle": "720p (H.264)",
+                    "frameRate": 24.0,
+                    "hasScalingMatrix": false,
+                    "height": 720,
+                    "id": 91,
+                    "index": 0,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "level": 31,
+                    "profile": "high",
+                    "refFrames": 4,
+                    "scanType": "progressive",
+                    "streamType": 1,
+                    "width": 1280
+                  },
+                  {
+                    "audioChannelLayout": "stereo",
+                    "channels": 2,
+                    "codec": "aac",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)",
+                    "id": 92,
+                    "index": 1,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "profile": "lc",
+                    "samplingRate": 48000,
+                    "selected": true,
+                    "streamType": 2
+                  },
+                  {
+                    "codec": "srt",
+                    "displayTitle": "English",
+                    "extendedDisplayTitle": "English (SRT)",
+                    "id": 93,
+                    "index": 2,
+                    "language": "English",
+                    "languageCode": "eng",
+                    "languageTag": "en",
+                    "streamType": 3
+                  }
+                ],
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 20021,
+                "file": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+                "id": 26,
+                "key": "/library/parts/26/1797157054/file.mkv",
+                "size": 352016,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 2,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 141,
+            "container": "mkv",
+            "duration": 20021,
+            "height": 720,
+            "id": 26,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Producer": [
+          {
+            "filter": "producer=338",
+            "id": 338,
+            "tag": "Person 5",
+            "tagKey": "5d7768342e80df001ebde44f"
+          }
+        ],
+        "Rating": [
+          {
+            "image": "imdb://image.rating",
+            "type": "audience",
+            "value": 8.1
+          },
+          {
+            "image": "themoviedb://image.rating",
+            "type": "audience",
+            "value": 7.8
+          }
+        ],
+        "Role": [
+          {
+            "filter": "actor=122",
+            "id": 122,
+            "role": "Role 1",
+            "tag": "Person 2",
+            "tagKey": "5d776825151a60001f24a42c",
+            "thumb": "https://images.example.net/people/2.jpg"
+          },
+          {
+            "filter": "actor=123",
+            "id": 123,
+            "role": "Role 2",
+            "tag": "Person 3",
+            "tagKey": "5d776843103a2d001f56b322",
+            "thumb": "https://images.example.net/people/3.jpg"
+          },
+          {
+            "filter": "actor=124",
+            "id": 124,
+            "role": "Role 3",
+            "tag": "Person 4",
+            "tagKey": "5d7768428718ba001e317466",
+            "thumb": "https://images.example.net/people/4.jpg"
+          },
+          {
+            "filter": "actor=125",
+            "id": 125,
+            "role": "Role 4",
+            "tag": "Person 8",
+            "tagKey": "5d77682f103a2d001f5662dc",
+            "thumb": "https://images.example.net/people/5.jpg"
+          },
+          {
+            "filter": "actor=126",
+            "id": 126,
+            "role": "Role 5",
+            "tag": "Person 9",
+            "tagKey": "5d776826961905001eb90e3f",
+            "thumb": "https://images.example.net/people/6.jpg"
+          },
+          {
+            "filter": "actor=127",
+            "id": 127,
+            "role": "Role 6",
+            "tag": "Person 10",
+            "tagKey": "5d77682eeb5d26001f1df5f0",
+            "thumb": "https://images.example.net/people/7.jpg"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "924323",
+          "bottomRight": "373a7b",
+          "topLeft": "4c1d10",
+          "topRight": "8f4625"
+        },
+        "Writer": [
+          {
+            "filter": "writer=336",
+            "id": 336,
+            "tag": "Person 5",
+            "tagKey": "5d7768342e80df001ebde44f"
+          }
+        ],
+        "addedAt": 1797157054,
+        "allowSync": true,
+        "art": "/library/metadata/25/art/1797157167",
+        "audienceRating": 7.8,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "contentRating": "TV-G",
+        "duration": 20021,
+        "grandparentArt": "/library/metadata/25/art/1797157167",
+        "grandparentGuid": "plex://show/5d9c08712192ba001f310c9d",
+        "grandparentKey": "/library/metadata/25",
+        "grandparentRatingKey": "25",
+        "grandparentSlug": "the-beverly-hillbillies",
+        "grandparentTheme": "/library/metadata/25/theme/1797157167",
+        "grandparentThumb": "/library/metadata/25/thumb/1797157167",
+        "grandparentTitle": "The Beverly Hillbillies",
+        "guid": "plex://episode/5d9c13354eefaa001f64d2d4",
+        "index": 2,
+        "key": "/library/metadata/28",
+        "lastViewedAt": 1797157656,
+        "librarySectionID": 4,
+        "librarySectionKey": "/library/sections/4",
+        "librarySectionTitle": "TV classics",
+        "librarySectionUUID": "b09d3531-dd86-4293-aa12-9c5134f0e2e4",
+        "originallyAvailableAt": "1962-10-03",
+        "parentGuid": "plex://season/602e68c39b7e9c002d71b9da",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/26",
+        "parentRatingKey": "26",
+        "parentThumb": "/library/metadata/26/thumb/1797157169",
+        "parentTitle": "Season 1",
+        "ratingKey": "28",
+        "summary": "Overview 2.",
+        "thumb": "/library/metadata/28/thumb/1797157169",
+        "title": "Getting Settled",
+        "type": "episode",
+        "updatedAt": 1797157169,
+        "year": 1962
+      }
+    ],
+    "allowSync": false,
+    "identifier": "com.plexapp.plugins.library",
+    "mixedParents": true,
+    "size": 2
+  }
+}

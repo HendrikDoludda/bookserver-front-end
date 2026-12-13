@@ -1,0 +1,368 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "Director": [
+          {
+            "tag": "Person 1"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "The Clampetts Strike Oil",
+            "type": "coverPoster",
+            "url": "/library/metadata/25/thumb/1797157054"
+          },
+          {
+            "alt": "The Clampetts Strike Oil",
+            "type": "snapshot",
+            "url": "/library/metadata/27/thumb/1797157169"
+          },
+          {
+            "alt": "The Clampetts Strike Oil",
+            "type": "background",
+            "url": "/library/metadata/25/art/1797157054"
+          },
+          {
+            "alt": "The Clampetts Strike Oil",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/25/squareArt/1797157054"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 20021,
+                "file": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E01.mkv",
+                "id": 25,
+                "key": "/library/parts/25/1797157054/file.mkv",
+                "size": 352016,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 2,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 141,
+            "container": "mkv",
+            "duration": 20021,
+            "height": 720,
+            "id": 25,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 2"
+          },
+          {
+            "tag": "Person 3"
+          },
+          {
+            "tag": "Person 4"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "924323",
+          "bottomRight": "373a7b",
+          "topLeft": "4c1d10",
+          "topRight": "8f4625"
+        },
+        "Writer": [
+          {
+            "tag": "Person 5"
+          }
+        ],
+        "addedAt": 1797157054,
+        "art": "/library/metadata/25/art/1797157054",
+        "audienceRating": 8.0,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "contentRating": "TV-G",
+        "duration": 20021,
+        "grandparentArt": "/library/metadata/25/art/1797157054",
+        "grandparentGuid": "plex://show/5d9c08712192ba001f310c9d",
+        "grandparentKey": "/library/metadata/25",
+        "grandparentRatingKey": "25",
+        "grandparentSlug": "the-beverly-hillbillies",
+        "grandparentTheme": "/library/metadata/25/theme/1797157054",
+        "grandparentThumb": "/library/metadata/25/thumb/1797157054",
+        "grandparentTitle": "The Beverly Hillbillies",
+        "guid": "plex://episode/5d9c1335ba6eb9001fc1eaf5",
+        "index": 1,
+        "key": "/library/metadata/27",
+        "originallyAvailableAt": "1962-09-26",
+        "parentGuid": "plex://season/602e68c39b7e9c002d71b9da",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/26",
+        "parentRatingKey": "26",
+        "parentThumb": "/library/metadata/26/thumb/1797157169",
+        "parentTitle": "Season 1",
+        "ratingKey": "27",
+        "studio": "McCadden Productions",
+        "summary": "Overview 1.",
+        "thumb": "/library/metadata/27/thumb/1797157169",
+        "title": "The Clampetts Strike Oil",
+        "titleSort": "Clampetts Strike Oil",
+        "type": "episode",
+        "updatedAt": 1797157169,
+        "year": 1962
+      },
+      {
+        "Director": [
+          {
+            "tag": "Person 6"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Getting Settled",
+            "type": "coverPoster",
+            "url": "/library/metadata/25/thumb/1797157054"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "snapshot",
+            "url": "/library/metadata/28/thumb/1797157169"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "background",
+            "url": "/library/metadata/25/art/1797157054"
+          },
+          {
+            "alt": "Getting Settled",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/25/squareArt/1797157054"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 20021,
+                "file": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 01/The Beverly Hillbillies S01E02.mkv",
+                "id": 26,
+                "key": "/library/parts/26/1797157054/file.mkv",
+                "size": 352016,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 2,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 141,
+            "container": "mkv",
+            "duration": 20021,
+            "height": 720,
+            "id": 26,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 2"
+          },
+          {
+            "tag": "Person 3"
+          },
+          {
+            "tag": "Person 4"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "924323",
+          "bottomRight": "373a7b",
+          "topLeft": "4c1d10",
+          "topRight": "8f4625"
+        },
+        "Writer": [
+          {
+            "tag": "Person 5"
+          }
+        ],
+        "addedAt": 1797157054,
+        "art": "/library/metadata/25/art/1797157054",
+        "audienceRating": 7.8,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "contentRating": "TV-G",
+        "duration": 20021,
+        "grandparentArt": "/library/metadata/25/art/1797157054",
+        "grandparentGuid": "plex://show/5d9c08712192ba001f310c9d",
+        "grandparentKey": "/library/metadata/25",
+        "grandparentRatingKey": "25",
+        "grandparentSlug": "the-beverly-hillbillies",
+        "grandparentTheme": "/library/metadata/25/theme/1797157054",
+        "grandparentThumb": "/library/metadata/25/thumb/1797157054",
+        "grandparentTitle": "The Beverly Hillbillies",
+        "guid": "plex://episode/5d9c13354eefaa001f64d2d4",
+        "index": 2,
+        "key": "/library/metadata/28",
+        "originallyAvailableAt": "1962-10-03",
+        "parentGuid": "plex://season/602e68c39b7e9c002d71b9da",
+        "parentIndex": 1,
+        "parentKey": "/library/metadata/26",
+        "parentRatingKey": "26",
+        "parentThumb": "/library/metadata/26/thumb/1797157169",
+        "parentTitle": "Season 1",
+        "ratingKey": "28",
+        "studio": "McCadden Productions",
+        "summary": "Overview 2.",
+        "thumb": "/library/metadata/28/thumb/1797157169",
+        "title": "Getting Settled",
+        "type": "episode",
+        "updatedAt": 1797157169,
+        "year": 1962
+      },
+      {
+        "Director": [
+          {
+            "tag": "Person 6"
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Jed Gets the Misery",
+            "type": "coverPoster",
+            "url": "/library/metadata/25/thumb/1797157054"
+          },
+          {
+            "alt": "Jed Gets the Misery",
+            "type": "snapshot",
+            "url": "/library/metadata/30/thumb/1797157169"
+          },
+          {
+            "alt": "Jed Gets the Misery",
+            "type": "background",
+            "url": "/library/metadata/25/art/1797157054"
+          },
+          {
+            "alt": "Jed Gets the Misery",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/25/squareArt/1797157054"
+          }
+        ],
+        "Media": [
+          {
+            "Part": [
+              {
+                "audioProfile": "lc",
+                "container": "mkv",
+                "duration": 20021,
+                "file": "/media/classic-shows/The Beverly Hillbillies (1962)/Season 02/The Beverly Hillbillies S02E01.mkv",
+                "id": 27,
+                "key": "/library/parts/27/1797157054/file.mkv",
+                "size": 352016,
+                "videoProfile": "high"
+              }
+            ],
+            "aspectRatio": 1.78,
+            "audioChannels": 2,
+            "audioCodec": "aac",
+            "audioProfile": "lc",
+            "bitrate": 141,
+            "container": "mkv",
+            "duration": 20021,
+            "height": 720,
+            "id": 27,
+            "videoCodec": "h264",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "videoResolution": "720",
+            "width": 1280
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 2"
+          },
+          {
+            "tag": "Person 3"
+          },
+          {
+            "tag": "Person 4"
+          }
+        ],
+        "UltraBlurColors": {
+          "bottomLeft": "924323",
+          "bottomRight": "373a7b",
+          "topLeft": "4c1d10",
+          "topRight": "8f4625"
+        },
+        "Writer": [
+          {
+            "tag": "Person 5"
+          },
+          {
+            "tag": "Person 7"
+          }
+        ],
+        "addedAt": 1797157054,
+        "art": "/library/metadata/25/art/1797157054",
+        "chapterSource": "media",
+        "contentRating": "TV-G",
+        "duration": 20021,
+        "grandparentArt": "/library/metadata/25/art/1797157054",
+        "grandparentGuid": "plex://show/5d9c08712192ba001f310c9d",
+        "grandparentKey": "/library/metadata/25",
+        "grandparentRatingKey": "25",
+        "grandparentSlug": "the-beverly-hillbillies",
+        "grandparentTheme": "/library/metadata/25/theme/1797157054",
+        "grandparentThumb": "/library/metadata/25/thumb/1797157054",
+        "grandparentTitle": "The Beverly Hillbillies",
+        "guid": "plex://episode/5d9c1335705e7a001e7685e7",
+        "index": 1,
+        "key": "/library/metadata/30",
+        "originallyAvailableAt": "1963-09-25",
+        "parentGuid": "plex://season/602e68c49b7e9c002d71b9e8",
+        "parentIndex": 2,
+        "parentKey": "/library/metadata/29",
+        "parentRatingKey": "29",
+        "parentThumb": "/library/metadata/29/thumb/1797157168",
+        "parentTitle": "Season 2",
+        "ratingKey": "30",
+        "studio": "McCadden Productions",
+        "summary": "Overview 3.",
+        "thumb": "/library/metadata/30/thumb/1797157169",
+        "title": "Jed Gets the Misery",
+        "type": "episode",
+        "updatedAt": 1797157169,
+        "year": 1963
+      }
+    ],
+    "allowSync": true,
+    "art": "/library/metadata/25/art/1797157167",
+    "identifier": "com.plexapp.plugins.library",
+    "key": "25",
+    "librarySectionID": 4,
+    "librarySectionTitle": "TV classics",
+    "librarySectionUUID": "b09d3531-dd86-4293-aa12-9c5134f0e2e4",
+    "mixedParents": true,
+    "nocache": true,
+    "parentIndex": 1,
+    "parentTitle": "The Beverly Hillbillies",
+    "parentYear": 1962,
+    "size": 3,
+    "theme": "/library/metadata/25/theme/1797157167",
+    "title1": "TV classics",
+    "title2": "The Beverly Hillbillies",
+    "viewGroup": "episode",
+    "viewMode": 65592
+  }
+}

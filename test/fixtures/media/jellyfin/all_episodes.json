@@ -1,0 +1,182 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "CommunityRating": 8,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "851cdd3460fff16bc449c1c274c40b07",
+      "ImageBlurHashes": {
+        "Backdrop": {
+          "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+        },
+        "Logo": {
+          "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+        },
+        "Primary": {
+          "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt",
+          "8faf2761a1730f79fa60f67d6f062c18": "dNHe5+s:0KxaxvtRxYWBIojYe-WB%fRjM{ofM^R+%Mt6",
+          "bf5b79adc98be13d1566cd8ae6be5e32": "W7AmrFxuIUay00t7_3M{t7_3Rjay?bayxu%Mxuxu~qM{t7-;M{WB"
+        }
+      },
+      "ImageTags": {
+        "Primary": "bf5b79adc98be13d1566cd8ae6be5e32"
+      },
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "The Clampetts Strike Oil",
+      "OfficialRating": "TV-PG",
+      "OriginalLanguage": "en",
+      "ParentBackdropImageTags": [
+        "4417ea2d606d1451adea67220dd6672e"
+      ],
+      "ParentBackdropItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentIndexNumber": 1,
+      "ParentLogoImageTag": "acc883eb8c922da3225846145035ed3d",
+      "ParentLogoItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentPrimaryImageItemId": "6bd81715f68784541d048d64c017e8dd",
+      "ParentPrimaryImageTag": "8faf2761a1730f79fa60f67d6f062c18",
+      "PremiereDate": "1962-09-26T00:00:00.0000000Z",
+      "ProductionYear": 1962,
+      "RunTimeTicks": 200210000,
+      "SeasonId": "6bd81715f68784541d048d64c017e8dd",
+      "SeasonName": "Season 1",
+      "SeriesId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "524371c3cef587dc45dab31a9113263c",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "851cdd3460fff16bc449c1c274c40b07",
+        "Key": "851cdd34-60ff-f16b-c449-c1c274c40b07",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "CommunityRating": 7.75,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "3a99b8067e763237ad25d3551880c80b",
+      "ImageBlurHashes": {
+        "Backdrop": {
+          "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+        },
+        "Logo": {
+          "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+        },
+        "Primary": {
+          "0a36abeebe10e8a6645a30e99efecf08": "N9Ad7f~q?b-;%Mof~q%Mt7xuxuRjxut7Rjt7ayM{",
+          "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt",
+          "8faf2761a1730f79fa60f67d6f062c18": "dNHe5+s:0KxaxvtRxYWBIojYe-WB%fRjM{ofM^R+%Mt6"
+        }
+      },
+      "ImageTags": {
+        "Primary": "0a36abeebe10e8a6645a30e99efecf08"
+      },
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Getting Settled",
+      "OfficialRating": "TV-PG",
+      "OriginalLanguage": "en",
+      "ParentBackdropImageTags": [
+        "4417ea2d606d1451adea67220dd6672e"
+      ],
+      "ParentBackdropItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentIndexNumber": 1,
+      "ParentLogoImageTag": "acc883eb8c922da3225846145035ed3d",
+      "ParentLogoItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentPrimaryImageItemId": "6bd81715f68784541d048d64c017e8dd",
+      "ParentPrimaryImageTag": "8faf2761a1730f79fa60f67d6f062c18",
+      "PremiereDate": "1962-10-03T00:00:00.0000000Z",
+      "ProductionYear": 1962,
+      "RunTimeTicks": 200210000,
+      "SeasonId": "6bd81715f68784541d048d64c017e8dd",
+      "SeasonName": "Season 1",
+      "SeriesId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "524371c3cef587dc45dab31a9113263c",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "3a99b8067e763237ad25d3551880c80b",
+        "Key": "3a99b806-7e76-3237-ad25-d3551880c80b",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "Container": "mkv",
+      "HasSubtitles": true,
+      "Id": "015141c0190b4dc7c8c682a1ccd7de46",
+      "ImageBlurHashes": {
+        "Backdrop": {
+          "4417ea2d606d1451adea67220dd6672e": "WLFO+JRPo~Rkoy-pRioe0KNFRiRjS5ofaejZRjt7-=s:-pozt7of"
+        },
+        "Logo": {
+          "acc883eb8c922da3225846145035ed3d": "OJH_=Bt7xuxuxu%M9Fj[%Mxuof%Mt7Rj00%MofRjof%MfQ"
+        },
+        "Primary": {
+          "061b2bbfefc159c960690cf4864cac0d": "dJIqZB=xE0?a_Nk9RPf+WTNwbJsoM|ogjYM{ITR*nikB",
+          "524371c3cef587dc45dab31a9113263c": "dbJaWRX8xu%1_NnhW?W=?us;t6xa?HoJRPRP^jxuWrxt",
+          "f0c33602bbd21dce0b0ff970aba4e35a": "NBD]o800IURjM{M{9F?bxu4nxuRjRjWBxuIUxuxu"
+        }
+      },
+      "ImageTags": {
+        "Primary": "f0c33602bbd21dce0b0ff970aba4e35a"
+      },
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "LocationType": "FileSystem",
+      "MediaType": "Video",
+      "Name": "Jed Gets the Misery",
+      "OfficialRating": "TV-PG",
+      "OriginalLanguage": "en",
+      "ParentBackdropImageTags": [
+        "4417ea2d606d1451adea67220dd6672e"
+      ],
+      "ParentBackdropItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentIndexNumber": 2,
+      "ParentLogoImageTag": "acc883eb8c922da3225846145035ed3d",
+      "ParentLogoItemId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "ParentPrimaryImageItemId": "917a3c8893851e0db25485f80463ebcd",
+      "ParentPrimaryImageTag": "061b2bbfefc159c960690cf4864cac0d",
+      "PremiereDate": "1963-09-25T00:00:00.0000000Z",
+      "ProductionYear": 1963,
+      "RunTimeTicks": 200210000,
+      "SeasonId": "917a3c8893851e0db25485f80463ebcd",
+      "SeasonName": "Season 2",
+      "SeriesId": "b0e4ded48bdbfcafb3629fc51a26db7e",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "524371c3cef587dc45dab31a9113263c",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "ItemId": "015141c0190b4dc7c8c682a1ccd7de46",
+        "Key": "015141c0-190b-4dc7-c8c6-82a1ccd7de46",
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      },
+      "VideoType": "VideoFile"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 3
+}

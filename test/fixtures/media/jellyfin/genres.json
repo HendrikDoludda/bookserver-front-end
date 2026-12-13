@@ -1,0 +1,42 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "Id": "8b9bd9a3eddad02f2b759b4938fdd0b8",
+      "ImageBlurHashes": {
+        "Primary": {
+          "7b30c01bde6bfc297e3b3d23519680e8": "eAA0]=offQt700WBWBfQRjRjfQfQfQfQfQM{RjfQM{M{4noffQt7xu"
+        }
+      },
+      "ImageTags": {
+        "Primary": "7b30c01bde6bfc297e3b3d23519680e8"
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "Horror",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Genre"
+    },
+    {
+      "BackdropImageTags": [],
+      "ChannelId": null,
+      "Id": "0430d514c35e1f158fa93f1eeb8361ea",
+      "ImageBlurHashes": {
+        "Primary": {
+          "afbb5ad437934c4edc2fd877516e420b": "eAA0]=offQt700WBWBfQRjRjfQfQfQfQfQM{RjfQM{M{4noffQt7xu"
+        }
+      },
+      "ImageTags": {
+        "Primary": "afbb5ad437934c4edc2fd877516e420b"
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "Name": "Science Fiction",
+      "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+      "Type": "Genre"
+    }
+  ],
+  "StartIndex": 0,
+  "TotalRecordCount": 2
+}

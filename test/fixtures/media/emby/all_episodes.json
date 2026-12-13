@@ -1,0 +1,104 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "Id": "81",
+      "ImageTags": {
+        "Primary": "6a6c4afc16d4a8686d01d42ab799c0ab_639327539648181983"
+      },
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "The Clampetts Strike Oil",
+      "ParentBackdropImageTags": [
+        "20a215f660c4cbb5e218ef4d5910e89e_639327539623389238"
+      ],
+      "ParentBackdropItemId": "77",
+      "ParentIndexNumber": 1,
+      "ParentLogoImageTag": "24307771d0a14b2364b99b88129ce6f7_639327539623389131",
+      "ParentLogoItemId": "77",
+      "PremiereDate": "1962-09-26T00:00:00.0000000Z",
+      "RunTimeTicks": 200210000,
+      "SeasonId": "78",
+      "SeasonName": "Season 1",
+      "SeriesId": "77",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "e55ac64739740b7cc339ca221c307cee_639327539623388955",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "Id": "80",
+      "ImageTags": {
+        "Primary": "f036454f352ad957456f725d71c4e737_639327539633699329"
+      },
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Getting Settled",
+      "ParentBackdropImageTags": [
+        "20a215f660c4cbb5e218ef4d5910e89e_639327539623389238"
+      ],
+      "ParentBackdropItemId": "77",
+      "ParentIndexNumber": 1,
+      "ParentLogoImageTag": "24307771d0a14b2364b99b88129ce6f7_639327539623389131",
+      "ParentLogoItemId": "77",
+      "PremiereDate": "1962-10-03T00:00:00.0000000Z",
+      "RunTimeTicks": 200210000,
+      "SeasonId": "78",
+      "SeasonName": "Season 1",
+      "SeriesId": "77",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "e55ac64739740b7cc339ca221c307cee_639327539623388955",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "Id": "82",
+      "ImageTags": {
+        "Primary": "0d1e20ba94542a6f78cb7e365fcbda98_639327539674318622"
+      },
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Jed Gets the Misery",
+      "ParentBackdropImageTags": [
+        "20a215f660c4cbb5e218ef4d5910e89e_639327539623389238"
+      ],
+      "ParentBackdropItemId": "77",
+      "ParentIndexNumber": 2,
+      "ParentLogoImageTag": "24307771d0a14b2364b99b88129ce6f7_639327539623389131",
+      "ParentLogoItemId": "77",
+      "PremiereDate": "1963-09-25T00:00:00.0000000Z",
+      "RunTimeTicks": 200210000,
+      "SeasonId": "79",
+      "SeasonName": "Season 2",
+      "SeriesId": "77",
+      "SeriesName": "The Beverly Hillbillies",
+      "SeriesPrimaryImageTag": "e55ac64739740b7cc339ca221c307cee_639327539623388955",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Episode",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    }
+  ],
+  "TotalRecordCount": 3
+}

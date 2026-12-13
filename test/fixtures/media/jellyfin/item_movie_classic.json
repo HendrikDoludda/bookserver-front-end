@@ -1,0 +1,662 @@
+{
+  "BackdropImageTags": [
+    "68544115f430f9ee369ea5e95f1de9d6"
+  ],
+  "CanDelete": false,
+  "CanDownload": true,
+  "ChannelId": null,
+  "Chapters": [
+    {
+      "ImageDateModified": "2026-12-13T10:25:04.0457262Z",
+      "ImagePath": "/config/metadata/chapters/1.jpg",
+      "ImageTag": "48b3c83aa1a0c0544c1e7a6bac54a86a",
+      "Name": "The Cemetery",
+      "StartPositionTicks": 0
+    },
+    {
+      "ImageDateModified": "2026-12-13T10:25:04.2613352Z",
+      "ImagePath": "/config/metadata/chapters/2.jpg",
+      "ImageTag": "de7b11a7d8960e4336e09c651ccc3975",
+      "Name": "The Farmhouse",
+      "StartPositionTicks": 1000000000
+    },
+    {
+      "ImageDateModified": "2026-12-13T10:25:04.4259646Z",
+      "ImagePath": "/config/metadata/chapters/3.jpg",
+      "ImageTag": "1c12bb0456bb92903da0ff5ebf50e996",
+      "Name": "Dawn",
+      "StartPositionTicks": 2000000000
+    }
+  ],
+  "CommunityRating": 7.602,
+  "Container": "mkv",
+  "CriticRating": 95,
+  "DateCreated": "2026-12-13T10:25:03.0876047Z",
+  "DisplayPreferencesId": "dbf7709c41faaa746463d67978eb863d",
+  "EnableMediaSourceDisplay": true,
+  "Etag": "aad8065c01b1029d3754beb40d277343",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0063350"
+    },
+    {
+      "Name": "TMDB",
+      "Url": "https://www.themoviedb.org/movie/10331"
+    }
+  ],
+  "GenreItems": [
+    {
+      "Id": "8b9bd9a3eddad02f2b759b4938fdd0b8",
+      "Name": "Horror"
+    },
+    {
+      "Id": "0430d514c35e1f158fa93f1eeb8361ea",
+      "Name": "Science Fiction"
+    }
+  ],
+  "Genres": [
+    "Horror",
+    "Science Fiction"
+  ],
+  "HasSubtitles": true,
+  "Height": 720,
+  "Id": "dab7fd616cb71f0ed1ff893b22c5328c",
+  "ImageBlurHashes": {
+    "Backdrop": {
+      "68544115f430f9ee369ea5e95f1de9d6": "WTDStK?^nQ9FD*WC^8Wra1NFbaxaHs9FoIx]x[t5R5I:xZs:V@Rj"
+    },
+    "Logo": {
+      "41fdbf887ba15712348eb3fe98c36cef": "VGJxLjo12Ewx2Ea|wxa|sUsU,Y$5N]a|Jl|cWp,YWp,Y"
+    },
+    "Primary": {
+      "e06e22d67d4f19c70aeee2423fd4e14d": "dB97hVWB00ayayfQofWA4nof%MM{xuoffkWBRjRjWB%M"
+    },
+    "Thumb": {
+      "9ec81211c3d28361c114b550e13532db": "WB7nRR-;4nD%Rj9Fayj[ofWBRjof00IU?bxuof-;WBRjWBt7xuWB"
+    }
+  },
+  "ImageTags": {
+    "Logo": "41fdbf887ba15712348eb3fe98c36cef",
+    "Primary": "e06e22d67d4f19c70aeee2423fd4e14d",
+    "Thumb": "9ec81211c3d28361c114b550e13532db"
+  },
+  "IsFolder": false,
+  "IsHD": true,
+  "LocalTrailerCount": 0,
+  "LocationType": "FileSystem",
+  "LockData": false,
+  "LockedFields": [],
+  "MediaSources": [
+    {
+      "Bitrate": 794837,
+      "Container": "mkv",
+      "DefaultAudioStreamIndex": 1,
+      "DefaultSubtitleStreamIndex": 4,
+      "ETag": "a1e51a865c480e321b038ce0db468de9",
+      "Formats": [],
+      "GenPtsInput": false,
+      "HasSegments": false,
+      "Id": "dab7fd616cb71f0ed1ff893b22c5328c",
+      "IgnoreDts": false,
+      "IgnoreIndex": false,
+      "IsInfiniteStream": false,
+      "IsRemote": false,
+      "MediaAttachments": [],
+      "MediaStreams": [
+        {
+          "AspectRatio": "16:9",
+          "AudioSpatialFormat": "None",
+          "AverageFrameRate": 24,
+          "BitDepth": 8,
+          "BitRate": 410837,
+          "Codec": "h264",
+          "DisplayTitle": "720p H264 SDR",
+          "Height": 720,
+          "Index": 0,
+          "IsAVC": true,
+          "IsAnamorphic": false,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": false,
+          "Level": 31,
+          "NalLengthSize": "4",
+          "PixelFormat": "yuv420p",
+          "Profile": "High",
+          "RealFrameRate": 24,
+          "RefFrames": 1,
+          "ReferenceFrameRate": 24,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Video",
+          "VideoRange": "SDR",
+          "VideoRangeType": "SDR",
+          "Width": 1280
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "BitRate": 192000,
+          "ChannelLayout": "stereo",
+          "Channels": 2,
+          "Codec": "aac",
+          "DisplayTitle": "English - AAC - Stereo - Default",
+          "Index": 1,
+          "IsDefault": true,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": false,
+          "Language": "eng",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedLanguage": "English",
+          "LocalizedOriginal": "Original",
+          "Profile": "LC",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "BitRate": 192000,
+          "ChannelLayout": "5.1",
+          "Channels": 6,
+          "Codec": "ac3",
+          "DisplayTitle": "German - Dolby Digital - 5.1",
+          "Index": 2,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": false,
+          "Language": "deu",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedLanguage": "German",
+          "LocalizedOriginal": "Original",
+          "SampleRate": 48000,
+          "SupportsExternalStream": false,
+          "TimeBase": "1/1000",
+          "Type": "Audio",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "Codec": "subrip",
+          "DisplayTitle": "English - SUBRIP",
+          "Index": 3,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedForced": "Forced",
+          "LocalizedHearingImpaired": "Hearing Impaired",
+          "LocalizedLanguage": "English",
+          "LocalizedUndefined": "Undefined",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "Codec": "subrip",
+          "DisplayTitle": "English - Forced - SUBRIP",
+          "Index": 4,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": true,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": true,
+          "Language": "eng",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedForced": "Forced",
+          "LocalizedHearingImpaired": "Hearing Impaired",
+          "LocalizedLanguage": "English",
+          "LocalizedUndefined": "Undefined",
+          "Score": 121221,
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        },
+        {
+          "AudioSpatialFormat": "None",
+          "Codec": "subrip",
+          "DisplayTitle": "German - SUBRIP",
+          "Index": 5,
+          "IsDefault": false,
+          "IsExternal": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsInterlaced": false,
+          "IsOriginal": false,
+          "IsTextSubtitleStream": true,
+          "Language": "deu",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedForced": "Forced",
+          "LocalizedHearingImpaired": "Hearing Impaired",
+          "LocalizedLanguage": "German",
+          "LocalizedUndefined": "Undefined",
+          "SupportsExternalStream": true,
+          "TimeBase": "1/1000",
+          "Type": "Subtitle",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown"
+        }
+      ],
+      "Name": "Night of the Living Dead (1968)",
+      "Path": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+      "Protocol": "File",
+      "ReadAtNativeFramerate": false,
+      "RequiredHttpHeaders": {},
+      "RequiresClosing": false,
+      "RequiresLooping": false,
+      "RequiresOpening": false,
+      "RunTimeTicks": 3000210000,
+      "Size": 29808479,
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsProbing": true,
+      "SupportsTranscoding": true,
+      "TranscodingSubProtocol": "http",
+      "Type": "Default",
+      "UseMostCompatibleTranscodingProfile": false,
+      "VideoType": "VideoFile"
+    }
+  ],
+  "MediaStreams": [
+    {
+      "AspectRatio": "16:9",
+      "AudioSpatialFormat": "None",
+      "AverageFrameRate": 24,
+      "BitDepth": 8,
+      "BitRate": 410837,
+      "Codec": "h264",
+      "DisplayTitle": "720p H264 SDR",
+      "Height": 720,
+      "Index": 0,
+      "IsAVC": true,
+      "IsAnamorphic": false,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": false,
+      "Level": 31,
+      "NalLengthSize": "4",
+      "PixelFormat": "yuv420p",
+      "Profile": "High",
+      "RealFrameRate": 24,
+      "RefFrames": 1,
+      "ReferenceFrameRate": 24,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Video",
+      "VideoRange": "SDR",
+      "VideoRangeType": "SDR",
+      "Width": 1280
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "BitRate": 192000,
+      "ChannelLayout": "stereo",
+      "Channels": 2,
+      "Codec": "aac",
+      "DisplayTitle": "English - AAC - Stereo - Default",
+      "Index": 1,
+      "IsDefault": true,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": false,
+      "Language": "eng",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedLanguage": "English",
+      "LocalizedOriginal": "Original",
+      "Profile": "LC",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "BitRate": 192000,
+      "ChannelLayout": "5.1",
+      "Channels": 6,
+      "Codec": "ac3",
+      "DisplayTitle": "German - Dolby Digital - 5.1",
+      "Index": 2,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": false,
+      "Language": "deu",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedLanguage": "German",
+      "LocalizedOriginal": "Original",
+      "SampleRate": 48000,
+      "SupportsExternalStream": false,
+      "TimeBase": "1/1000",
+      "Type": "Audio",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "Codec": "subrip",
+      "DisplayTitle": "English - SUBRIP",
+      "Index": 3,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedForced": "Forced",
+      "LocalizedHearingImpaired": "Hearing Impaired",
+      "LocalizedLanguage": "English",
+      "LocalizedUndefined": "Undefined",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "Codec": "subrip",
+      "DisplayTitle": "English - Forced - SUBRIP",
+      "Index": 4,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": true,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": true,
+      "Language": "eng",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedForced": "Forced",
+      "LocalizedHearingImpaired": "Hearing Impaired",
+      "LocalizedLanguage": "English",
+      "LocalizedUndefined": "Undefined",
+      "Score": 121221,
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    },
+    {
+      "AudioSpatialFormat": "None",
+      "Codec": "subrip",
+      "DisplayTitle": "German - SUBRIP",
+      "Index": 5,
+      "IsDefault": false,
+      "IsExternal": false,
+      "IsForced": false,
+      "IsHearingImpaired": false,
+      "IsInterlaced": false,
+      "IsOriginal": false,
+      "IsTextSubtitleStream": true,
+      "Language": "deu",
+      "LocalizedDefault": "Default",
+      "LocalizedExternal": "External",
+      "LocalizedForced": "Forced",
+      "LocalizedHearingImpaired": "Hearing Impaired",
+      "LocalizedLanguage": "German",
+      "LocalizedUndefined": "Undefined",
+      "SupportsExternalStream": true,
+      "TimeBase": "1/1000",
+      "Type": "Subtitle",
+      "VideoRange": "Unknown",
+      "VideoRangeType": "Unknown"
+    }
+  ],
+  "MediaType": "Video",
+  "Name": "Night of the Living Dead",
+  "OfficialRating": "NR",
+  "OriginalLanguage": "en",
+  "OriginalTitle": "Night of the Living Dead",
+  "Overview": "Overview 1.",
+  "ParentId": "4b00c061678d5860f87bf019ed2d5710",
+  "Path": "/media/classic-movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv",
+  "People": [
+    {
+      "Id": "a269870e3a7f5bdc0d090aed3caadbdd",
+      "ImageBlurHashes": {
+        "Primary": {
+          "9344eadc03a2b416561f92359ee027a4": "dVE-s}NH0zj[={bHNGbH0zs:-UkCI;aeoMjZt7R*oLoe"
+        }
+      },
+      "Name": "Person 1",
+      "PrimaryImageTag": "9344eadc03a2b416561f92359ee027a4",
+      "Role": "Role 1",
+      "Type": "Actor"
+    },
+    {
+      "Id": "98f4a5c661af4abab8b78099e81b8f86",
+      "ImageBlurHashes": {
+        "Primary": {
+          "ec75f52534e5b34b062ea95411e22133": "dEDS:s00M{~p4n%M%Mj[_3ayt7xu_3D%%M-;IUWBt7WB"
+        }
+      },
+      "Name": "Person 2",
+      "PrimaryImageTag": "ec75f52534e5b34b062ea95411e22133",
+      "Role": "Role 2",
+      "Type": "Actor"
+    },
+    {
+      "Id": "1b0d5e99e802b9929b3513991d1783b2",
+      "ImageBlurHashes": {
+        "Primary": {
+          "0af6c245b103d19daa26b02cd0da958c": "dFD,4Y~qxuM{D%IUM{D%9FRj_3?bM{M{WB%M%MofM{j["
+        }
+      },
+      "Name": "Person 3",
+      "PrimaryImageTag": "0af6c245b103d19daa26b02cd0da958c",
+      "Role": "Role 3",
+      "Type": "Actor"
+    },
+    {
+      "Id": "260b87fa520c33669ace93405d76a0d4",
+      "ImageBlurHashes": {
+        "Primary": {
+          "1d19238c77a69ef4905b1e51d0f843fe": "dCF$Y7_3_3M{xu~qD%Rj_3D%WBM{IU9FWBM{D%M{Rjxu"
+        }
+      },
+      "Name": "Person 4",
+      "PrimaryImageTag": "1d19238c77a69ef4905b1e51d0f843fe",
+      "Role": "Role 4",
+      "Type": "Actor"
+    },
+    {
+      "Id": "c73ef16aa7ee4b67bd6c2378f635c57d",
+      "ImageBlurHashes": {
+        "Primary": {
+          "de3e1b7c0f22ddc8dd4e607140b4698b": "dgHUh8?b-;-.~Vxtx]t8%hWBxZRjx[oJ%1ozxvoLt7WX"
+        }
+      },
+      "Name": "Person 5",
+      "PrimaryImageTag": "de3e1b7c0f22ddc8dd4e607140b4698b",
+      "Role": "Role 5",
+      "Type": "Actor"
+    },
+    {
+      "Id": "b57a8d44c63ebfae997f8a44d60856dd",
+      "ImageBlurHashes": {
+        "Primary": {
+          "6ec58a27bf109bb84181a71847e1be02": "d8BpnU~qj[%M9F%Mt7ofRjt7RjxuxuM{xuofIUj[j[of"
+        }
+      },
+      "Name": "Person 6",
+      "PrimaryImageTag": "6ec58a27bf109bb84181a71847e1be02",
+      "Role": "Role 6",
+      "Type": "Actor"
+    },
+    {
+      "Id": "b82f2a32b689d9ab612eeefa9eef056a",
+      "ImageBlurHashes": {
+        "Primary": {
+          "cc133eb1ca20c97e6bf51613df698c51": "dDA,tH-;0zJQvht6D+IV9ZRj-oxaI;R*w]niE3Rko0t7"
+        }
+      },
+      "Name": "Person 7",
+      "PrimaryImageTag": "cc133eb1ca20c97e6bf51613df698c51",
+      "Role": "Director",
+      "Type": "Director"
+    },
+    {
+      "Id": "b82f2a32b689d9ab612eeefa9eef056a",
+      "ImageBlurHashes": {
+        "Primary": {
+          "cc133eb1ca20c97e6bf51613df698c51": "dDA,tH-;0zJQvht6D+IV9ZRj-oxaI;R*w]niE3Rko0t7"
+        }
+      },
+      "Name": "Person 7",
+      "PrimaryImageTag": "cc133eb1ca20c97e6bf51613df698c51",
+      "Role": "Screenplay",
+      "Type": "Writer"
+    },
+    {
+      "Id": "ff170aa5a1261f6dbffd526682097caf",
+      "ImageBlurHashes": {
+        "Primary": {}
+      },
+      "Name": "Person 8",
+      "Role": "Screenplay",
+      "Type": "Writer"
+    },
+    {
+      "Id": "4932ccc05f2973b8fa0a90784db33085",
+      "ImageBlurHashes": {
+        "Primary": {}
+      },
+      "Name": "Person 9",
+      "Role": "Producer",
+      "Type": "Producer"
+    },
+    {
+      "Id": "260b87fa520c33669ace93405d76a0d4",
+      "ImageBlurHashes": {
+        "Primary": {
+          "1d19238c77a69ef4905b1e51d0f843fe": "dCF$Y7_3_3M{xu~qD%Rj_3D%WBM{IU9FWBM{D%M{Rjxu"
+        }
+      },
+      "Name": "Person 4",
+      "PrimaryImageTag": "1d19238c77a69ef4905b1e51d0f843fe",
+      "Role": "Producer",
+      "Type": "Producer"
+    }
+  ],
+  "PlayAccess": "Full",
+  "PremiereDate": "1968-10-04T00:00:00.0000000Z",
+  "PrimaryImageAspectRatio": 0.6666666666666666,
+  "ProductionLocations": [
+    "United States"
+  ],
+  "ProductionYear": 1968,
+  "ProviderIds": {
+    "Imdb": "tt0063350",
+    "Tmdb": "10331",
+    "TmdbCollection": "261590"
+  },
+  "RemoteTrailers": [
+    {
+      "Name": "NIGHT OF THE LIVING DEAD Original Theatrical Trailer [1968]",
+      "Url": "https://www.youtube.com/watch?v=DIuI6T48Sj0"
+    },
+    {
+      "Name": "Trailer",
+      "Url": "https://www.youtube.com/watch?v=V5XwrRFP7Zw"
+    }
+  ],
+  "RunTimeTicks": 3000210000,
+  "ServerId": "264c70f4b40b461a901178b2c9e66c74",
+  "SortName": "night of living dead",
+  "SpecialFeatureCount": 0,
+  "Studios": [
+    {
+      "Id": "854f5bfc5578a2f3091e976c6db65695",
+      "Name": "Image Ten"
+    }
+  ],
+  "Taglines": [
+    "Tagline 1."
+  ],
+  "Tags": [
+    "sibling relationship",
+    "pennsylvania, usa",
+    "loss of loved one",
+    "gun",
+    "gas station",
+    "cemetery",
+    "cellar",
+    "halloween",
+    "house",
+    "barricade",
+    "zombie",
+    "black and white",
+    "trapped",
+    "bitten",
+    "farm house",
+    "suspenseful",
+    "intense"
+  ],
+  "Trickplay": {},
+  "Type": "Movie",
+  "UserData": {
+    "IsFavorite": false,
+    "ItemId": "dab7fd616cb71f0ed1ff893b22c5328c",
+    "Key": "10331",
+    "LastPlayedDate": "2026-12-13T10:25:29.3651319Z",
+    "PlayCount": 1,
+    "PlaybackPositionTicks": 1200000000,
+    "Played": false,
+    "PlayedPercentage": 39.99720019598628
+  },
+  "VideoType": "VideoFile",
+  "Width": 1280
+}

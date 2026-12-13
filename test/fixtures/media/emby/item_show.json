@@ -1,0 +1,146 @@
+{
+  "AirDays": [],
+  "BackdropImageTags": [
+    "20a215f660c4cbb5e218ef4d5910e89e_639327539623389238"
+  ],
+  "CanDelete": false,
+  "CanDownload": false,
+  "ChildCount": 2,
+  "CommunityRating": 7.3,
+  "DateCreated": "2026-12-13T10:17:34.9222770Z",
+  "DateModified": "2026-12-13T10:17:34.9222770Z",
+  "DisplayOrder": "Aired",
+  "DisplayPreferencesId": "f63033ff6886ecc7083a696cbeced1b0",
+  "EndDate": "1971-03-23T00:00:00.0000000Z",
+  "Etag": "a1999356ff4e3ee76280a9d9b44ba011",
+  "ExternalUrls": [
+    {
+      "Name": "IMDb",
+      "Url": "https://www.imdb.com/title/tt0055662"
+    },
+    {
+      "Name": "TheMovieDb",
+      "Url": "https://www.themoviedb.org/tv/1930"
+    },
+    {
+      "Name": "TheTVDB",
+      "Url": "https://thetvdb.com/?tab=series&id=71471"
+    },
+    {
+      "Name": "Trakt",
+      "Url": "https://trakt.tv/search/tmdb/1930?id_type=show"
+    }
+  ],
+  "FileName": "The Beverly Hillbillies (1962)",
+  "ForcedSortName": "Beverly Hillbillies",
+  "GenreItems": [
+    {
+      "Id": 89,
+      "Name": "Comedy"
+    },
+    {
+      "Id": 90,
+      "Name": "Family"
+    }
+  ],
+  "Genres": [
+    "Comedy",
+    "Family"
+  ],
+  "Id": "77",
+  "ImageTags": {
+    "Logo": "24307771d0a14b2364b99b88129ce6f7_639327539623389131",
+    "Primary": "e55ac64739740b7cc339ca221c307cee_639327539623388955"
+  },
+  "IsFolder": true,
+  "LocalTrailerCount": 0,
+  "LockData": false,
+  "LockedFields": [],
+  "Name": "The Beverly Hillbillies",
+  "OfficialRating": "TV-G",
+  "OriginalTitle": "The Beverly Hillbillies",
+  "Overview": "Overview 2.",
+  "ParentId": "34",
+  "Path": "/media/classic-shows/The Beverly Hillbillies (1962)",
+  "People": [
+    {
+      "Id": "83",
+      "Name": "Person 10",
+      "PrimaryImageTag": "f22005ff8e8b76b6013904ef6939d5a6_639327539623399455",
+      "Role": "Role 7",
+      "Type": "Actor"
+    },
+    {
+      "Id": "84",
+      "Name": "Person 11",
+      "PrimaryImageTag": "3821b9ee3ddf6dcc9ff9b1ca4826d50c_639327539623406728",
+      "Role": "Role 8",
+      "Type": "Actor"
+    },
+    {
+      "Id": "85",
+      "Name": "Person 12",
+      "PrimaryImageTag": "8d70d3cb40ac710e910b0499f9f8f91b_639327539623411399",
+      "Role": "Role 9",
+      "Type": "Actor"
+    },
+    {
+      "Id": "86",
+      "Name": "Person 13",
+      "PrimaryImageTag": "f27f8c68d67aaefba097289402c1572b_639327539623417106",
+      "Role": "Role 10",
+      "Type": "Actor"
+    },
+    {
+      "Id": "87",
+      "Name": "Person 14",
+      "PrimaryImageTag": "81b2a90f9ca36e43693a01892f4b0084_639327539623420758",
+      "Role": "Role 11",
+      "Type": "Actor"
+    },
+    {
+      "Id": "88",
+      "Name": "Person 15",
+      "PrimaryImageTag": "0cf225d5cfe049ab146606692a9c3fc3_639327539623425682",
+      "Role": "Role 12",
+      "Type": "Actor"
+    }
+  ],
+  "PremiereDate": "1962-09-26T00:00:00.0000000Z",
+  "PresentationUniqueKey": "71471-en-1d8bd75ae45b4a8280c051d720543cc0",
+  "PrimaryImageAspectRatio": 0.6666666666666666,
+  "ProductionYear": 1962,
+  "ProviderIds": {
+    "Imdb": "tt0055662",
+    "Tmdb": "1930",
+    "Tvdb": "71471"
+  },
+  "RemoteTrailers": [
+    {
+      "Url": "http://www.youtube.com/watch?v=bg0z2Hx-cNI"
+    }
+  ],
+  "RunTimeTicks": 15000000000,
+  "ServerId": "e24302b1363f4280b6849115264e1d5c",
+  "SortName": "Beverly Hillbillies",
+  "Status": "Ended",
+  "Studios": [
+    {
+      "Id": 91,
+      "Name": "CBS"
+    }
+  ],
+  "SupportsSync": true,
+  "TagItems": [],
+  "Taglines": [
+    "Tagline 2."
+  ],
+  "Type": "Series",
+  "UserData": {
+    "IsFavorite": false,
+    "PlayCount": 0,
+    "PlaybackPositionTicks": 0,
+    "Played": false,
+    "UnplayedItemCount": 2
+  }
+}

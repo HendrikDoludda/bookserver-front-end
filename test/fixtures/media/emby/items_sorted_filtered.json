@@ -1,0 +1,26 @@
+{
+  "Items": [
+    {
+      "Id": "33",
+      "ImageTags": {
+        "Primary": "8250452551f3b66f2e6a968a010c3a19_639327539609864990"
+      },
+      "IsFolder": false,
+      "MediaType": "Video",
+      "Name": "Night of the Living Dead",
+      "ProductionYear": 1968,
+      "RunTimeTicks": 3000210000,
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "SortName": "Night of the Living Dead",
+      "Type": "Movie",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 1200000000,
+        "Played": false,
+        "PlayedPercentage": 39.99720019598628
+      }
+    }
+  ],
+  "TotalRecordCount": 1
+}

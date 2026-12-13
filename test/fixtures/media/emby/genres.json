@@ -1,0 +1,37 @@
+{
+  "Items": [
+    {
+      "BackdropImageTags": [],
+      "Id": "74",
+      "ImageTags": {
+        "Primary": "3f8151525eee23f722b3b07fb6efc3ef_639327539686706175"
+      },
+      "Name": "Horror",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Genre",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    },
+    {
+      "BackdropImageTags": [],
+      "Id": "75",
+      "ImageTags": {
+        "Primary": "3f8151525eee23f722b3b07fb6efc3ef_639327539687329804"
+      },
+      "Name": "Science Fiction",
+      "ServerId": "e24302b1363f4280b6849115264e1d5c",
+      "Type": "Genre",
+      "UserData": {
+        "IsFavorite": false,
+        "PlayCount": 0,
+        "PlaybackPositionTicks": 0,
+        "Played": false
+      }
+    }
+  ],
+  "TotalRecordCount": 2
+}
