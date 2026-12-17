@@ -114,7 +114,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   MediaListing get _listing {
     final preferences = _preferences.preferences;
     return MediaListing(
-      order: preferences.mediaOrder,
+      order: preferences.mediaOrder.forKind(widget.library.kind),
       descending: preferences.mediaDescending,
       watched: _watched,
       genre: _genre,
@@ -124,7 +124,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   /// Keeps [listing]'s order on the device and its filters on the screen, and loads the list
   /// again.
   void _list(MediaListing listing) {
-    if (listing.order != _preferences.preferences.mediaOrder) {
+    // Against the order this library lists by, so a movie library's filter leaves a show-only
+    // choice stored for the show libraries.
+    if (listing.order != _listing.order) {
       unawaited(_preferences.setMediaOrder(listing.order));
     }
     if (listing.descending != _preferences.preferences.mediaDescending) {
@@ -139,6 +141,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   void _showOptions() => showMediaOptions(
     context,
+    kind: widget.library.kind,
     listing: _listing,
     loadGenres: () => widget.mediaServers.ask(
       widget.record.id,

@@ -724,6 +724,60 @@ void main() {
     },
   );
 
+  testWidgets(
+    "a show library's sheet offers Latest episode, which a movie library neither offers nor sorts "
+    'by: it lists by Recently added meanwhile and leaves the choice to the show libraries',
+    (tester) async {
+      final preferences = PreferencesController(
+        store: MemoryPreferencesStore(),
+      );
+      Finder chip(String key) =>
+          find.widgetWithText(ChoiceChip, english.text(key));
+      Future<void> openSheet() => tapAndSettle(
+        tester,
+        find.byTooltip(english.text('browse.sort_and_filter')),
+      );
+      Future<void> leave() async {
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+
+      await start(tester, preferences: preferences);
+      await tapAndSettle(tester, cardNamed('Shows'));
+      await openSheet();
+      await tester.ensureVisible(chip('media.sort_latest_episode'));
+      await tapAndSettle(tester, chip('media.sort_latest_episode'));
+      expect(itemsAsked().last, 'a items shows order=latestEpisode descending');
+      expect(preferences.preferences.mediaOrder, MediaOrder.latestEpisode);
+      await leave();
+
+      await tapAndSettle(tester, cardNamed('Movies'));
+      expect(itemsAsked().last, 'a items movies order=added descending');
+      await openSheet();
+      expect(chip('media.sort_latest_episode'), findsNothing);
+      expect(
+        tester.widget<ChoiceChip>(chip('browse.sort_added')).selected,
+        isTrue,
+      );
+      await tapAndSettle(tester, chip('media.show_unwatched'));
+      expect(
+        itemsAsked().last,
+        'a items movies order=added descending unwatched',
+      );
+      expect(
+        preferences.preferences.mediaOrder,
+        MediaOrder.latestEpisode,
+        reason: "a movie library's filter leaves the show libraries' order",
+      );
+      await leave();
+
+      await tapAndSettle(tester, cardNamed('Shows'));
+      expect(itemsAsked().last, 'a items shows order=latestEpisode descending');
+    },
+  );
+
   testWidgets('a library starts with how many movies or shows it lists, above the first card; with a '
       'filter on, what the filter leaves', (tester) async {
     String count(WidgetTester tester) =>

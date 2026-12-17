@@ -688,6 +688,27 @@ void main() {
         expect(query['unwatched'], unwatched);
         expect(query.containsKey('genre'), isFalse);
       }
+
+      for (final (descending, sort) in [
+        (true, 'episode.addedAt:desc,titleSort'),
+        (false, 'episode.addedAt,titleSort'),
+      ]) {
+        await server.items(
+          const MediaLibrary(
+            id: '3',
+            name: 'Classics',
+            kind: MediaLibraryKind.shows,
+          ),
+          listing: MediaListing(
+            order: MediaOrder.latestEpisode,
+            descending: descending,
+          ),
+        );
+        expect(fake.requests.last.url.queryParameters, {
+          'type': '2',
+          'sort': sort,
+        });
+      }
     });
 
     test("a title Plex sorts apart keeps its sort title", () async {

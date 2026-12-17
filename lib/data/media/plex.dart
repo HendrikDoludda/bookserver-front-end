@@ -477,6 +477,7 @@ class PlexServer implements MediaServer {
             MediaOrder.year => 'year$direction,titleSort',
             MediaOrder.added => 'addedAt$direction,titleSort',
             MediaOrder.rating => 'audienceRating$direction,titleSort',
+            MediaOrder.latestEpisode => 'episode.addedAt$direction,titleSort',
           },
           'unwatched': ?switch (listing.watched) {
             WatchedFilter.all => null,

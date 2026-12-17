@@ -243,6 +243,7 @@ class JellyfinServer implements MediaServer {
               MediaOrder.year => 'ProductionYear,SortName',
               MediaOrder.added => 'DateCreated,SortName',
               MediaOrder.rating => 'CommunityRating,SortName',
+              MediaOrder.latestEpisode => 'DateLastContentAdded,SortName',
             },
             'sortOrder': listing.descending ? 'Descending' : 'Ascending',
             'filters': ?switch (listing.watched) {

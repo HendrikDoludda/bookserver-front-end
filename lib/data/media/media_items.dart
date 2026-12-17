@@ -141,12 +141,26 @@ enum MediaOrder {
   name(startsDescending: false),
   year(startsDescending: true),
   added(startsDescending: true),
-  rating(startsDescending: true);
+  rating(startsDescending: true),
+
+  /// By when a show's newest episode was added; only a show library has it.
+  latestEpisode(startsDescending: true);
 
   const MediaOrder({required this.startsDescending});
 
   /// Whether a new choice of it runs from the end: the newest, the best rated first.
   final bool startsDescending;
+
+  /// The order a library of [kind] lists by while this one is chosen: a movie library, which has
+  /// no episodes, by [added] in place of [latestEpisode].
+  MediaOrder forKind(MediaLibraryKind kind) =>
+      this == latestEpisode && kind == MediaLibraryKind.movies ? added : this;
+
+  /// The orders a library of [kind] offers: those it lists by as they are.
+  static List<MediaOrder> offeredFor(MediaLibraryKind kind) => [
+    for (final order in values)
+      if (order.forKind(kind) == order) order,
+  ];
 }
 
 /// Which of a library's items show, by whether the user watched them.

@@ -84,11 +84,13 @@ Future<void> showBookOptions(
   ),
 );
 
-/// Shows the sort and filter sheet of a media library's movies or shows: [listing]'s order, its
-/// direction and its filters at once, the library's genres to keep to once [loadGenres] has them.
-/// Each choice goes to [onListing] as it is made; a new order runs the way it starts.
+/// Shows the sort and filter sheet of a media library's movies or shows: the orders a library of
+/// [kind] offers, [listing]'s order, its direction and its filters at once, the library's genres to
+/// keep to once [loadGenres] has them. Each choice goes to [onListing] as it is made; a new order
+/// runs the way it starts.
 Future<void> showMediaOptions(
   BuildContext context, {
+  required MediaLibraryKind kind,
   required MediaListing listing,
   required Future<List<MediaGenre>> Function() loadGenres,
   required ValueChanged<MediaListing> onListing,
@@ -96,6 +98,7 @@ Future<void> showMediaOptions(
   context: context,
   showDragHandle: true,
   builder: (_) => _MediaOptions(
+    kind: kind,
     listing: listing,
     loadGenres: loadGenres,
     onListing: onListing,
@@ -331,11 +334,13 @@ class _BookOptionsState extends State<_BookOptions> {
 
 class _MediaOptions extends StatefulWidget {
   const _MediaOptions({
+    required this.kind,
     required this.listing,
     required this.loadGenres,
     required this.onListing,
   });
 
+  final MediaLibraryKind kind;
   final MediaListing listing;
   final Future<List<MediaGenre>> Function() loadGenres;
   final ValueChanged<MediaListing> onListing;
@@ -400,12 +405,13 @@ class _MediaOptionsState extends State<_MediaOptions> {
         _Ordering(
           orders: _Choices<MediaOrder>(
             titleKey: 'browse.sort_by',
-            values: MediaOrder.values,
+            values: MediaOrder.offeredFor(widget.kind),
             labelOf: (order) => context.t(switch (order) {
               MediaOrder.name => 'browse.sort_name',
               MediaOrder.year => 'browse.sort_year',
               MediaOrder.added => 'browse.sort_added',
               MediaOrder.rating => 'media.sort_rating',
+              MediaOrder.latestEpisode => 'media.sort_latest_episode',
             }),
             chosen: _listing.order,
             onChosen: (order) {

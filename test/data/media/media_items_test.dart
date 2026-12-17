@@ -36,4 +36,25 @@ void main() {
     expect(firstRegularSeason([specials]), specials);
     expect(firstRegularSeason([]), isNull);
   });
+
+  test('Latest episode starts from the newest and is a show library\'s alone: a movie library lists by '
+      'Recently added in its place and offers every other order', () {
+    expect(MediaOrder.latestEpisode.startsDescending, isTrue);
+    for (final order in MediaOrder.values) {
+      expect(order.forKind(MediaLibraryKind.shows), order, reason: '$order');
+      expect(
+        order.forKind(MediaLibraryKind.movies),
+        order == MediaOrder.latestEpisode ? MediaOrder.added : order,
+        reason: '$order',
+      );
+    }
+
+    expect(MediaOrder.offeredFor(MediaLibraryKind.shows), MediaOrder.values);
+    expect(MediaOrder.offeredFor(MediaLibraryKind.movies), [
+      MediaOrder.name,
+      MediaOrder.year,
+      MediaOrder.added,
+      MediaOrder.rating,
+    ]);
+  });
 }

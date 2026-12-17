@@ -472,6 +472,22 @@ void main() {
             expect(named(query, 'filters'), filters);
             expect(named(query, 'genreIds'), isNull);
           }
+
+          await media.items(
+            const MediaLibrary(
+              id: 'lib-3',
+              name: 'Classics',
+              kind: MediaLibraryKind.shows,
+            ),
+            listing: const MediaListing(
+              order: MediaOrder.latestEpisode,
+              descending: true,
+            ),
+          );
+          final shows = fake.requests.last.url.queryParameters;
+          expect(named(shows, 'includeItemTypes'), 'Series');
+          expect(named(shows, 'sortBy'), 'DateLastContentAdded,SortName');
+          expect(named(shows, 'sortOrder'), 'Descending');
         },
       );
 
