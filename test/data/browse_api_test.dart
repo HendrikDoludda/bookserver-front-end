@@ -1273,6 +1273,20 @@ void main() {
       order: BookOrder.title,
       direction: SortDirection.ascending,
     );
+    await api.seriesOf(3, 'session-1', order: SeriesOrder.modified);
+    await api.seriesOf(
+      3,
+      'session-1',
+      order: SeriesOrder.modified,
+      direction: SortDirection.ascending,
+    );
+    await api.booksOf(4, 'session-1', order: BookOrder.modified);
+    await api.booksOf(
+      4,
+      'session-1',
+      order: BookOrder.modified,
+      direction: SortDirection.ascending,
+    );
 
     expect(
       [for (final request in server.requests) request.url.queryParameters],
@@ -1287,6 +1301,10 @@ void main() {
         {'direction': 'desc'},
         {'sort': 'added', 'direction': 'asc'},
         {'sort': 'title'},
+        {'sort': 'modified'},
+        {'sort': 'modified', 'direction': 'asc'},
+        {'sort': 'modified'},
+        {'sort': 'modified', 'direction': 'asc'},
       ],
     );
   });
@@ -1301,6 +1319,7 @@ void main() {
         SeriesOrder.books: SortDirection.descending,
         SeriesOrder.score: SortDirection.descending,
         SeriesOrder.myScore: SortDirection.descending,
+        SeriesOrder.modified: SortDirection.descending,
       },
     );
     expect(
@@ -1309,6 +1328,7 @@ void main() {
         BookOrder.readingOrder: SortDirection.ascending,
         BookOrder.title: SortDirection.ascending,
         BookOrder.added: SortDirection.descending,
+        BookOrder.modified: SortDirection.descending,
       },
     );
   });

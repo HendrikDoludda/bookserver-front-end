@@ -1049,14 +1049,19 @@ void main() {
       await chooseInSheet(tester, english.text('browse.sort_added'));
       expect(shown(), {SortDirection.descending});
       await turn('browse.sort_ascending');
+      await chooseInSheet(tester, english.text('browse.sort_modified'));
+      expect(shown(), {SortDirection.descending});
+      await turn('browse.sort_ascending');
 
       expect(bookQueries(server), [
         <String, String>{},
         {'direction': 'desc'},
         {'sort': 'added'},
         {'sort': 'added', 'direction': 'asc'},
+        {'sort': 'modified'},
+        {'sort': 'modified', 'direction': 'asc'},
       ]);
-      expect(store.preferences?.bookOrder, BookOrder.added);
+      expect(store.preferences?.bookOrder, BookOrder.modified);
       expect(store.preferences?.bookDirection, SortDirection.ascending);
     },
   );

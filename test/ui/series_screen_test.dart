@@ -592,6 +592,9 @@ void main() {
     await choose(tester, english.text('browse.sort_my_score'));
     expect(shown(), {SortDirection.descending});
     await turn('browse.sort_ascending');
+    await choose(tester, english.text('browse.sort_modified'));
+    expect(shown(), {SortDirection.descending});
+    await turn('browse.sort_ascending');
     await choose(tester, english.text('browse.sort_name'));
     expect(shown(), {SortDirection.ascending});
     await turn('browse.sort_descending');
@@ -605,6 +608,8 @@ void main() {
       {'sort': 'score', 'direction': 'asc'},
       {'sort': 'my_score'},
       {'sort': 'my_score', 'direction': 'asc'},
+      {'sort': 'modified'},
+      {'sort': 'modified', 'direction': 'asc'},
       <String, String>{},
       {'direction': 'desc'},
     ]);

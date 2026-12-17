@@ -193,7 +193,11 @@ enum SeriesOrder {
   score('score', SortDirection.descending),
 
   /// By the signed-in user's own score; the series they didn't score last either way.
-  myScore('my_score', SortDirection.descending);
+  myScore('my_score', SortDirection.descending),
+
+  /// By when its most recently changed book's file was modified on disk; the series without such
+  /// a date last either way.
+  modified('modified', SortDirection.descending);
 
   const SeriesOrder(this.serverName, this.start);
 
@@ -213,7 +217,11 @@ enum BookOrder {
   title('title', SortDirection.ascending),
 
   /// By when the book was added.
-  added('added', SortDirection.descending);
+  added('added', SortDirection.descending),
+
+  /// By when its file was modified on disk; the books without such a date last either way, the
+  /// books of one date in reading order.
+  modified('modified', SortDirection.descending);
 
   const BookOrder(this.serverName, this.start);
 

@@ -202,6 +202,7 @@ class _SeriesOptionsState extends State<_SeriesOptions> {
               SeriesOrder.books => booksHeadingKey(widget.libraryType),
               SeriesOrder.score => 'browse.sort_score',
               SeriesOrder.myScore => 'browse.sort_my_score',
+              SeriesOrder.modified => 'browse.sort_modified',
             }),
             chosen: _order,
             onChosen: (order) {
@@ -305,6 +306,7 @@ class _BookOptionsState extends State<_BookOptions> {
               BookOrder.readingOrder => 'browse.sort_reading_order',
               BookOrder.title => 'browse.sort_title',
               BookOrder.added => 'browse.sort_added',
+              BookOrder.modified => 'browse.sort_modified',
             }),
             chosen: _order,
             onChosen: (order) {
