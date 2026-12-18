@@ -7,6 +7,7 @@ import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
@@ -36,14 +37,14 @@ Future<void> openBook(
   if (audiobooks != null && book.format.isAudio) {
     unawaited(audiobooks.open(book));
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      FullScreenRoute<void>(
         builder: (_) => AudiobookScreen(player: audiobooks),
       ),
     );
     return;
   }
   await Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    FullScreenRoute<void>(
       builder: (_) => _ReadingScreen(
         session: session,
         book: book,

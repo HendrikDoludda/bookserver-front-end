@@ -12,8 +12,8 @@ String durationText(Duration duration) {
   return hours > 0 ? '$hours:${twoDigits(minutes)}:$rest' : '$minutes:$rest';
 }
 
-/// How long a movie or an episode runs, to the nearest minute: `42 min`, or `1 h 52 min` from an
-/// hour.
+/// How long a movie, an episode or an audio book runs, to the nearest minute: `42 min`, or
+/// `1 h 52 min` from an hour.
 String lengthText(BuildContext context, Duration length) {
   final minutes = (length.inSeconds / Duration.secondsPerMinute).round();
   return minutes < Duration.minutesPerHour

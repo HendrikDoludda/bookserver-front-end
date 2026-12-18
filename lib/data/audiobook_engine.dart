@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as kit;
 
 /// The engine in the app: media_kit's libmpv, playing a book's tracks as one playlist through a
-/// [LoopbackProxy]. Its libmpv starts with the first book.
+/// [LoopbackProxy], or a stored copy's from its files. Its libmpv starts with the first book.
 class MediaKitAudioEngine implements AudioEngine {
   // libmpv's own words when a file doesn't open, or isn't one it reads.
   static final _loadFailed = RegExp(
@@ -43,7 +43,8 @@ class MediaKitAudioEngine implements AudioEngine {
     kit.MediaKit.ensureInitialized();
     final player = _player = kit.Player(
       configuration: const kit.PlayerConfiguration(
-        // libmpv reaches only the proxy, over plain http on the device.
+        // libmpv reaches only the proxy, over plain http on the device; a stored copy's files it
+        // opens itself, outside the whitelist, which binds only what a file opens in turn.
         protocolWhitelist: ['tcp', 'http'],
       ),
     );
@@ -119,19 +120,19 @@ class MediaKitAudioEngine implements AudioEngine {
   @override
   Future<void> open(
     List<String> paths,
-    PlayerFetch fetch, {
+    PlayerFetch? fetch, {
     int track = 0,
     Duration start = Duration.zero,
   }) async {
     final player = await _started();
     final before = _proxy;
-    final proxy = await LoopbackProxy.start(fetch);
+    final proxy = fetch == null ? null : await LoopbackProxy.start(fetch);
     if (_disposed) {
-      await proxy.close();
+      await proxy?.close();
       return;
     }
     _proxy = proxy;
-    _urls = [for (final path in paths) proxy.url(path)];
+    _urls = [for (final path in paths) proxy?.url(path) ?? path];
     await _load(player, track, start, play: false);
     await before?.close();
   }
@@ -179,6 +180,23 @@ class MediaKitAudioEngine implements AudioEngine {
       // media_kit seeks only within the file playing; another track opens the list again there.
       await _load(player, track, position, play: _playing);
     }
+  }
+
+  @override
+  Future<void> stop() async {
+    final proxy = _proxy;
+    _proxy = null;
+    _urls = [];
+    await _player?.stop();
+    _track = 0;
+    _position = Duration.zero;
+    _length = null;
+    _playing = false;
+    _buffering = false;
+    _completed = false;
+    _failed = false;
+    _publish();
+    await proxy?.close();
   }
 
   @override

@@ -2,12 +2,12 @@ import 'dart:convert';
 
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/ui/readers/progress_saver.dart';
+import 'package:bookserver/data/progress_saver.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-import '../../support/fake_server.dart';
-import '../../support/screens.dart';
+import '../support/fake_server.dart';
+import '../support/screens.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -140,6 +140,25 @@ void main() {
       expect(saves(quiet), isEmpty);
     },
   );
+
+  testWidgets('saving now sends what waits at once, nothing when nothing does, and the saver '
+      'saves on after', (tester) async {
+    final (server, saver) = await saverFor();
+
+    saver.moved(4, 10);
+    saver.saveNow();
+    await tester.pump();
+    expect(saves(server), [
+      {'position': 4, 'total': 10},
+    ]);
+    saver.saveNow();
+    await tester.pump(rest * 2);
+    expect(saves(server), hasLength(1));
+
+    saver.moved(5, 10);
+    await tester.pump(rest);
+    expect(saves(server).last, {'position': 5, 'total': 10});
+  });
 
   testWidgets('a refused save is dropped, and the next one still goes', (
     tester,

@@ -504,10 +504,17 @@ void main() {
     );
   });
 
-  /// Opens Info on book 7, whose own answer is [answer], and answers the sheet.
-  Future<Finder> infoOf(WidgetTester tester, http.Response answer) async {
+  /// Opens Info on book 7 — listed with [listed] besides — whose own answer is [answer], and
+  /// answers the sheet.
+  Future<Finder> infoOf(
+    WidgetTester tester,
+    http.Response answer, {
+    Map<String, Object?> listed = const {},
+  }) async {
     final server = alphaServer(
-      () async => jsonAnswer([bookJson(7, title: 'Berserk', volume: 3)]),
+      () async => jsonAnswer([
+        {...bookJson(7, title: 'Berserk', volume: 3), ...listed},
+      ]),
       details: () async => answer,
     );
     await openAlpha(tester, server);
@@ -583,6 +590,92 @@ void main() {
       );
     }
   });
+
+  /// Dune read aloud, as the list and its own answer give it: [listed] and [own] besides.
+  Future<Finder> audioInfo(
+    WidgetTester tester, {
+    Map<String, Object?> listed = const {},
+    Map<String, Object?> own = const {},
+  }) => infoOf(
+    tester,
+    detailsOf(null, {
+      'format': 'audio_folder',
+      'file_name': 'Dune',
+      'page_count': null,
+      ...own,
+    }),
+    listed: {'format': 'audio_folder', ...listed},
+  );
+
+  testWidgets("an audio book's Info shows its length to the minute, and who reads it under its "
+      'name', (tester) async {
+    final sheet = await audioInfo(
+      tester,
+      listed: {'narrator': 'Scott Brick, Simon Vance', 'duration_ms': 75921000},
+      own: {'duration_ms': 75921000},
+    );
+
+    final readBy = english.text('browse.narrator', {
+      'names': 'Scott Brick, Simon Vance',
+    });
+    for (final text in [
+      readBy,
+      english.text('browse.info_length'),
+      english.text('media.length_hours', {'hours': 21, 'minutes': 5}),
+    ]) {
+      expect(
+        find.descendant(of: sheet, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+    double topOf(String text) => tester
+        .getTopLeft(find.descendant(of: sheet, matching: find.text(text)))
+        .dy;
+    expect(
+      topOf(readBy),
+      greaterThan(topOf(volume(3))),
+      reason: 'under its name',
+    );
+    expect(topOf(readBy), lessThan(topOf('Dune')), reason: 'above its file');
+  });
+
+  testWidgets('an audio book under an hour shows its minutes', (tester) async {
+    final short = await audioInfo(tester, own: {'duration_ms': 2_730_000});
+    expect(
+      find.descendant(
+        of: short,
+        matching: find.text(
+          english.text('media.length_minutes', {'minutes': 46}),
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    "an audio book whose length and narrators aren't known shows neither",
+    (tester) async {
+      final sheet = await audioInfo(tester);
+
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text(english.text('browse.info_length')),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.textContaining(
+            english.text('browse.narrator', {'names': ''}).trim(),
+          ),
+        ),
+        findsNothing,
+      );
+    },
+  );
 
   testWidgets(
     "a PDF not counted yet shows no length, and a size below ten one decimal",
@@ -1974,7 +2067,7 @@ void main() {
     });
 
     testWidgets(
-      'no download of a book no reader opens, an audio book among them',
+      'no download of a book no reader opens; an audio book offers one',
       (tester) async {
         await openBerserk(
           tester,
@@ -2007,10 +2100,13 @@ void main() {
           downloadsFolder(),
         );
 
-        for (final number in [2, 3, 4]) {
+        for (final (number, offered) in [(2, false), (3, true), (4, true)]) {
           expect(
-            await menuOf(tester, volume(number)),
-            isNot(contains(english.text('browse.download'))),
+            (await menuOf(
+              tester,
+              volume(number),
+            )).contains(english.text('browse.download')),
+            offered,
             reason: 'volume $number',
           );
           await tester.tapAt(Offset.zero);

@@ -4,6 +4,7 @@ import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:flutter/services.dart';
@@ -225,6 +226,10 @@ void main() {
         'position_ms': 5025000,
       });
       expect(find.byType(VideoPlayerScreen), findsOneWidget);
+      expect(
+        ModalRoute.of(tester.element(find.byType(VideoPlayerScreen))),
+        isA<FullScreenRoute<Object?>>(),
+      );
       expect(engine().calls.first, 'open /play/arrival/session-1 at 5025');
       final dialog = find.byType(AlertDialog);
       expect(
@@ -374,6 +379,10 @@ void main() {
     expect(bodyOf('/api/v1/watch_room_memberships'), {'code': 'abcd-2345'});
     expect(adapters.calls, contains('a details arrival'));
     expect(find.byType(VideoPlayerScreen), findsOneWidget);
+    expect(
+      ModalRoute.of(tester.element(find.byType(VideoPlayerScreen))),
+      isA<FullScreenRoute<Object?>>(),
+    );
     expect(engine().calls.first, 'open /play/arrival/session-1 at 600');
     expect(
       text('player.room_done'),

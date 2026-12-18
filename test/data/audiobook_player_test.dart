@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
+import '../support/downloads_server.dart';
 import '../support/fake_audio_engine.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
@@ -47,14 +52,57 @@ void main() {
     ],
   };
 
+  /// A book's details as the server answers them: [durationMs] long, with the user's [place] in it.
+  Map<String, Object?> details({
+    int? durationMs,
+    Place? place,
+    bool finished = false,
+  }) => {
+    'series': 4,
+    'reading_mode': 'ltr',
+    'format': 'audio_folder',
+    'duration_ms': durationMs,
+    'progress': {
+      if (place != null) ...{'position': place.position, 'total': place.total},
+      'finished': finished,
+    },
+  };
+
   late FakeAudioEngine engine;
   late FakeAudioFocus focus;
   late PreferencesController preferences;
 
-  /// A player signed in to a server that answers each book's tracks from [tracks], by its id, with
-  /// [kept] as the device's preferences.
+  /// A server that answers each book's tracks from [tracks] and its details from [known], by its
+  /// id — holding book 5's tracks back until [hold] — and takes every place saved.
+  FakeServer audioServer(
+    Map<int, Object?> tracks, {
+    Map<int, Object?> known = const {},
+    Future<void>? hold,
+  }) => bookServer((request) async {
+    final segments = request.url.pathSegments;
+    final id = int.parse(segments[3]);
+    if (segments.length == 4) {
+      return switch (known[id]) {
+        final answer? => jsonAnswer(answer),
+        null => notFound(),
+      };
+    }
+    if (segments.last == 'progress') {
+      return jsonAnswer({'finished': false});
+    }
+    if (id == 5) {
+      await hold;
+    }
+    return switch (tracks[id]) {
+      final answer? => jsonAnswer(answer),
+      null => notFound(),
+    };
+  });
+
+  /// A player signed in to [audioServer], with [kept] as the device's preferences.
   Future<(AudiobookPlayer, FakeServer)> start(
     Map<int, Object?> tracks, {
+    Map<int, Object?> known = const {},
     Future<void>? hold,
     Preferences? kept,
   }) async {
@@ -64,16 +112,7 @@ void main() {
       store: MemoryPreferencesStore()..preferences = kept,
     );
     await preferences.load();
-    final server = bookServer((request) async {
-      final id = int.parse(request.url.pathSegments[3]);
-      if (id == 5) {
-        await hold;
-      }
-      return switch (tracks[id]) {
-        final answer? => jsonAnswer(answer),
-        null => notFound(),
-      };
-    });
+    final server = audioServer(tracks, known: known, hold: hold);
     final player = AudiobookPlayer(
       session: await signedInSession(server),
       engine: engine,
@@ -100,7 +139,9 @@ void main() {
 
     await player.open(dune);
 
-    final request = server.requests.single;
+    final request = server.requests.singleWhere(
+      (request) => request.url.path.endsWith('/tracks'),
+    );
     expect(request.url.path, '/api/v1/books/5/tracks');
     expect(request.headers['authorization'], 'Bearer session-1');
     expect(engine.calls, [
@@ -340,9 +381,13 @@ void main() {
       },
     });
 
+    int tracksAsked() => server.requests
+        .where((request) => request.url.path.endsWith('/tracks'))
+        .length;
+
     await player.open(dune);
     await player.open(dune);
-    expect(server.requests.length, 1);
+    expect(tracksAsked(), 1);
 
     await player.open(hyperion);
     expect(player.book, hyperion);
@@ -350,7 +395,7 @@ void main() {
 
     engine.report(failed: true);
     await player.open(hyperion);
-    expect(server.requests.length, 3);
+    expect(tracksAsked(), 3);
   });
 
   test("a book opened while another's tracks are on their way takes its place; the earlier answer "
@@ -425,21 +470,22 @@ void main() {
     expect(engine.calls, ['dispose']);
   });
 
-  test(
-    'it plays at the speed kept from the start, and follows each change of it',
-    () async {
-      await start({
-        5: threeTracks,
-      }, kept: const Preferences(audiobookSpeed: 130));
-      expect(engine.calls, ['rate 1.3']);
+  test('it plays at the speed kept from the start, and follows each change of it, telling its '
+      'listeners', () async {
+    final (player, _) = await start({
+      5: threeTracks,
+    }, kept: const Preferences(audiobookSpeed: 130));
+    expect((engine.calls.single, player.rate), ('rate 1.3', 1.3));
+    var heard = 0;
+    player.addListener(() => heard++);
 
-      await preferences.setAudiobookSpeed(200);
-      await preferences.setHandedness(Handedness.left);
-      await preferences.setAudiobookSpeed(100);
+    await preferences.setAudiobookSpeed(200);
+    await preferences.setHandedness(Handedness.left);
+    await preferences.setAudiobookSpeed(100);
 
-      expect(engine.calls, ['rate 1.3', 'rate 2.0', 'rate 1.0']);
-    },
-  );
+    expect(engine.calls, ['rate 1.3', 'rate 2.0', 'rate 1.0']);
+    expect((heard, player.rate), (2, 1.0));
+  });
 
   group('sleep timer', () {
     testWidgets('a time set counts down while the book plays, fades out over its last 10 s, then '
@@ -642,5 +688,504 @@ void main() {
       player.dispose();
       // The test fails on its own if a timer still runs once it ends.
     });
+  });
+
+  group('close', () {
+    testWidgets(
+      'stops and unloads the book, its sleep timer off and its sound back up',
+      (tester) async {
+        final (player, _) = await start({5: twoMinutes});
+        await player.open(dune);
+        await player.play();
+        player.sleepAfter(second * 15);
+        await tester.pump(second * 10);
+        expect(engine.volume, 0.5);
+        var heard = 0;
+        player.addListener(() => heard++);
+
+        await player.close();
+
+        expect(engine.calls.sublist(engine.calls.length - 2), [
+          'volume 1.0',
+          'stop',
+        ]);
+        expect(heard, greaterThan(0));
+        expect(player.book, isNull);
+        expect(player.chapters, isEmpty);
+        expect(player.length, isNull);
+        expect(player.position, Duration.zero);
+        expect(player.sleepLeft, isNull);
+        await tester.pump(const Duration(minutes: 1));
+        expect(engine.calls, isNot(contains('pause')));
+      },
+    );
+
+    test(
+      'drops tracks still on their way, and the same book opens anew after',
+      () async {
+        final hold = Completer<void>();
+        final (player, _) = await start({5: twoMinutes}, hold: hold.future);
+
+        final opening = player.open(dune);
+        await player.close();
+        hold.complete();
+        await opening;
+
+        expect(engine.calls, ['stop']);
+        expect((player.book, player.loading), (null, false));
+
+        await player.open(dune);
+        expect(engine.calls.last, startsWith('open '));
+        expect(player.book, dune);
+      },
+    );
+
+    test('with no book loaded, does nothing', () async {
+      final (player, _) = await start({5: twoMinutes});
+
+      await player.close();
+
+      expect(engine.calls, isEmpty);
+    });
+  });
+
+  group('progress', () {
+    /// The bodies of the places saved for [book] on [server], in order.
+    List<Object?> saves(FakeServer server, {Book book = dune}) => [
+      for (final request in server.requests)
+        if (request.url.path == '/api/v1/books/${book.id}/progress')
+          jsonDecode(request.body),
+    ];
+
+    /// Dune's two minutes with the user's [place] in them, kept as two minutes long.
+    Map<int, Object?> duneAt(Place? place, {bool finished = false}) => {
+      5: details(durationMs: 120000, place: place, finished: finished),
+    };
+
+    /// Plays [seconds] on from [from] in the first track, the engine reporting its place each
+    /// quarter of a second, as libmpv does.
+    Future<void> playFor(
+      WidgetTester tester,
+      int seconds, {
+      Duration from = Duration.zero,
+    }) async {
+      const quarter = Duration(milliseconds: 250);
+      for (var tick = 1; tick <= seconds * 4; tick++) {
+        await tester.pump(quarter);
+        engine.report(position: from + quarter * tick);
+      }
+    }
+
+    test("a book opens at the user's place, as the server keeps it in milliseconds of its "
+        'length, and at a place given in its stead', () async {
+      final (player, server) = await start(
+        {5: threeTracks, 6: threeTracks},
+        known: {
+          5: details(durationMs: 6000, place: (position: 4200, total: 6000)),
+          6: details(durationMs: 6000, place: (position: 1000, total: 6000)),
+        },
+      );
+
+      await player.open(dune);
+      expect(engine.calls.last, endsWith(' at 2/1200'));
+      expect(player.position, const Duration(milliseconds: 4200));
+      expect(
+        server.requests.where(
+          (request) => request.url.path == '/api/v1/books/5',
+        ),
+        hasLength(1),
+      );
+
+      await player.open(hyperion, start: const Duration(milliseconds: 2500));
+      expect(engine.calls.last, endsWith(' at 1/1500'));
+    });
+
+    test('a place counted out of another length opens in proportion, and one past the tracks '
+        'at their end', () async {
+      final (player, _) = await start(
+        {5: threeTracks, 6: threeTracks},
+        known: {
+          5: details(durationMs: 6000, place: (position: 700, total: 1000)),
+          6: details(durationMs: 9000, place: (position: 8000, total: 9000)),
+        },
+      );
+
+      await player.open(dune);
+      expect(player.position, const Duration(milliseconds: 4200));
+      await player.open(hyperion);
+      expect(player.position, const Duration(seconds: 6));
+    });
+
+    testWidgets(
+      'while the book plays its place is saved every 15 s, the last one reported',
+      (tester) async {
+        final (player, server) = await start({
+          5: twoMinutes,
+        }, known: duneAt(null));
+        await player.open(dune);
+        await player.play();
+
+        await playFor(tester, 14);
+        expect(saves(server), isEmpty);
+        await playFor(tester, 1, from: second * 14);
+        expect(saves(server), [
+          {'position': 14750, 'total': 120000},
+        ]);
+        await playFor(tester, 15, from: second * 15);
+        expect(saves(server).last, {'position': 29750, 'total': 120000});
+        expect(saves(server), hasLength(2));
+      },
+    );
+
+    testWidgets('a pause saves the place at once — the one libmpv last reports as it pauses — and saves '
+        'stop while it is paused', (tester) async {
+      final (player, server) = await start({
+        5: twoMinutes,
+      }, known: duneAt(null));
+      await player.open(dune);
+      await player.play();
+      await playFor(tester, 5);
+
+      engine.report(
+        position: const Duration(milliseconds: 5100),
+        playing: false,
+      );
+      await tester.pump();
+      expect(saves(server), [
+        {'position': 5100, 'total': 120000},
+      ]);
+      await tester.pump(const Duration(minutes: 1));
+      expect(saves(server), hasLength(1));
+    });
+
+    testWidgets('a seek while paused is saved once the place rests', (
+      tester,
+    ) async {
+      final (player, server) = await start({
+        5: twoMinutes,
+      }, known: duneAt((position: 1000, total: 120000)));
+      await player.open(dune);
+
+      await player.seek(const Duration(seconds: 70));
+      await tester.pump(second);
+      await player.skip(-backStep);
+      await tester.pump(second);
+      expect(saves(server), isEmpty, reason: 'still moving');
+      await tester.pump(second);
+
+      expect(saves(server), [
+        {'position': 55000, 'total': 120000},
+      ]);
+    });
+
+    testWidgets(
+      "a place past the length the server keeps is saved as its last millisecond",
+      (tester) async {
+        final (player, server) = await start(
+          {5: twoMinutes},
+          known: {5: details(durationMs: 100000)},
+        );
+        await player.open(dune);
+
+        await player.seek(const Duration(seconds: 110));
+        await tester.pump(second * 2);
+
+        expect(saves(server), [
+          {'position': 99999, 'total': 100000},
+        ]);
+      },
+    );
+
+    testWidgets('the end is saved at once, finished, the first time only', (
+      tester,
+    ) async {
+      final (player, server) = await start({
+        5: twoMinutes,
+      }, known: duneAt((position: 110000, total: 120000)));
+      await player.open(dune);
+      await player.play();
+
+      engine.report(
+        track: 1,
+        position: second * 60,
+        playing: false,
+        completed: true,
+      );
+      await tester.pump();
+      expect(saves(server), [
+        {'position': 119999, 'total': 120000, 'finished': true},
+      ]);
+      engine.report(position: second * 60);
+      await tester.pump(const Duration(minutes: 1));
+      expect(saves(server), hasLength(1));
+
+      await player.seek(const Duration(seconds: 30));
+      await tester.pump(second * 2);
+      expect(saves(server).last, {'position': 30000, 'total': 120000});
+    });
+
+    testWidgets(
+      'a finished book opens at its start, and playing it again unmarks it',
+      (tester) async {
+        final (player, server) = await start({
+          5: twoMinutes,
+        }, known: duneAt((position: 119999, total: 120000), finished: true));
+        await player.open(dune);
+        expect(engine.calls.last, endsWith(' at 0/0'));
+
+        await player.play();
+        await playFor(tester, 2);
+        await player.pause();
+        await tester.pump();
+
+        expect(saves(server), [
+          {'position': 2000, 'total': 120000, 'finished': false},
+        ]);
+      },
+    );
+
+    testWidgets(
+      'closing the book, or opening another, saves the place still waiting first',
+      (tester) async {
+        final (player, server) = await start(
+          {5: twoMinutes, 6: twoMinutes},
+          known: {...duneAt(null), 6: details(durationMs: 120000)},
+        );
+        await player.open(dune);
+        await player.play();
+        await playFor(tester, 3);
+
+        await player.open(hyperion);
+        await tester.pump();
+        expect(saves(server), [
+          {'position': 3000, 'total': 120000},
+        ]);
+
+        await player.play();
+        await playFor(tester, 4);
+        await player.close();
+        await tester.pump(const Duration(minutes: 1));
+        expect(saves(server, book: hyperion), [
+          {'position': 4000, 'total': 120000},
+        ]);
+        expect(saves(server), hasLength(1));
+      },
+    );
+
+    testWidgets('disposing the player saves the place still waiting', (
+      tester,
+    ) async {
+      engine = FakeAudioEngine();
+      final server = audioServer({5: twoMinutes}, known: duneAt(null));
+      final player = AudiobookPlayer(
+        session: await signedInSession(server),
+        engine: engine,
+        focus: FakeAudioFocus(),
+        preferences: PreferencesController(store: MemoryPreferencesStore()),
+      );
+      await player.open(dune);
+      await player.play();
+      await playFor(tester, 3);
+
+      player.dispose();
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(saves(server), [
+        {'position': 3000, 'total': 120000},
+      ]);
+    });
+
+    testWidgets(
+      "without the user's place the book opens at its start, and nothing is saved",
+      (tester) async {
+        final (player, server) = await start({5: twoMinutes});
+        await player.open(dune);
+        expect(engine.calls.last, endsWith(' at 0/0'));
+
+        await player.play();
+        await playFor(tester, 20);
+        await player.seek(const Duration(seconds: 50));
+        await player.pause();
+        await player.close();
+        await tester.pump(const Duration(minutes: 1));
+
+        expect(saves(server), isEmpty);
+      },
+    );
+
+    testWidgets('a book of no length known saves nothing', (tester) async {
+      final (player, server) = await start(
+        {
+          5: {
+            'tracks': [track(1, null)],
+            'chapters': [],
+          },
+        },
+        known: {5: details()},
+      );
+      await player.open(dune);
+
+      await player.play();
+      engine.report(length: second * 60);
+      await playFor(tester, 3);
+      await player.pause();
+      engine.report(position: second * 60, completed: true);
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(saves(server), isEmpty);
+    });
+
+    testWidgets(
+      "a place libmpv reports while paused, no seek asked for, isn't saved",
+      (tester) async {
+        final (player, server) = await start({
+          5: twoMinutes,
+        }, known: duneAt((position: 30000, total: 120000)));
+        await player.open(dune);
+
+        engine.report(position: Duration.zero);
+        await tester.pump(const Duration(minutes: 1));
+
+        expect(saves(server), isEmpty);
+      },
+    );
+
+    testWidgets("once another book is opened, the one before isn't saved, though it plays on "
+        "while the other's tracks load", (tester) async {
+      final hold = Completer<void>();
+      final (player, server) = await start(
+        {5: twoMinutes, 6: twoMinutes},
+        known: {...duneAt(null), 6: details(durationMs: 120000)},
+        hold: hold.future,
+      );
+      await player.open(hyperion);
+      await player.play();
+      await playFor(tester, 3);
+
+      final opening = player.open(dune);
+      await playFor(tester, 20, from: second * 3);
+      hold.complete();
+      await opening;
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(saves(server, book: hyperion), [
+        {'position': 3000, 'total': 120000},
+      ]);
+    });
+
+    testWidgets("a book whose list loads after another was opened doesn't save its place over "
+        "the other's", (tester) async {
+      final (player, server) = await start(
+        {5: twoMinutes, 6: twoMinutes},
+        known: {...duneAt(null), 6: details(durationMs: 120000)},
+      );
+      final hold = Completer<void>();
+      engine.holdOpen = hold.future;
+      final first = player.open(dune);
+      await tester.pump();
+      engine.holdOpen = null;
+      await player.open(hyperion);
+      hold.complete();
+      await first;
+
+      await player.seek(const Duration(seconds: 40));
+      await tester.pump(second * 2);
+
+      expect(saves(server), isEmpty);
+      expect(saves(server, book: hyperion), [
+        {'position': 40000, 'total': 120000},
+      ]);
+    });
+
+    testWidgets(
+      "a book whose length the server doesn't keep counts its tracks' lengths",
+      (tester) async {
+        final (player, server) = await start(
+          {5: twoMinutes},
+          known: {5: details(place: (position: 30000, total: 120000))},
+        );
+        await player.open(dune);
+        expect(engine.calls.last, endsWith(' at 0/30000'));
+
+        await player.seek(const Duration(seconds: 90));
+        await tester.pump(second * 2);
+
+        expect(saves(server), [
+          {'position': 90000, 'total': 120000},
+        ]);
+      },
+    );
+  });
+
+  test('a book kept on the device plays from its files without the server, and its place waits '
+      'there, where the book opens next', () async {
+    const stored = ServedBook(
+      10,
+      'Berserk 4',
+      series: 2,
+      volume: 4,
+      format: 'audio_folder',
+    );
+    var offline = false;
+    final server = downloadsServer(
+      books: [stored],
+      answer: (request) async =>
+          offline ? throw http.ClientException('Network is unreachable') : null,
+    );
+    final session = await signedInSession(server);
+    final downloads = DownloadsController(
+      session: session,
+      account: AccountController(session: session)..load(),
+      root: () async => downloadsFolder(),
+    )..load();
+    addTearDown(downloads.dispose);
+    Future<void> until(bool Function() done) async {
+      for (var wait = 0; !done(); wait++) {
+        expect(wait, lessThan(1000), reason: 'still waiting');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    await until(() => downloads.ready);
+    downloads.download([stored.book]);
+    await until(() => downloads.count == 1);
+    final copy = downloads.stored(10)!;
+    engine = FakeAudioEngine();
+    final player = AudiobookPlayer(
+      session: session,
+      engine: engine,
+      focus: FakeAudioFocus(),
+      preferences: PreferencesController(store: MemoryPreferencesStore()),
+      downloads: downloads,
+    );
+    addTearDown(player.dispose);
+    offline = true;
+    final asked = server.requests.length;
+
+    await player.open(stored.book);
+    expect(engine.calls, [
+      'open ${copy.trackFile(1).path},${copy.trackFile(2).path} at 0/0',
+    ]);
+    expect(engine.fetch, isNull);
+    expect(player.length, const Duration(seconds: 2));
+
+    await player.play();
+    engine.report(position: const Duration(milliseconds: 500));
+    await player.pause();
+    await until(() => downloads.progressOf(10).place != null);
+    expect(downloads.progressOf(10).place, (position: 500, total: 2000));
+    expect(
+      [
+        for (final request in server.requests.skip(asked))
+          if (request.url.path.contains('/tracks')) request.url.path,
+      ],
+      isEmpty,
+      reason: 'its tracks come from the device',
+    );
+
+    await player.close();
+    engine.calls.clear();
+    await player.open(stored.book);
+    expect(engine.calls.single, endsWith(' at 0/500'));
   });
 }

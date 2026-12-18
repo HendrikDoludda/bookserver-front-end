@@ -76,7 +76,8 @@ const berserkBooks = [
 
 /// A server for the member 3, with the library "Manga" (1) holding [series] — each name by its
 /// id — and their [books]: each file `file <id>`, each page of a CBZ or an image folder — two of
-/// them — `page <n>`, and every cover `cover`. Nothing is started or planned, no series has
+/// them — `page <n>`, each track of an audio book — one in a single file, two in a folder —
+/// `track <n>`, and every cover `cover`. Nothing is started or planned, no series has
 /// checkpoints, and every progress save is taken. [filed] gives a series the letter and the folded name the server files it by: its
 /// own answer sends both, the library's list the letter. [answer] answers first, where it answers.
 FakeServer downloadsServer({
@@ -133,7 +134,7 @@ FakeServer downloadsServer({
     };
   }
   final match = RegExp(
-    r'^/api/v1/books/(\d+)(/file|/pages|/pages/(\d+)|/progress)?$',
+    r'^/api/v1/books/(\d+)(/file|/pages|/pages/(\d+)|/tracks|/tracks/(\d+)|/progress)?$',
   ).firstMatch(path);
   final book = match == null
       ? null
@@ -148,6 +149,17 @@ FakeServer downloadsServer({
       {'number': 1, 'width': 10, 'height': 15},
       {'number': 2, 'width': 10, 'height': 15},
     ]),
+    '/tracks' => jsonAnswer({
+      'tracks': [
+        for (
+          var number = 1;
+          number <= (book.format == 'audio' ? 1 : 2);
+          number++
+        )
+          {'number': number, 'file_name': '0$number.flac', 'duration_ms': 1000},
+      ],
+      'chapters': [],
+    }),
     '/progress' => switch (jsonDecode(request.body)) {
       final Map<String, Object?> sent => jsonAnswer({
         'position': sent['position'],
@@ -156,6 +168,7 @@ FakeServer downloadsServer({
       }),
       _ => notFound(),
     },
+    _ when match[4] != null => http.Response('track ${match[4]}', 200),
     _ => http.Response('page ${match[3]}', 200),
   };
 });

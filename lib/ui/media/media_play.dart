@@ -5,6 +5,7 @@ import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,7 +69,7 @@ Future<void> playFromList(
   unawaited(
     Navigator.of(context)
         .push(
-          MaterialPageRoute<void>(
+          FullScreenRoute<void>(
             builder: (_) => VideoPlayerScreen(
               mediaServers: place.mediaServers,
               record: place.record,

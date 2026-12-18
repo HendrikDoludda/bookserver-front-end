@@ -24,7 +24,7 @@ import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/fixed_layout_page.dart';
 import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
-import 'package:bookserver/ui/readers/progress_saver.dart';
+import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';

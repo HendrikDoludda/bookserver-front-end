@@ -1272,11 +1272,18 @@ void main() {
     );
 
     testWidgets(
-      "a series' Download leaves out the books no reader opens, an audio book among them",
+      "a series' Download takes its audio books, and leaves out the books no reader opens",
       (tester) async {
         final server = downloadsServer(
           books: [
             berserkBooks.first,
+            const ServedBook(
+              8,
+              'Berserk 2',
+              series: 2,
+              volume: 2,
+              format: 'mobi',
+            ),
             const ServedBook(
               9,
               'Berserk 3',
@@ -1298,21 +1305,26 @@ void main() {
         await choose(tester, 'browse.download');
 
         expect(
-          inQuestion(english.plural('browse.download_series_question', 1)),
+          inQuestion(english.plural('browse.download_series_question', 3)),
           findsOneWidget,
         );
         await tester.tap(inQuestion(english.text('browse.download')));
         await finishTransition(tester);
-        await runFilesUntil(tester, () => downloads.count == 1);
+        await runFilesUntil(tester, () => downloads.count == 3);
 
         expect(
           [
             for (final path in requestedPaths(server))
-              if (path.endsWith('/file')) path,
+              if (RegExp(r'/(file|tracks/\d+)$').hasMatch(path)) path,
           ],
-          ['/api/v1/books/7/file'],
+          [
+            '/api/v1/books/7/file',
+            '/api/v1/books/9/file',
+            '/api/v1/books/10/tracks/1',
+            '/api/v1/books/10/tracks/2',
+          ],
         );
-        expect((downloads.jobOf(9), downloads.jobOf(10)), (null, null));
+        expect(downloads.jobOf(8), isNull);
       },
     );
 

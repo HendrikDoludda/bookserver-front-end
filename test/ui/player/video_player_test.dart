@@ -4,6 +4,7 @@ import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/player/chapters.dart';
 import 'package:bookserver/ui/player/controls.dart';
@@ -321,6 +322,10 @@ void main() {
     await play(tester);
 
     expect(find.byType(VideoPlayerScreen), findsOneWidget);
+    expect(
+      ModalRoute.of(tester.element(find.byType(VideoPlayerScreen))),
+      isA<FullScreenRoute<Object?>>(),
+    );
     expect(playbacksAsked(), [
       'a playback arrival bitrate=null audio=null subtitle=null source=null '
           'start=5025',

@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 
 /// An engine that plays nothing: it keeps what it was asked, and a test moves it on with [report].
 class FakeAudioEngine implements AudioEngine {
-  /// Every call, as `open <paths> at <track>/<ms>`, `play`, `pause`, `seek <track>/<ms>`,
+  /// Every call, as `open <paths> at <track>/<ms>`, `play`, `pause`, `seek <track>/<ms>`, `stop`,
   /// `rate <rate>`, `volume <volume>` or `dispose`.
   final calls = <String>[];
 
-  /// What the last list opened fetches its tracks with.
+  /// What the last list opened fetches its tracks with; null for files on the device.
   PlayerFetch? fetch;
 
   /// Whether a seek reports its place at once, as it does unless a test holds it back to report
@@ -18,6 +18,9 @@ class FakeAudioEngine implements AudioEngine {
   var reportSeeks = true;
 
   var volume = 1.0;
+
+  /// Holds back the end of each open while given, its list already loaded.
+  Future<void>? holdOpen;
 
   final _status = ValueNotifier(const TrackStatus());
   var disposed = false;
@@ -52,13 +55,14 @@ class FakeAudioEngine implements AudioEngine {
   @override
   Future<void> open(
     List<String> paths,
-    PlayerFetch fetch, {
+    PlayerFetch? fetch, {
     int track = 0,
     Duration start = Duration.zero,
   }) async {
     calls.add('open ${paths.join(',')} at $track/${start.inMilliseconds}');
     this.fetch = fetch;
     _status.value = TrackStatus(track: track, position: start);
+    await holdOpen;
   }
 
   @override
@@ -77,8 +81,14 @@ class FakeAudioEngine implements AudioEngine {
   Future<void> seek(int track, Duration position) async {
     calls.add('seek $track/${position.inMilliseconds}');
     if (reportSeeks) {
-      report(track: track, position: position);
+      report(track: track, position: position, completed: false);
     }
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    _status.value = const TrackStatus();
   }
 
   @override

@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -63,11 +66,12 @@ abstract interface class AudioEngine {
   /// What it is doing now, and each change.
   ValueListenable<TrackStatus> get status;
 
-  /// Loads [paths] — paths on the book server, which [fetch] answers — as one list, paused at
-  /// [start] into track [track], counted from 0, in place of what played before.
+  /// Loads [paths] — paths on the book server, which [fetch] answers; without it, files on the
+  /// device — as one list, paused at [start] into track [track], counted from 0, in place of what
+  /// played before.
   Future<void> open(
     List<String> paths,
-    PlayerFetch fetch, {
+    PlayerFetch? fetch, {
     int track = 0,
     Duration start = Duration.zero,
   });
@@ -76,8 +80,12 @@ abstract interface class AudioEngine {
 
   Future<void> pause();
 
-  /// Goes to [position] into track [track], counted from 0, and plays on if it played.
+  /// Goes to [position] into track [track], counted from 0, and plays on if it played: no longer
+  /// completed, as libmpv is after a seek.
   Future<void> seek(int track, Duration position);
+
+  /// Stops and unloads the list it plays.
+  Future<void> stop();
 
   /// Plays at [rate] times the normal speed, this list and the ones after.
   Future<void> setRate(double rate);
@@ -96,19 +104,26 @@ abstract interface class AudioFocus {
   Stream<void> get lost;
 }
 
+/// How far back and forward the buttons beside play go, on the player screen and the system's
+/// controls.
+const backStep = Duration(seconds: 15);
+const forwardStep = Duration(seconds: 30);
+
 /// A chapter of the book loaded: its [number] from 1, where it starts in the whole book, and its
 /// [name]; null for one its file leaves unnamed.
 typedef BookChapter = ({int number, Duration start, String? name});
 
 /// The audio book loaded, one for the whole app: its tracks as one timeline, from the first track's
 /// start to the last one's end, with its chapters on it. It plays at the speed the preferences
-/// keep, and its sleep timer pauses it.
+/// keep, its sleep timer pauses it, and the user's place in it is saved on the server. A book kept
+/// on the device plays from its files, its place kept there as well.
 class AudiobookPlayer extends ChangeNotifier {
   AudiobookPlayer({
     required this.session,
     required this._engine,
     required this._focus,
     required this._preferences,
+    this.downloads,
   }) {
     _engine.status.addListener(_engineChanged);
     _lost = _focus.lost.listen((_) => unawaited(pause()));
@@ -122,7 +137,13 @@ class AudiobookPlayer extends ChangeNotifier {
   // Short enough that the fade's steps aren't heard.
   static const _sleepTick = Duration(milliseconds: 250);
 
+  /// How often the place is saved while the book plays.
+  static const saveEvery = Duration(seconds: 15);
+
   final SessionController session;
+
+  /// The books kept on the device; null keeps every book on the server.
+  final DownloadsController? downloads;
   final AudioEngine _engine;
   final AudioFocus _focus;
   final PreferencesController _preferences;
@@ -157,6 +178,14 @@ class AudiobookPlayer extends ChangeNotifier {
   var _loading = false;
   var _failed = false;
 
+  /// Saves the place in the book loaded, in milliseconds of [_total]; null while there is none to
+  /// save, or the user's place in it didn't load.
+  ProgressSaver? _saver;
+  var _total = 0;
+
+  /// Saves the place every [saveEvery] while the book plays.
+  Timer? _saveTicks;
+
   /// Counts the books opened: an answer for one opened before is dropped.
   var _opens = 0;
   var _disposed = false;
@@ -174,6 +203,9 @@ class AudiobookPlayer extends ChangeNotifier {
 
   /// It played to its last track's end.
   bool get completed => _status.completed;
+
+  /// How fast it plays, 1 the normal speed.
+  double get rate => _rate;
 
   TrackStatus get _status => _engine.status.value;
 
@@ -204,13 +236,17 @@ class AudiobookPlayer extends ChangeNotifier {
     return _chapters.where((chapter) => chapter.start <= at).lastOrNull;
   }
 
-  /// Loads [book]'s tracks and opens it at [start] of the whole book, paused. The book loaded
-  /// already stays as it is, unless it failed. A sleep timer waiting for a chapter's end ends with
-  /// the book it was set in; one counting time counts on.
-  Future<void> open(Book book, {Duration start = Duration.zero}) async {
+  /// Loads [book]'s tracks and opens it, paused, at [start] of the whole book — without one, at the
+  /// user's place in it, as the server keeps it. From then on the place is saved: every
+  /// [saveEvery] while it plays, when it stops, after a seek once it rests, and at once, finished,
+  /// at its end; unless the user's place didn't load. The book loaded already stays as it is,
+  /// unless it failed. A sleep timer waiting for a chapter's end ends with the book it was set in;
+  /// one counting time counts on.
+  Future<void> open(Book book, {Duration? start}) async {
     if (_book?.id == book.id && !failed) {
       return;
     }
+    _stopSaving();
     if (_sleepChapter != null) {
       _sleepChapter = null;
       _setVolume(1);
@@ -224,9 +260,18 @@ class AudiobookPlayer extends ChangeNotifier {
     _failed = false;
     notifyListeners();
     try {
-      final tracks = await session.authorized(
-        (api, sessionToken) => BrowseApi(api).tracksOf(book.id, sessionToken),
-      );
+      final stored = switch (downloads?.stored(book.id)) {
+        final copy? when copy.tracks != null => copy,
+        _ => null,
+      };
+      final details = _detailsOf(book);
+      final BookTracks tracks =
+          stored?.tracks ??
+          await session.authorized(
+            (api, sessionToken) =>
+                BrowseApi(api).tracksOf(book.id, sessionToken),
+          );
+      final known = await details;
       if (opens != _opens || _disposed) {
         return;
       }
@@ -242,13 +287,32 @@ class AudiobookPlayer extends ChangeNotifier {
             null,
       ];
       _measure();
-      final (track, offset) = _placeOf(start);
+      final total = known?.durationMs ?? length?.inMilliseconds ?? 0;
+      final progress = known?.progress ?? Progress.none;
+      final at = _within(
+        start ?? Duration(milliseconds: progress.openAt(total)),
+      );
+      final (track, offset) = _placeOf(at);
       await _engine.open(
-        [for (final track in tracks.tracks) trackPath(book.id, track.number)],
-        _fetch,
+        [
+          for (final track in tracks.tracks)
+            stored?.trackFile(track.number).path ??
+                trackPath(book.id, track.number),
+        ],
+        stored == null ? _fetch : null,
         track: track,
         start: offset,
       );
+      if (known != null && total > 0 && opens == _opens && !_disposed) {
+        _total = total;
+        _saver = ProgressSaver(
+          session: session,
+          bookId: book.id,
+          opening: (position: _millisecondsOf(at), total: total),
+          restarting: progress.finished,
+          local: downloads,
+        );
+      }
     } on Exception {
       if (opens == _opens && !_disposed) {
         _failed = true;
@@ -271,18 +335,89 @@ class AudiobookPlayer extends ChangeNotifier {
 
   Future<void> pause() => _engine.pause();
 
+  /// Saves the place, stops the book and unloads it, its sleep timer off: no book is loaded after.
+  Future<void> close() async {
+    if (_book == null) {
+      return;
+    }
+    _stopSaving();
+    _opens++;
+    _book = null;
+    _tracks = null;
+    _lengths = [];
+    _measure();
+    _loading = false;
+    _failed = false;
+    _clearSleep();
+    _setVolume(1);
+    notifyListeners();
+    await _engine.stop();
+  }
+
   /// Goes to [to] in the whole book, held within it.
   Future<void> seek(Duration to) async {
     if (_tracks == null) {
       return;
     }
-    final end = length ?? Duration.zero;
-    final at = to < Duration.zero ? Duration.zero : (to > end ? end : to);
+    final at = _within(to);
     if (_sleepChapter != null) {
       _sleepChapter = _chapterAfter(at);
     }
+    _saver?.moved(_millisecondsOf(at), _total);
     final (track, offset) = _placeOf(at);
     await _engine.seek(track, offset);
+  }
+
+  /// [to], held within the book: no later than its length known.
+  Duration _within(Duration to) {
+    final end = length ?? Duration.zero;
+    return to < Duration.zero ? Duration.zero : (to > end ? end : to);
+  }
+
+  /// The place [at] in the book as it is saved: in milliseconds, before the end of [_total].
+  int _millisecondsOf(Duration at) => math.min(at.inMilliseconds, _total - 1);
+
+  /// [book]'s details, for the user's place in it — a stored copy's from the device when the server
+  /// doesn't answer; null when they don't come.
+  Future<BookDetails?> _detailsOf(Book book) async {
+    try {
+      return await (downloads?.detailsFor(book.id) ??
+          session.authorized(
+            (api, sessionToken) => BrowseApi(api).book(book.id, sessionToken),
+          ));
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Hands the saver the place while the book plays — its end once it played to it — saves it
+  /// every [saveEvery] while it plays, and at once when it stops.
+  void _savePlace() {
+    final saver = _saver;
+    if (saver == null) {
+      return;
+    }
+    final status = _status;
+    if (status.completed) {
+      saver.ended(_total - 1, _total);
+    } else if (status.playing || _saveTicks != null) {
+      saver.moved(_millisecondsOf(position), _total);
+    }
+    if (status.playing && _saveTicks == null) {
+      _saveTicks = Timer.periodic(saveEvery, (_) => saver.saveNow());
+    } else if (!status.playing && _saveTicks != null) {
+      _saveTicks?.cancel();
+      _saveTicks = null;
+      saver.saveNow();
+    }
+  }
+
+  /// Sends the place still waiting, and saves no more for the book loaded.
+  void _stopSaving() {
+    _saveTicks?.cancel();
+    _saveTicks = null;
+    _saver?.saveNow();
+    _saver = null;
   }
 
   /// Pauses the book once it has played [time] more, the sound fading out over the last
@@ -401,6 +536,7 @@ class AudiobookPlayer extends ChangeNotifier {
     if (rate != _rate) {
       _rate = rate;
       unawaited(_engine.setRate(rate));
+      notifyListeners();
     }
   }
 
@@ -452,6 +588,7 @@ class AudiobookPlayer extends ChangeNotifier {
     }
     _followChapterEnd();
     _lastPosition = position;
+    _savePlace();
     notifyListeners();
   }
 
@@ -467,6 +604,7 @@ class AudiobookPlayer extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopSaving();
     _disposed = true;
     _clearSleep();
     _preferences.removeListener(_preferencesChanged);

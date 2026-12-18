@@ -1,7 +1,10 @@
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
+import 'package:bookserver/ui/audiobook/mini_player.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
+import 'package:bookserver/ui/home_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -34,8 +37,11 @@ void main() {
   };
 
   /// An Audiobooks library holding the series "Dune" with its one book, whose tracks [tracks]
-  /// answers.
-  FakeServer audioServer({http.Response Function()? tracks}) => bookServer(
+  /// answers; [more] answers the paths it names besides.
+  FakeServer audioServer({
+    http.Response Function()? tracks,
+    Map<String, http.Response Function()> more = const {},
+  }) => bookServer(
     (request) async => switch (request.url.path) {
       '/api/v1/libraries' => jsonAnswer([
         {
@@ -66,7 +72,7 @@ void main() {
       ]),
       '/api/v1/series/4/checkpoints' => jsonAnswer([]),
       '/api/v1/books/7/tracks' => tracks?.call() ?? jsonAnswer(duneTracks),
-      _ => notFound(),
+      final path => more[path]?.call() ?? notFound(),
     },
   );
 
@@ -392,7 +398,10 @@ void main() {
       );
       expect(engine.calls.last, 'play');
 
-      await tester.tap(cardNamed(english.text('browse.volume', {'number': 1})));
+      final card = cardNamed(english.text('browse.volume', {'number': 1}));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      await tester.tap(card);
       await tester.pumpAndSettle();
 
       expect(button('player.pause'), findsOneWidget);
@@ -402,4 +411,198 @@ void main() {
       );
     },
   );
+
+  group('mini player', () {
+    Finder inBar(Finder finder) =>
+        find.descendant(of: find.byType(MiniPlayer), matching: finder);
+
+    testWidgets('shows nowhere before a book is loaded', (tester) async {
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: signedInStore(),
+        server: audioServer(),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(MiniPlayer), findsNothing);
+    });
+
+    testWidgets("shows under the other screens while a book is loaded — not on the player's own, "
+        'which fills the window — with its title and chapter; Play plays, and a tap opens the '
+        'player', (tester) async {
+      final engine = FakeAudioEngine();
+      await openDune(tester, engine);
+      expect(
+        ModalRoute.of(tester.element(find.byType(AudiobookScreen))),
+        isA<FullScreenRoute<void>>(),
+      );
+      expect(find.byType(MiniPlayer), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(inBar(find.text('Dune')), findsOneWidget);
+      expect(inBar(find.text('Opening')), findsOneWidget);
+
+      await tester.tap(inBar(button('player.play')));
+      await tester.pump();
+      expect(engine.calls.last, 'play');
+      await tester.tap(inBar(button('player.pause')));
+      await tester.pump();
+      expect(engine.calls.last, 'pause');
+      await tester.tap(inBar(button('player.play')));
+      await tester.pump();
+      expect(inBar(button('player.pause')), findsOneWidget);
+
+      await tester.tap(inBar(find.text('Dune')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AudiobookScreen), findsOneWidget);
+      expect(find.byType(MiniPlayer), findsNothing);
+      expect(button('player.pause'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Close stops and unloads the book: the bar goes, and its card opens it anew',
+      (tester) async {
+        final engine = FakeAudioEngine();
+        await openDune(tester, engine);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(inBar(find.byType(CloseButton)));
+        await tester.pump();
+
+        expect(engine.calls.last, 'stop');
+        expect(audiobooksOf(tester).book, isNull);
+        expect(find.byType(MiniPlayer), findsNothing);
+
+        await tester.tap(
+          cardNamed(english.text('browse.volume', {'number': 1})),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          engine.calls.where((call) => call.startsWith('open ')),
+          hasLength(2),
+        );
+      },
+    );
+
+    testWidgets('keeps out of the way of a keyboard, and the screens above it lose the bottom '
+        'inset it takes', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.padding = const FakeViewPadding(bottom: 90);
+      final inset = 90 / tester.view.devicePixelRatio;
+      await openDune(tester, FakeAudioEngine());
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final books = find.byType(BooksScreen);
+
+      expect(MediaQuery.paddingOf(tester.element(books)).bottom, 0);
+      final window =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(
+        tester.getBottomLeft(inBar(find.byType(InkWell)).first).dy,
+        window - inset,
+        reason: 'the bar keeps its own content above the inset',
+      );
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await tester.pump();
+      expect(find.byType(MiniPlayer), findsNothing);
+      expect(MediaQuery.paddingOf(tester.element(books)).bottom, inset);
+
+      tester.view.resetViewInsets();
+      await tester.pump();
+      expect(find.byType(MiniPlayer), findsOneWidget);
+    });
+
+    testWidgets('signing out closes the book', (tester) async {
+      final engine = FakeAudioEngine();
+      await openDune(tester, engine);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await audiobooksOf(tester).session.logOut();
+      await tester.pumpAndSettle();
+
+      expect(engine.calls.last, 'stop');
+      expect(audiobooksOf(tester).book, isNull);
+      expect(find.byType(MiniPlayer), findsNothing);
+    });
+  });
+
+  group('next book', () {
+    /// The server, with Dune Messiah after Dune — the series' last book, of one track.
+    FakeServer withMessiah() => audioServer(
+      more: {
+        '/api/v1/books/7/next': () => jsonAnswer({
+          'id': 8,
+          'title': 'Dune Messiah',
+          'format': 'audio_folder',
+          'volume_number': 2,
+          'chapter_number': null,
+          'duration_ms': 5000,
+        }),
+        '/api/v1/books/8/next': () => jsonAnswer(null),
+        '/api/v1/books/8/tracks': () => jsonAnswer({
+          'tracks': [
+            {'number': 1, 'file_name': '01.flac', 'duration_ms': 5000},
+          ],
+          'chapters': [],
+        }),
+      },
+    );
+
+    /// The next-book button's label for volume 2.
+    String volumeTwo() => english.text('reader.next_book', {
+      'name': english.text('browse.volume', {'number': 2}),
+    });
+
+    testWidgets(
+      'at the end the next volume is offered; it opens on the same screen and plays',
+      (tester) async {
+        final engine = FakeAudioEngine();
+        final server = await openDune(tester, engine, server: withMessiah());
+        expect(
+          find.text(volumeTwo()),
+          findsNothing,
+          reason: 'not before the end',
+        );
+
+        engine.report(track: 2, position: const Duration(seconds: 60));
+        engine.report(completed: true);
+        await tester.pumpAndSettle();
+        engine.calls.clear();
+        await tester.tap(find.text(volumeTwo()));
+        await tester.pumpAndSettle();
+
+        expect(engine.calls, ['open /api/v1/books/8/tracks/1 at 0/0', 'play']);
+        expect(find.byType(AudiobookScreen), findsOneWidget);
+        expect(find.widgetWithText(AppBar, 'Dune Messiah'), findsOneWidget);
+        expect(find.text(volumeTwo()), findsNothing);
+        expect(button('player.pause'), findsOneWidget);
+        expect(
+          requestedPaths(server),
+          contains('/api/v1/books/8/next'),
+          reason: "the next volume's button asks for the one after it",
+        );
+      },
+    );
+
+    testWidgets("the series' last book offers none at its end", (tester) async {
+      final engine = FakeAudioEngine();
+      await openDune(tester, engine, server: withMessiah());
+      engine.report(track: 2, position: const Duration(seconds: 60));
+      engine.report(completed: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(volumeTwo()));
+      await tester.pumpAndSettle();
+
+      engine.report(position: const Duration(seconds: 5), completed: true);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FloatingActionButton), findsNothing);
+    });
+  });
 }

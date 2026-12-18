@@ -5,9 +5,10 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 
-/// Saves a reader's place in the book [bookId]: once it rests for [rest], at once the first time
-/// the book's end is on screen, and what still waits when the reader closes. With [local], each
-/// place is also kept there as reached and when.
+/// Saves a reader's place in the book [bookId] — or the audio book player's: once it rests for
+/// [rest], at once the first time the book's end is reached, and what still waits when asked to
+/// ([saveNow]) or when the reader closes. With [local], each place is also kept there as reached
+/// and when.
 class ProgressSaver {
   ProgressSaver({
     required this.session,
@@ -69,11 +70,14 @@ class ProgressSaver {
   void pageShown(int index, int count) =>
       index == count - 1 ? ended(index, count) : moved(index, count);
 
-  /// Sends a place still waiting, at once: the reader closes.
-  void close() {
+  /// Sends a place still waiting, at once, without waiting for it to rest.
+  void saveNow() {
     _timer?.cancel();
     _flush();
   }
+
+  /// Sends a place still waiting, at once: the reader closes.
+  void close() => saveNow();
 
   void _flush() {
     final place = _waiting;

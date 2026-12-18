@@ -15,7 +15,7 @@ import 'package:bookserver/ui/readers/add_checkpoint_button.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/next_book.dart';
-import 'package:bookserver/ui/readers/progress_saver.dart';
+import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/reading_mode_button.dart';
 import 'package:bookserver/ui/readers/spreads.dart';

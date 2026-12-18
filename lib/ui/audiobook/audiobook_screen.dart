@@ -10,15 +10,14 @@ import 'package:bookserver/ui/player/chapters.dart';
 import 'package:bookserver/ui/player/player_menu.dart';
 import 'package:bookserver/ui/player/player_panel.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// How far the buttons beside play go back and forward.
-const backStep = Duration(seconds: 15);
-const forwardStep = Duration(seconds: 30);
-
 /// The audio book [player] has loaded: its cover, title and chapter, the controls, one seek bar
-/// over the whole book, its chapters to jump to, its speed and the sleep timer.
+/// over the whole book, its chapters to jump to, its speed and the sleep timer; at its end, the
+/// next book of its series, which plays here in its place.
 class AudiobookScreen extends StatelessWidget {
   const AudiobookScreen({super.key, required this.player});
 
@@ -151,8 +150,38 @@ class AudiobookScreen extends StatelessWidget {
           ),
         ],
       ),
+      NextBookButton(
+        // A key of its own for each book: the next book's button asks for the one after it.
+        key: ValueKey(book.id),
+        session: player.session,
+        bookId: book.id,
+        atEnd: _PlayedToEnd(player),
+        onOpen: (next) => unawaited(_playNext(next)),
+      ),
     ];
   }
+
+  /// Opens [next] in the player, in place of the book that ended, and plays it.
+  Future<void> _playNext(Book next) async {
+    await player.open(next);
+    await player.play();
+  }
+}
+
+/// Whether [player] played its book to the end.
+class _PlayedToEnd implements ValueListenable<bool> {
+  const _PlayedToEnd(this.player);
+
+  final AudiobookPlayer player;
+
+  @override
+  bool get value => player.completed;
+
+  @override
+  void addListener(VoidCallback listener) => player.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => player.removeListener(listener);
 }
 
 /// [chapter]'s name, or its number for one its file leaves unnamed.

@@ -7,6 +7,7 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/media/media_cast_reviews.dart';
 import 'package:bookserver/ui/media/media_image.dart';
@@ -153,10 +154,14 @@ class _MediaShowScreenState extends State<MediaShowScreen>
     }
   }
 
-  /// Opens a pushed page, then loads the show again: what the user watched there shows.
-  Future<void> _open(Widget page) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
+  /// Opens a pushed page — one that [fillsWindow], the player — then loads the show again: what
+  /// the user watched there shows.
+  Future<void> _open(Widget page, {bool fillsWindow = false}) async {
+    await Navigator.of(context).push(
+      fillsWindow
+          ? FullScreenRoute<void>(builder: (_) => page)
+          : MaterialPageRoute<void>(builder: (_) => page),
+    );
     if (mounted) {
       _reload();
     }
@@ -194,6 +199,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
         details: details,
         start: start,
       ),
+      fillsWindow: true,
     );
   }
 

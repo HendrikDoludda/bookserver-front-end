@@ -8,6 +8,7 @@ import 'package:bookserver/data/watch_room.dart';
 import 'package:bookserver/data/watch_room_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -68,7 +69,7 @@ Future<void> joinWatchRoom(
   }
   connection.open();
   await Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    FullScreenRoute<void>(
       builder: (_) => VideoPlayerScreen(
         mediaServers: mediaServers,
         record: record,

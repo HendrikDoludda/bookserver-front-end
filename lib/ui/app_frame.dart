@@ -3,8 +3,8 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The catalog [catalogs] holds and the theme, above [home] and every screen pushed over it: the
-/// frame the app and the web page share.
+/// The catalog [catalogs] holds and the theme, above [home] and every screen pushed over it, with
+/// what [builder] puts around them all: the frame the app and the web page share.
 class AppFrame extends StatelessWidget {
   const AppFrame({
     super.key,
@@ -12,12 +12,18 @@ class AppFrame extends StatelessWidget {
     required this.navigatorKey,
     required this.onGenerateTitle,
     required this.home,
+    this.navigatorObservers = const [],
+    this.builder,
   });
 
   final CatalogController catalogs;
   final GlobalKey<NavigatorState> navigatorKey;
   final GenerateAppTitle onGenerateTitle;
   final Widget home;
+  final List<NavigatorObserver> navigatorObservers;
+
+  /// Puts what every screen shares around the navigator — the app's mini player.
+  final TransitionBuilder? builder;
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +36,14 @@ class AppFrame extends StatelessWidget {
           catalog: catalog,
           child: MaterialApp(
             navigatorKey: navigatorKey,
+            navigatorObservers: navigatorObservers,
             locale: materialLocale,
             supportedLocales: [materialLocale],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             onGenerateTitle: onGenerateTitle,
             theme: lightTheme,
             darkTheme: darkTheme,
+            builder: builder,
             home: home,
           ),
         );

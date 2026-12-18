@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
@@ -67,6 +68,10 @@ void main() {
 
       expect(find.byType(PageReader), findsOneWidget);
       expect(find.widgetWithText(AppBar, 'Alpha'), findsOneWidget);
+      expect(
+        ModalRoute.of(tester.element(find.byType(PageReader))),
+        isA<FullScreenRoute<Object?>>(),
+      );
     });
   }
 

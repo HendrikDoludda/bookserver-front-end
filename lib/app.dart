@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/downloads.dart';
@@ -7,6 +9,8 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/app_frame.dart';
+import 'package:bookserver/ui/audiobook/mini_player.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -43,6 +47,7 @@ class BookserverApp extends StatefulWidget {
 
 class _BookserverAppState extends State<BookserverApp> {
   final _navigator = GlobalKey<NavigatorState>();
+  final _watch = FullScreenWatch();
 
   late Type _stageKind;
 
@@ -60,17 +65,20 @@ class _BookserverAppState extends State<BookserverApp> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _watch.dispose();
     widget.session.removeListener(_closeScreensOnNewStage);
     super.dispose();
   }
 
   /// Leaves only the first screen, the new stage's, when the stage changes kind: a screen pushed
-  /// for the stage before, such as the code step over the login screen, belongs to it.
+  /// for the stage before, such as the code step over the login screen, belongs to it — and so
+  /// does the audio book loaded, which closes.
   void _closeScreensOnNewStage() {
     final kind = widget.session.stage.runtimeType;
     if (kind != _stageKind) {
       _stageKind = kind;
       _navigator.currentState?.popUntil((route) => route.isFirst);
+      unawaited(widget.audiobooks.close());
     }
   }
 
@@ -82,6 +90,13 @@ class _BookserverAppState extends State<BookserverApp> {
         catalogs: widget.catalogs,
         navigatorKey: _navigator,
         onGenerateTitle: (context) => context.t('app.name'),
+        navigatorObservers: [_watch],
+        builder: (context, navigator) => MiniPlayerFrame(
+          player: widget.audiobooks,
+          watch: _watch,
+          navigatorKey: _navigator,
+          navigator: navigator!,
+        ),
         home: ListenableBuilder(
           listenable: widget.session,
           builder: (context, _) => switch (widget.session.stage) {

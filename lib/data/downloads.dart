@@ -43,6 +43,7 @@ class StoredBook {
     required this.book,
     required this.details,
     required this.pages,
+    required this.tracks,
     required this.hasCover,
   });
 
@@ -52,8 +53,11 @@ class StoredBook {
   final Book book;
   final BookDetails details;
 
-  /// A CBZ's or an image folder's pages, in reading order; null for a PDF or an EPUB.
+  /// A CBZ's or an image folder's pages, in reading order; null for any other book.
   final List<BookPage>? pages;
+
+  /// An audio book's tracks and the chapters its files mark; null for any other book.
+  final BookTracks? tracks;
 
   final bool hasCover;
 
@@ -62,11 +66,17 @@ class StoredBook {
   /// Null for a book in no series.
   int? get seriesId => details.seriesId;
 
-  /// A PDF's or an EPUB's whole file.
+  /// A PDF's, an EPUB's or an audio book's in one file whole file.
   File get file => File('${folder.path}/file');
 
   /// Page [number] of a CBZ or an image folder, counted from 1 as [BookPage.number] counts.
   File pageFile(int number) => File('${folder.path}/pages/$number');
+
+  /// Track [number] of an audio book, counted from 1 as [BookTrack.number] counts: a book in one
+  /// file is its own track 1.
+  File trackFile(int number) => details.format == BookFormat.audio
+      ? file
+      : File('${folder.path}/tracks/$number');
 
   /// Its cover as the server sent it; null when it sent none.
   File? get cover => hasCover ? File('${folder.path}/cover') : null;
@@ -511,11 +521,17 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       ),
       _ => null,
     };
+    final tracks = details.format.isAudio
+        ? bookTracksFrom(
+            jsonDecode(await File('${folder.path}/tracks.json').readAsString()),
+          )
+        : null;
     return StoredBook._(
       folder: folder,
       book: book,
       details: details,
       pages: pages,
+      tracks: tracks,
       hasCover: await File('${folder.path}/cover').exists(),
     );
   }
@@ -545,7 +561,6 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       final job = _jobs[book.id];
       if (_books.containsKey(book.id) ||
           book.format == BookFormat.unsupported ||
-          book.format.isAudio ||
           (job != null && job.phase != DownloadPhase.failed)) {
         continue;
       }
@@ -622,18 +637,10 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       job._check();
       job._seriesId = details.seriesId;
       List<BookPage>? pages;
+      BookTracks? tracks;
       switch (details.format) {
         case BookFormat.pdf || BookFormat.epub:
-          await _session.authorized(
-            (api, sessionToken) => api.download(
-              bookFilePath(id),
-              File('${staging.path}/file'),
-              bearer: sessionToken,
-              cancel: job._cancel.future,
-              onProgress: (received, total) =>
-                  _progress(job, received, total ?? details.fileSize),
-            ),
-          );
+          await _fetchWhole(job, staging, details);
         case BookFormat.cbz || BookFormat.imageComic:
           final list = await _session.authorized(
             (api, sessionToken) => BrowseApi(api).pagesAnswer(id, sessionToken),
@@ -642,29 +649,27 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
           job._check();
           await File('${staging.path}/pages.json')
               .writeAsString(jsonEncode(list));
-          await Directory('${staging.path}/pages').create();
-          for (final (index, page) in read.indexed) {
-            await _session.authorized(
-              (api, sessionToken) => api.download(
-                pagePath(id, page.number),
-                File('${staging.path}/pages/${page.number}'),
-                bearer: sessionToken,
-                cancel: job._cancel.future,
-                onProgress: (received, total) => _progress(
-                  job,
-                  index * 1000 +
-                      (total == null || total == 0
-                          ? 0
-                          : received * 1000 ~/ total),
-                  read.length * 1000,
-                ),
-              ),
-            );
-            _progress(job, index + 1, read.length);
+          await _fetchParts(job, Directory('${staging.path}/pages'), [
+            for (final page in read) (page.number, pagePath(id, page.number)),
+          ]);
+        case BookFormat.audio || BookFormat.audioFolder:
+          final list = await _session.authorized(
+            (api, sessionToken) =>
+                BrowseApi(api).tracksAnswer(id, sessionToken),
+          );
+          final read = tracks = bookTracksFrom(list);
+          job._check();
+          await File('${staging.path}/tracks.json')
+              .writeAsString(jsonEncode(list));
+          if (details.format == BookFormat.audio) {
+            await _fetchWhole(job, staging, details);
+          } else {
+            await _fetchParts(job, Directory('${staging.path}/tracks'), [
+              for (final track in read.tracks)
+                (track.number, trackPath(id, track.number)),
+            ]);
           }
-        case BookFormat.audio ||
-            BookFormat.audioFolder ||
-            BookFormat.unsupported:
+        case BookFormat.unsupported:
           throw const FormatException('No reader for this book.');
       }
       final hasCover = await _fetchCover(
@@ -692,12 +697,57 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
           book: bookFrom({...answer, 'id': id}),
           details: details,
           pages: pages,
+          tracks: tracks,
           hasCover: hasCover,
         );
       });
     } on Object {
       await _deleteQuietly(staging);
       rethrow;
+    }
+  }
+
+  /// Fetches [job]'s book's whole file into [staging], counting up in its size.
+  Future<void> _fetchWhole(
+    DownloadJob job,
+    Directory staging,
+    BookDetails details,
+  ) => _session.authorized(
+    (api, sessionToken) => api.download(
+      bookFilePath(job.book.id),
+      File('${staging.path}/file'),
+      bearer: sessionToken,
+      cancel: job._cancel.future,
+      onProgress: (received, total) =>
+          _progress(job, received, total ?? details.fileSize),
+    ),
+  );
+
+  /// Fetches [job]'s book's [parts] — a CBZ's pages, an audio book's tracks — one after another,
+  /// each from its path on the server into [folder] under its number; each counts up as an equal
+  /// share of the whole.
+  Future<void> _fetchParts(
+    DownloadJob job,
+    Directory folder,
+    List<(int, String)> parts,
+  ) async {
+    await folder.create();
+    for (final (index, (number, path)) in parts.indexed) {
+      await _session.authorized(
+        (api, sessionToken) => api.download(
+          path,
+          File('${folder.path}/$number'),
+          bearer: sessionToken,
+          cancel: job._cancel.future,
+          onProgress: (received, total) => _progress(
+            job,
+            index * 1000 +
+                (total == null || total == 0 ? 0 : received * 1000 ~/ total),
+            parts.length * 1000,
+          ),
+        ),
+      );
+      _progress(job, index + 1, parts.length);
     }
   }
 

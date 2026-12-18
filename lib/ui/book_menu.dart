@@ -4,6 +4,7 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/card_menu.dart';
+import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/format_name.dart';
 import 'package:bookserver/ui/manage/book_form_screen.dart';
@@ -123,9 +124,7 @@ Future<void> offerBookMenu(
 /// The download entry [book]'s menu offers: none before the account's downloads are known, nor for
 /// a book no reader opens.
 _BookAction? _downloadAction(DownloadsController downloads, Book book) {
-  if (!downloads.ready ||
-      book.format == BookFormat.unsupported ||
-      book.format.isAudio) {
+  if (!downloads.ready || book.format == BookFormat.unsupported) {
     return null;
   }
   if (downloads.stored(book.id) != null) {
@@ -180,6 +179,8 @@ class _BookInfoState extends State<_BookInfo> {
           children: [
             Text(title, style: theme.textTheme.titleLarge),
             if (name != title) Text(name, style: theme.textTheme.titleSmall),
+            if (book.narrator case final names?)
+              Text(context.t('browse.narrator', {'names': names})),
             FutureBuilder(
               future: _details,
               builder: (context, snapshot) => switch (snapshot) {
@@ -259,7 +260,8 @@ class _FileInfo extends StatelessWidget {
   }
 }
 
-/// A book's length: its pages, else a flowing EPUB's words; null while the server counted neither.
+/// A book's length: its pages, else a flowing EPUB's words, else an audio book's time; null while
+/// the server counted none of them.
 String? _length(BuildContext context, BookDetails details) => switch (details) {
   BookDetails(pageCount: final pages?) => context.plural(
     'browse.page_count',
@@ -268,6 +270,10 @@ String? _length(BuildContext context, BookDetails details) => switch (details) {
   BookDetails(wordCount: final words?) => context.plural(
     'browse.word_count',
     words,
+  ),
+  BookDetails(durationMs: final ms?) => lengthText(
+    context,
+    Duration(milliseconds: ms),
   ),
   _ => null,
 };

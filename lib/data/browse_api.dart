@@ -1210,12 +1210,12 @@ class BrowseApi {
   /// The tracks of the audio book [bookId] in play order, and the chapters its files mark. Any
   /// other book answers 404.
   Future<BookTracks> tracksOf(int bookId, String sessionToken) async =>
-      bookTracksFrom(
-        await _client.getJson(
-          '/api/v1/books/$bookId/tracks',
-          bearer: sessionToken,
-        ),
-      );
+      bookTracksFrom(await tracksAnswer(bookId, sessionToken));
+
+  /// The audio book [bookId]'s track list as the server sent it, for a caller that keeps it;
+  /// [tracksOf] reads it.
+  Future<Object?> tracksAnswer(int bookId, String sessionToken) =>
+      _client.getJson('/api/v1/books/$bookId/tracks', bearer: sessionToken);
 
   Future<List<T>> _list<T>(
     String path,

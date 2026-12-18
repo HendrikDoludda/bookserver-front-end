@@ -217,6 +217,7 @@ Future<SessionController> pumpApp(
     engine: audioEngine ?? FakeAudioEngine(),
     focus: audioFocus ?? FakeAudioFocus(),
     preferences: shownPreferences,
+    downloads: downloads,
   );
   await tester.pumpWidget(
     BookserverApp(

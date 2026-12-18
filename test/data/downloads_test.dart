@@ -68,8 +68,32 @@ void main() {
   Book book(int id, {BookFormat format = BookFormat.pdf}) =>
       Book(id: id, title: 'Berserk $id', format: format);
 
+  /// An audio book in one file: its one track, with two chapters marked in it.
+  const oneFile = {
+    'tracks': [
+      {'number': 1, 'file_name': 'Berserk.m4b', 'duration_ms': 5000},
+    ],
+    'chapters': [
+      {'track': 1, 'start_ms': 0, 'name': 'One'},
+      {'track': 1, 'start_ms': 2000, 'name': 'Two'},
+    ],
+  };
+
+  /// An audio book of two tracks on two discs, the second of a length unknown.
+  const twoTracks = {
+    'tracks': [
+      {'number': 1, 'file_name': 'CD1/01.flac', 'duration_ms': 3000},
+      {'number': 2, 'file_name': 'CD2/01.flac', 'duration_ms': null},
+    ],
+    'chapters': [
+      {'track': 1, 'start_ms': 0, 'name': null},
+      {'track': 2, 'start_ms': 0, 'name': null},
+    ],
+  };
+
   /// A server for user [userId] whose books are [books], by id, and their files `file <id>`; a
-  /// CBZ's or an image folder's pages `page <n>`. [answer] answers first, where it answers.
+  /// CBZ's or an image folder's pages `page <n>`; an audio book's tracks [oneFile] or
+  /// [twoTracks], by its format, each `track <n>`. [answer] answers first, where it answers.
   FakeServer serverFor(
     Map<int, Map<String, Object?>> books, {
     int userId = 3,
@@ -98,7 +122,7 @@ void main() {
       return http.Response.bytes(utf8.encode('cover $path'), 200);
     }
     final match = RegExp(
-      r'^/api/v1/books/(\d+)(/file|/pages|/pages/(\d+)|/progress)?$',
+      r'^/api/v1/books/(\d+)(/file|/pages|/pages/(\d+)|/tracks|/tracks/(\d+)|/progress)?$',
     ).firstMatch(path);
     final details = match == null ? null : books[int.parse(match[1]!)];
     if (match == null || details == null) {
@@ -111,6 +135,9 @@ void main() {
         {'number': 1, 'width': 10, 'height': 15},
         {'number': 2, 'width': 0, 'height': 0},
       ]),
+      '/tracks' => jsonAnswer(
+        details['format'] == 'audio' ? oneFile : twoTracks,
+      ),
       '/progress' => switch (jsonDecode(request.body)) {
         final Map<String, Object?> sent => jsonAnswer({
           'position': sent['position'],
@@ -119,6 +146,10 @@ void main() {
         }),
         _ => notFound(),
       },
+      _ when match[4] != null => http.Response.bytes(
+        utf8.encode('track ${match[4]}'),
+        200,
+      ),
       _ => http.Response.bytes(utf8.encode('page ${match[3]}'), 200),
     };
   });
@@ -253,6 +284,113 @@ void main() {
     expect(jsonDecode(accountFile().readAsStringSync()), {
       'user_id': 3,
     }, reason: "an offline start's word for the account");
+  });
+
+  test(
+    'an audio book in one file is kept whole with its track list, one of tracks track by '
+    'track, each counting up by track; both read back after a restart',
+    () async {
+      final server = serverFor({
+        11: detailsJson(11, format: 'audio', series: null),
+        12: detailsJson(12, format: 'audio_folder', series: null),
+      });
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready, 'the account');
+      final percents = <int?>[];
+      downloads.addListener(() {
+        final percent = downloads.jobOf(12)?.percent;
+        if (percent != null && (percents.isEmpty || percents.last != percent)) {
+          percents.add(percent);
+        }
+      });
+
+      downloads.download([
+        book(11, format: BookFormat.audio),
+        book(12, format: BookFormat.audioFolder),
+      ]);
+      await until(() => downloads.count == 2, 'both books');
+
+      expect(unstamped(filesIn(accountFolder()).keys), {
+        'books/11-*/book.json',
+        'books/11-*/tracks.json',
+        'books/11-*/file',
+        'books/11-*/cover',
+        'books/12-*/book.json',
+        'books/12-*/tracks.json',
+        'books/12-*/tracks/1',
+        'books/12-*/tracks/2',
+        'books/12-*/cover',
+      });
+      expect(percents, [50, 100]);
+      expect(
+        paths(server).where(
+          (path) =>
+              path == '/api/v1/books/12/file' ||
+              path.startsWith('/api/v1/books/11/tracks/'),
+        ),
+        isEmpty,
+        reason: 'the file of the one, the tracks of the other',
+      );
+
+      final (_, again) = await start(server);
+      await until(() => again.ready, 'the restart');
+      final whole = again.stored(11)!;
+      expect(whole.trackFile(1).readAsStringSync(), 'file 11');
+      expect(whole.tracks!.tracks.single.durationMs, 5000);
+      expect(
+        [for (final chapter in whole.tracks!.chapters) chapter.name],
+        ['One', 'Two'],
+      );
+      final discs = again.stored(12)!;
+      expect(discs.details.format, BookFormat.audioFolder);
+      expect(discs.trackFile(1).readAsStringSync(), 'track 1');
+      expect(discs.trackFile(2).readAsStringSync(), 'track 2');
+      expect(
+        [
+          for (final track in discs.tracks!.tracks)
+            (track.fileName, track.durationMs),
+        ],
+        [('CD1/01.flac', 3000), ('CD2/01.flac', null)],
+      );
+    },
+  );
+
+  test("a track that isn't there, or a track list that isn't one, leaves nothing of an audio "
+      'book; a stored one without its track list is no book', () async {
+    var failing = 'track';
+    final server = serverFor(
+      {12: detailsJson(12, format: 'audio_folder', series: null)},
+      answer: (request) async => switch ((failing, request.url.path)) {
+        ('track', '/api/v1/books/12/tracks/2') => notFound(),
+        ('list', '/api/v1/books/12/tracks') => jsonAnswer({'tracks': 'two'}),
+        _ => null,
+      },
+    );
+    final (_, downloads) = await start(server);
+    await until(() => downloads.ready);
+
+    downloads.download([book(12, format: BookFormat.audioFolder)]);
+    await until(() => downloads.jobOf(12)?.phase == DownloadPhase.failed);
+    expect(downloads.jobOf(12)!.failure, isA<ApiException>());
+
+    failing = 'list';
+    downloads.download([book(12, format: BookFormat.audioFolder)]);
+    await until(() => downloads.jobOf(12)?.phase == DownloadPhase.failed);
+    expect(downloads.jobOf(12)!.failure, isA<FormatException>());
+    expect(
+      filesIn(accountFolder()).keys.where(
+        (path) => path.startsWith('books/') || path.startsWith('staging/'),
+      ),
+      isEmpty,
+    );
+
+    failing = '';
+    downloads.download([book(12, format: BookFormat.audioFolder)]);
+    await until(() => downloads.count == 1, 'asked again');
+    File('${downloads.stored(12)!.folder.path}/tracks.json').deleteSync();
+    final (_, again) = await start(server);
+    await until(() => again.ready, 'the restart');
+    expect(again.stored(12), isNull);
   });
 
   test('the books download one after another, in the order asked, and a book asked twice once', () async {
@@ -612,34 +750,21 @@ void main() {
     },
   );
 
-  test(
-    'a book no reader opens yet, an audio book among them, is not queued',
-    () async {
-      final server = serverFor({7: detailsJson(7)});
-      final (_, downloads) = await start(server);
-      await until(() => downloads.ready);
+  test('a book no reader opens yet is not queued', () async {
+    final server = serverFor({7: detailsJson(7)});
+    final (_, downloads) = await start(server);
+    await until(() => downloads.ready);
 
-      downloads.download([
-        book(8, format: BookFormat.audio),
-        book(9, format: BookFormat.audioFolder),
-        book(10, format: BookFormat.unsupported),
-        book(7),
-      ]);
+    downloads.download([book(10, format: BookFormat.unsupported), book(7)]);
 
-      expect(
-        [
-          for (final id in [8, 9, 10]) downloads.jobOf(id),
-        ],
-        [null, null, null],
-      );
-      await until(() => downloads.count == 1);
-      expect(downloads.stored(7), isNotNull);
-      expect(
-        paths(server).where((path) => RegExp(r'/(8|9|10)(/|$)').hasMatch(path)),
-        isEmpty,
-      );
-    },
-  );
+    expect(downloads.jobOf(10), isNull);
+    await until(() => downloads.count == 1);
+    expect(downloads.stored(7), isNotNull);
+    expect(
+      paths(server).where((path) => RegExp(r'/10(/|$)').hasMatch(path)),
+      isEmpty,
+    );
+  });
 
   test(
     'an offline start without the word for the account shows no downloads',

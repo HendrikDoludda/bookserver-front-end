@@ -7,11 +7,12 @@ import 'package:bookserver/ui/book_names.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// "Next: Volume 5", shown while [atEnd] says the end of book [bookId] is on screen: hands
-/// [onOpen] the book after it in its series' reading order, named as its card names it.
+/// "Next: Volume 5", shown while [atEnd] says the end of book [bookId] is reached — on screen in a
+/// reader, played to on the audiobook screen: hands [onOpen] the book after it in its series'
+/// reading order, named as its card names it.
 ///
-/// The next book is asked for once, as the button is first built — a reader builds it once its
-/// book is open — so it is known by the time the end shows. The last book, and one in no series,
+/// The next book is asked for once, as the button is first built — a reader or the audiobook screen
+/// builds it once its book is open — so it is known by the time the end shows. The last book, and one in no series,
 /// shows none; after a failed ask, the end showing asks again.
 class NextBookButton extends StatefulWidget {
   const NextBookButton({

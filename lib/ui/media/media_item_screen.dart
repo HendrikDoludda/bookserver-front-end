@@ -9,6 +9,7 @@ import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/media/media_cast_reviews.dart';
 import 'package:bookserver/ui/media/media_image.dart';
@@ -102,7 +103,7 @@ class _MediaItemScreenState extends State<MediaItemScreen>
     bool showRoomCode = false,
   }) async {
     final last = await Navigator.of(context).push(
-      MaterialPageRoute<MediaItem>(
+      FullScreenRoute<MediaItem>(
         builder: (_) => VideoPlayerScreen(
           mediaServers: widget.place.mediaServers,
           record: widget.place.record,

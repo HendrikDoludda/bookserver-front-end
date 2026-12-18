@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_engine.dart';
+import 'package:bookserver/data/audiobook_handler.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/device_name.dart';
@@ -70,7 +72,9 @@ Future<void> main() async {
     engine: MediaKitAudioEngine(),
     focus: SessionAudioFocus(),
     preferences: preferences,
+    downloads: downloads,
   );
+  unawaited(_startSystemControls(audiobooks, catalogs.catalog));
   runApp(
     BookserverApp(
       catalogs: catalogs,
@@ -82,4 +86,29 @@ Future<void> main() async {
       preferences: preferences,
     ),
   );
+}
+
+/// Starts the system's controls for [player]'s books — lock screen, notification, media keys.
+/// audio_service has no Windows backend, so there a book plays on without them.
+Future<void> _startSystemControls(
+  AudiobookPlayer player,
+  Catalog catalog,
+) async {
+  if (Platform.isWindows) {
+    return;
+  }
+  try {
+    await AudioService.init(
+      builder: () => AudiobookHandler(player: player),
+      config: AudioServiceConfig(
+        androidNotificationChannelId: 'com.hendrikdoludda.bookserver.audiobook',
+        androidNotificationChannelName: catalog.text('player.now_playing'),
+        androidNotificationIcon: 'drawable/ic_stat_audiobook',
+        rewindInterval: backStep,
+        fastForwardInterval: forwardStep,
+      ),
+    );
+  } on Exception {
+    // A desktop without a media service to reach still plays books, without the controls.
+  }
 }

@@ -4,6 +4,7 @@ import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/count_line.dart';
@@ -1108,6 +1109,10 @@ void main() {
       );
       expect(player.details.item.id, 'e0');
       expect(player.start, Duration.zero);
+      expect(
+        ModalRoute.of(tester.element(find.byType(VideoPlayerScreen))),
+        isA<FullScreenRoute<Object?>>(),
+      );
       expect(adapters.calls, contains('a details e0'));
     },
   );
@@ -1505,6 +1510,10 @@ void main() {
         await tapAndSettle(tester, playOn(cardNamed('Arrival')));
 
         expect(find.byType(VideoPlayerScreen), findsOneWidget);
+        expect(
+          ModalRoute.of(tester.element(find.byType(VideoPlayerScreen))),
+          isA<FullScreenRoute<Object?>>(),
+        );
         expect(find.byType(MediaItemScreen), findsNothing);
         expect(
           playbacks().single,
