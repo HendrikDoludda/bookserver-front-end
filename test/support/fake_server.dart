@@ -75,6 +75,54 @@ class ReceivingFakeServer {
   });
 }
 
+/// [file] as the server's file service answers [request] for it, under the ETag [etag]: from the
+/// byte a `Range` asks for, else whole; 412 to an `If-Match` naming another ETag, 416 to a range
+/// past its end. With [breakAfter], its body breaks off as a lost connection does once that byte
+/// of the file is reached.
+http.StreamedResponse rangedFile(
+  http.BaseRequest request,
+  String file, {
+  String etag = '"1"',
+  int? breakAfter,
+}) {
+  final bytes = utf8.encode(file);
+  if (request.headers['if-match'] case final named? when named != etag) {
+    return http.StreamedResponse(const Stream.empty(), 412);
+  }
+  final range = RegExp(r'^bytes=(\d+)-$')
+      .firstMatch(request.headers['range'] ?? '');
+  final start = range == null ? 0 : int.parse(range[1]!);
+  if (start >= bytes.length && range != null) {
+    return http.StreamedResponse(
+      const Stream.empty(),
+      416,
+      headers: {'content-range': 'bytes */${bytes.length}'},
+    );
+  }
+  final end = breakAfter == null
+      ? bytes.length
+      : breakAfter.clamp(start, bytes.length);
+  Stream<List<int>> body() async* {
+    if (end > start) {
+      yield bytes.sublist(start, end);
+    }
+    if (breakAfter != null) {
+      throw http.ClientException('Connection reset by peer');
+    }
+  }
+
+  return http.StreamedResponse(
+    body(),
+    range == null ? 200 : 206,
+    contentLength: bytes.length - start,
+    headers: {
+      'etag': etag,
+      if (range != null)
+        'content-range': 'bytes $start-${bytes.length - 1}/${bytes.length}',
+    },
+  );
+}
+
 /// The answer to `GET /api/v1/server` of a book server serving the API versions from [oldest] to
 /// [current]: by default only the one the app was built for.
 http.Response serverInfoAnswer({

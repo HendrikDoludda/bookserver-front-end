@@ -103,9 +103,9 @@ enum DownloadPhase { waiting, running, failed }
 
 /// A download asked for and not stored yet.
 class DownloadJob {
-  DownloadJob._(this.book, this._seriesId);
+  DownloadJob._(this.bookId, this._seriesId);
 
-  final Book book;
+  final int bookId;
 
   /// Its series: the one it was asked for from, then its own once its details arrive. Null for a
   /// book in none, and until then for one asked for outside its series.
@@ -117,12 +117,15 @@ class DownloadJob {
   Exception? _failure;
   final _cancel = Completer<void>();
 
+  /// Stopped by the user, who wants nothing of it kept; any other stop keeps what it fetched.
+  var _dropped = false;
+
   DownloadPhase get phase => _phase;
 
   /// How much of it has arrived, in whole percents, while it runs; null while its size is unknown.
   int? get percent => _percent;
 
-  /// Why it failed, once it has.
+  /// Why it failed, once it has; null for one that failed before the app started.
   Exception? get failure => _failure;
 
   void _stop() {
@@ -398,28 +401,38 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     }
   }
 
-  /// Reads [owner]'s downloads, sweeping what a stop or a failed delete left behind.
+  /// Reads [owner]'s downloads and the queue of those on their way, sweeping what a stop or a
+  /// failed delete left behind.
   Future<void> _open(_Owner owner) async {
     final found = await _onDisk(() => _readFolder(owner));
     if (owner != _owner || found == null) {
       return;
     }
-    final (books, series, places) = found;
+    final (books, series, places, queue) = found;
     _books.addAll(books);
     _series.addAll(series);
     _places.addAll(places);
+    for (final (:id, :seriesId, :failed) in queue) {
+      _jobs[id] = DownloadJob._(id, seriesId)
+        .._phase = failed ? DownloadPhase.failed : DownloadPhase.waiting;
+    }
     _ready = true;
     _notify();
+    unawaited(_run());
   }
 
   Future<
-    (Map<int, StoredBook>, Map<int, StoredSeries>, Map<int, _DevicePlace>)?
+    (
+      Map<int, StoredBook>,
+      Map<int, StoredSeries>,
+      Map<int, _DevicePlace>,
+      List<_Queued>,
+    )?
   >
   _readFolder(_Owner owner) async {
     if (owner != _owner) {
       return null;
     }
-    await _deleteQuietly(_staging(owner));
     final books = await _readNewest(_booksFolder(owner), _readBook);
     final seriesWithBooks = {for (final book in books.values) book.seriesId};
     final series = await _readNewest(
@@ -449,7 +462,38 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     } on Exception {
       // No place kept yet, or a file that isn't JSON: the books open at their stored places.
     }
-    return (books, series, places);
+    final queue = <_Queued>[];
+    try {
+      final json = jsonDecode(await _queueFile(owner).readAsString());
+      if (json is List<Object?>) {
+        for (final entry in json) {
+          if (entry
+              case {
+                'id': final int id,
+                'series_id': final int? seriesId,
+                'failed': final bool failed,
+              }
+              when !books.containsKey(id) &&
+                  queue.every((job) => job.id != id)) {
+            queue.add((id: id, seriesId: seriesId, failed: failed));
+          }
+        }
+      }
+    } on Exception {
+      // No queue kept yet, or a file that isn't JSON: nothing is on its way.
+    }
+    final kept = {for (final job in queue) '${job.id}'};
+    try {
+      await for (final entry in _staging(owner).list()) {
+        if (!kept.contains(_nameOf(entry))) {
+          await _deleteQuietly(entry);
+        }
+      }
+    } on FileSystemException {
+      // No staging yet, or a file in its way.
+      await _deleteQuietly(_staging(owner));
+    }
+    return (books, series, places, queue);
   }
 
   /// The newest readable copy of each id in [folder] — its folders are named `<id>-<stamp>` —
@@ -566,20 +610,32 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       }
       // Asked again, a failed one goes to the end of the queue.
       _jobs.remove(book.id);
-      _jobs[book.id] = DownloadJob._(book, seriesId);
+      _jobs[book.id] = DownloadJob._(book.id, seriesId);
     }
     _notify();
+    _writeQueue();
     unawaited(_run());
   }
 
-  /// Stops the download of the book [bookId], or takes it off the queue.
+  /// Stops the download of the book [bookId], or takes it off the queue, and deletes what it
+  /// fetched.
   void cancel(int bookId) {
     final job = _jobs.remove(bookId);
     if (job == null) {
       return;
     }
-    job._stop();
+    job
+      .._dropped = true
+      .._stop();
+    final owner = _owner;
+    // A running download deletes its own folder once it has stopped writing to it.
+    if (owner != null && !identical(_running, job)) {
+      _unattended(
+        () => _onDisk(() => _deleteQuietly(_bookStaging(owner, bookId))),
+      );
+    }
     _notify();
+    _writeQueue();
   }
 
   Future<void> _run() async {
@@ -601,13 +657,17 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         final stored = await _fetch(job, owner);
         if (owner == _owner) {
           // Moved among the downloads, it is one, whatever stopped it after.
-          _jobs.remove(job.book.id);
+          _jobs.remove(job.bookId);
           _books[stored.id] = stored;
         }
       } on DownloadCancelled {
         // Taken off the queue by whatever stopped it.
+      } on _BookGone {
+        if (identical(_jobs[job.bookId], job)) {
+          _jobs.remove(job.bookId);
+        }
       } on Exception catch (error) {
-        if (identical(_jobs[job.book.id], job)) {
+        if (identical(_jobs[job.bookId], job)) {
           job
             .._phase = DownloadPhase.failed
             .._failure = error;
@@ -616,61 +676,74 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         _running = null;
       }
       _notify();
+      _writeQueue();
     }
   }
 
-  /// Downloads [job]'s book into a folder of its own in `staging/`, then moves it among the
-  /// downloads: nothing of it is left when it fails or stops.
+  /// Downloads [job]'s book into its folder in `staging/`, then moves it among the downloads.
+  /// What it fetched stays there when it fails or the app stops it, for the next attempt to go on
+  /// from; a stop by the user deletes it, and so does a book the server no longer has.
   Future<StoredBook> _fetch(DownloadJob job, _Owner owner) async {
-    final id = job.book.id;
-    final stamp = _clock().microsecondsSinceEpoch;
-    final staging = Directory('${_staging(owner).path}/$id-$stamp');
-    await staging.create(recursive: true);
+    final id = job.bookId;
+    final staging = _bookStaging(owner, id);
     try {
-      final answer = await _session.authorized(
-        (api, sessionToken) => BrowseApi(api).bookAnswer(id, sessionToken),
-      );
+      final Object? answer;
+      try {
+        answer = await _session.authorized(
+          (api, sessionToken) => BrowseApi(api).bookAnswer(id, sessionToken),
+        );
+      } on ApiException catch (error) {
+        throw error.status == 404 ? const _BookGone() : error;
+      }
       final details = bookDetailsFrom(answer);
       if (answer is! Map<String, Object?>) {
         throw const FormatException('Not a book.');
       }
+      final json = {...answer, 'id': id};
       job._check();
       job._seriesId = details.seriesId;
-      List<BookPage>? pages;
-      BookTracks? tracks;
-      switch (details.format) {
-        case BookFormat.pdf || BookFormat.epub:
-          await _fetchWhole(job, staging, details);
-        case BookFormat.cbz || BookFormat.imageComic:
-          final list = await _session.authorized(
-            (api, sessionToken) => BrowseApi(api).pagesAnswer(id, sessionToken),
-          );
-          final read = pages = pagesFrom(list);
-          job._check();
+      final Object? list = switch (details.format) {
+        BookFormat.cbz || BookFormat.imageComic => await _session.authorized(
+          (api, sessionToken) => BrowseApi(api).pagesAnswer(id, sessionToken),
+        ),
+        BookFormat.audio || BookFormat.audioFolder => await _session.authorized(
+          (api, sessionToken) => BrowseApi(api).tracksAnswer(id, sessionToken),
+        ),
+        BookFormat.pdf || BookFormat.epub => null,
+        BookFormat.unsupported => throw const FormatException(
+          'No reader for this book.',
+        ),
+      };
+      final pages = details.format.isAudio || list == null
+          ? null
+          : pagesFrom(list);
+      final tracks = details.format.isAudio ? bookTracksFrom(list) : null;
+      job._check();
+      await _prepare(owner, staging, {
+        'last_modified': answer['last_modified'],
+        'file_size': answer['file_size'],
+        'parts': list,
+      });
+      switch ((pages, tracks)) {
+        case (final pages?, _):
           await File('${staging.path}/pages.json')
               .writeAsString(jsonEncode(list));
           await _fetchParts(job, Directory('${staging.path}/pages'), [
-            for (final page in read) (page.number, pagePath(id, page.number)),
+            for (final page in pages) (page.number, pagePath(id, page.number)),
           ]);
-        case BookFormat.audio || BookFormat.audioFolder:
-          final list = await _session.authorized(
-            (api, sessionToken) =>
-                BrowseApi(api).tracksAnswer(id, sessionToken),
-          );
-          final read = tracks = bookTracksFrom(list);
-          job._check();
+        case (_, final tracks?):
           await File('${staging.path}/tracks.json')
               .writeAsString(jsonEncode(list));
           if (details.format == BookFormat.audio) {
             await _fetchWhole(job, staging, details);
           } else {
             await _fetchParts(job, Directory('${staging.path}/tracks'), [
-              for (final track in read.tracks)
+              for (final track in tracks.tracks)
                 (track.number, trackPath(id, track.number)),
             ]);
           }
-        case BookFormat.unsupported:
-          throw const FormatException('No reader for this book.');
+        case _:
+          await _fetchWhole(job, staging, details);
       }
       final hasCover = await _fetchCover(
         coverPath(CoverKind.book, id),
@@ -682,50 +755,87 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         await _fetchSeries(seriesId, owner, job);
       }
       await File('${staging.path}/book.json')
-          .writeAsString(jsonEncode({...answer, 'id': id}), flush: true);
+          .writeAsString(jsonEncode(json), flush: true);
       job._check();
       return await _onDisk(() async {
         if (owner != _owner) {
           throw const DownloadCancelled();
         }
         job._check();
+        await File('${staging.path}/version.json').delete();
         final books = _booksFolder(owner);
         await books.create(recursive: true);
-        final moved = await staging.rename('${books.path}/$id-$stamp');
+        final moved = await staging.rename(
+          '${books.path}/$id-${_clock().microsecondsSinceEpoch}',
+        );
         return StoredBook._(
           folder: moved,
-          book: bookFrom({...answer, 'id': id}),
+          book: bookFrom(json),
           details: details,
           pages: pages,
           tracks: tracks,
           hasCover: hasCover,
         );
       });
-    } on Object {
-      await _deleteQuietly(staging);
+    } on Object catch (error) {
+      if (job._dropped || error is _BookGone) {
+        await _deleteQuietly(staging);
+      }
       rethrow;
     }
   }
 
-  /// Fetches [job]'s book's whole file into [staging], counting up in its size.
+  /// Makes [staging] ready for the book [version] describes: what an earlier attempt left there is
+  /// kept while it was fetched from the same version, and deleted otherwise.
+  Future<void> _prepare(
+    _Owner owner,
+    Directory staging,
+    Map<String, Object?> version,
+  ) => _onDisk(() async {
+    if (owner != _owner) {
+      throw const DownloadCancelled();
+    }
+    final file = File('${staging.path}/version.json');
+    final wanted = jsonEncode(version);
+    try {
+      if (await file.readAsString() == wanted) {
+        return;
+      }
+    } on FileSystemException {
+      // Nothing fetched yet.
+    }
+    await _deleteQuietly(staging);
+    await staging.create(recursive: true);
+    await file.writeAsString(wanted, flush: true);
+  });
+
+  /// Fetches [job]'s book's whole file into [staging], counting up in its size, unless it is
+  /// there whole already.
   Future<void> _fetchWhole(
     DownloadJob job,
     Directory staging,
     BookDetails details,
-  ) => _session.authorized(
-    (api, sessionToken) => api.download(
-      bookFilePath(job.book.id),
-      File('${staging.path}/file'),
-      bearer: sessionToken,
-      cancel: job._cancel.future,
-      onProgress: (received, total) =>
-          _progress(job, received, total ?? details.fileSize),
-    ),
-  );
+  ) async {
+    final file = File('${staging.path}/file');
+    if (await _isWhole(file)) {
+      return;
+    }
+    await _session.authorized(
+      (api, sessionToken) => api.download(
+        bookFilePath(job.bookId),
+        file,
+        bearer: sessionToken,
+        cancel: job._cancel.future,
+        resume: true,
+        onProgress: (received, total) =>
+            _progress(job, received, total ?? details.fileSize),
+      ),
+    );
+  }
 
   /// Fetches [job]'s book's [parts] — a CBZ's pages, an audio book's tracks — one after another,
-  /// each from its path on the server into [folder] under its number; each counts up as an equal
-  /// share of the whole.
+  /// each from its path on the server into [folder] under its number, but for those there whole
+  /// already; each counts up as an equal share of the whole.
   Future<void> _fetchParts(
     DownloadJob job,
     Directory folder,
@@ -733,23 +843,32 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   ) async {
     await folder.create();
     for (final (index, (number, path)) in parts.indexed) {
-      await _session.authorized(
-        (api, sessionToken) => api.download(
-          path,
-          File('${folder.path}/$number'),
-          bearer: sessionToken,
-          cancel: job._cancel.future,
-          onProgress: (received, total) => _progress(
-            job,
-            index * 1000 +
-                (total == null || total == 0 ? 0 : received * 1000 ~/ total),
-            parts.length * 1000,
+      final file = File('${folder.path}/$number');
+      if (!await _isWhole(file)) {
+        await _session.authorized(
+          (api, sessionToken) => api.download(
+            path,
+            file,
+            bearer: sessionToken,
+            cancel: job._cancel.future,
+            resume: true,
+            onProgress: (received, total) => _progress(
+              job,
+              index * 1000 +
+                  (total == null || total == 0 ? 0 : received * 1000 ~/ total),
+              parts.length * 1000,
+            ),
           ),
-        ),
-      );
+        );
+      }
       _progress(job, index + 1, parts.length);
     }
   }
+
+  /// Whether a download with `resume` got [file] whole: it leaves its `.resume` beside it until
+  /// then.
+  static Future<bool> _isWhole(File file) async =>
+      await file.exists() && !await File('${file.path}.resume').exists();
 
   /// Fetches the cover at [path] into [file]: false when the server sends none, or none arrives.
   Future<bool> _fetchCover(String path, File file, DownloadJob job) async {
@@ -818,7 +937,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     final percent = total == null || total <= 0
         ? null
         : (done * 100 ~/ total).clamp(0, 100);
-    if (percent == job._percent || !identical(_jobs[job.book.id], job)) {
+    if (percent == job._percent || !identical(_jobs[job.bookId], job)) {
       return;
     }
     job._percent = percent;
@@ -861,7 +980,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   Future<void> deleteSeries(int seriesId) async {
     for (final job in [..._jobs.values]) {
       if (job.seriesId == seriesId) {
-        cancel(job.book.id);
+        cancel(job.bookId);
       }
     }
     // Started together, each comes off the list at once; the files go one after another.
@@ -1049,7 +1168,32 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     _writePlaces();
   }
 
-  void _writePlaces() {
+  void _writePlaces() => _writeWhole(
+    _progressFile,
+    () => {
+      for (final MapEntry(:key, :value) in _places.entries)
+        '$key': value.toJson(),
+    },
+  );
+
+  void _writeQueue() => _writeWhole(
+    _queueFile,
+    () => [
+      for (final job in _jobs.values)
+        {
+          'id': job.bookId,
+          'series_id': job.seriesId,
+          'failed': job.phase == DownloadPhase.failed,
+        },
+    ],
+  );
+
+  /// Writes what [json] answers once the disk work asked for before is done to the signed-in
+  /// account's file [fileOf] names, whole or not at all.
+  void _writeWhole(
+    File Function(_Owner owner) fileOf,
+    Object? Function() json,
+  ) {
     final owner = _owner;
     if (owner == null) {
       return;
@@ -1059,16 +1203,10 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         if (owner != _owner) {
           return;
         }
-        final file = _progressFile(owner);
+        final file = fileOf(owner);
         await file.parent.create(recursive: true);
         final temporary = File('${file.path}.tmp');
-        await temporary.writeAsString(
-          jsonEncode({
-            for (final MapEntry(:key, :value) in _places.entries)
-              '$key': value.toJson(),
-          }),
-          flush: true,
-        );
+        await temporary.writeAsString(jsonEncode(json()), flush: true);
         await temporary.rename(file.path);
       }),
     );
@@ -1092,8 +1230,13 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
 
   Directory _staging(_Owner owner) => Directory('${owner.folder.path}/staging');
 
+  Directory _bookStaging(_Owner owner, int bookId) =>
+      Directory('${_staging(owner).path}/$bookId');
+
   File _progressFile(_Owner owner) =>
       File('${owner.folder.path}/progress.json');
+
+  File _queueFile(_Owner owner) => File('${owner.folder.path}/queue.json');
 
   /// Runs [work] after the disk work asked for before it, unless the controller is gone; a
   /// failure of one never stops the next.
@@ -1119,6 +1262,14 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
 }
 
 /// The controller was disposed before its disk work could run.
+/// A download on its way, as the queue keeps it between starts.
+typedef _Queued = ({int id, int? seriesId, bool failed});
+
+/// The server no longer has the book a download is for.
+class _BookGone implements Exception {
+  const _BookGone();
+}
+
 class _Disposed implements Exception {
   const _Disposed();
 }

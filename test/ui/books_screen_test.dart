@@ -2010,7 +2010,8 @@ void main() {
       );
     });
 
-    testWidgets('a download that failed offers Download again', (tester) async {
+    testWidgets('a download that failed offers Download, which tries again, and Cancel download, '
+        'which takes it and its badge away', (tester) async {
       final root = downloadsFolder();
       var missing = true;
       final server = downloadsServer(
@@ -2020,19 +2021,41 @@ void main() {
             : null,
       );
       final downloads = await openBerserk(tester, server, root);
+      Future<void> failed() async {
+        await runFilesUntil(
+          tester,
+          () => downloads.jobOf(7)?.phase == DownloadPhase.failed,
+        );
+        await tester.pump();
+      }
+
       await menuOf(tester, volume(1));
+      await choose(tester, 'browse.download');
+      await failed();
+      expect(await menuOf(tester, volume(1)), [
+        english.text('browse.info'),
+        english.text('browse.mark_read'),
+        english.text('browse.download'),
+        english.text('browse.download_cancel'),
+      ]);
       await choose(tester, 'browse.download');
       await runFilesUntil(
         tester,
-        () => downloads.jobOf(7)?.phase == DownloadPhase.failed,
+        () =>
+            requestedPaths(server)
+                .where((path) => path == '/api/v1/books/7/file')
+                .length ==
+            2,
       );
-      await tester.pump();
+      await failed();
 
-      expect(
-        await menuOf(tester, volume(1)),
-        contains(english.text('browse.download')),
-      );
+      await menuOf(tester, volume(1));
+      await choose(tester, 'browse.download_cancel');
+      expect(downloads.jobOf(7), isNull);
+      expect(badgeOn(volume(1), find.byType(Icon)), findsNothing);
+
       missing = false;
+      await menuOf(tester, volume(1));
       await choose(tester, 'browse.download');
       await runFilesUntil(tester, () => downloads.stored(7) != null);
       await tester.pump();

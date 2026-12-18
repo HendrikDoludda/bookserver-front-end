@@ -24,8 +24,8 @@ enum _BookAction {
 }
 
 /// Offers what can be done with [book], in a menu over the card [cardContext] built: Info, marking
-/// it read, or unread once it is, downloading it — or stopping its download, or deleting it once
-/// downloaded — and for an admin Edit. Once the server has a mark or a saved edit, [onChanged]
+/// it read, or unread once it is, downloading it — or stopping its download, trying a failed one
+/// again or giving it up, or deleting it once downloaded — and for an admin Edit. Once the server has a mark or a saved edit, [onChanged]
 /// runs; a mark the server refuses says so. [seriesId] names the series the book was listed in.
 Future<void> offerBookMenu(
   BuildContext cardContext,
@@ -39,7 +39,7 @@ Future<void> offerBookMenu(
   final mark = book.progress.finished
       ? _BookAction.markUnread
       : _BookAction.markRead;
-  final download = _downloadAction(downloads, book);
+  final downloadActions = _downloadActions(downloads, book);
   final chosen = await showCardMenu<_BookAction>(cardContext, [
     PopupMenuItem(
       value: _BookAction.info,
@@ -55,7 +55,7 @@ Future<void> offerBookMenu(
         ),
       ),
     ),
-    if (download != null)
+    for (final download in downloadActions)
       PopupMenuItem(
         value: download,
         child: Text(
@@ -121,19 +121,23 @@ Future<void> offerBookMenu(
   }
 }
 
-/// The download entry [book]'s menu offers: none before the account's downloads are known, nor for
-/// a book no reader opens.
-_BookAction? _downloadAction(DownloadsController downloads, Book book) {
+/// The download entries [book]'s menu offers: none before the account's downloads are known, nor
+/// for a book no reader opens.
+List<_BookAction> _downloadActions(DownloadsController downloads, Book book) {
   if (!downloads.ready || book.format == BookFormat.unsupported) {
-    return null;
+    return const [];
   }
   if (downloads.stored(book.id) != null) {
-    return _BookAction.deleteDownload;
+    return const [_BookAction.deleteDownload];
   }
   return switch (downloads.jobOf(book.id)?.phase) {
     DownloadPhase.waiting ||
-    DownloadPhase.running => _BookAction.cancelDownload,
-    DownloadPhase.failed || null => _BookAction.download,
+    DownloadPhase.running => const [_BookAction.cancelDownload],
+    DownloadPhase.failed => const [
+      _BookAction.download,
+      _BookAction.cancelDownload,
+    ],
+    null => const [_BookAction.download],
   };
 }
 

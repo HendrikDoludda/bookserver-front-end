@@ -551,6 +551,339 @@ void main() {
       );
       expect(target().existsSync(), isFalse);
     });
+
+    group('that may resume', () {
+      File sidecar() => File('${target().path}.resume');
+      Object? noted() => jsonDecode(sidecar().readAsStringSync());
+
+      /// A file of [length] bytes cut off before an earlier download got it whole: [kept] of it,
+      /// noted as the first [length] bytes of the server's file `"e1"`.
+      void broken(String kept, {int? length, String? etag = '"e1"'}) {
+        target().writeAsStringSync(kept);
+        sidecar().writeAsStringSync(
+          jsonEncode({'etag': etag, 'length': length ?? kept.length}),
+        );
+      }
+
+      Stream<List<int>> breaking(String part) async* {
+        yield utf8.encode(part);
+        throw http.ClientException('Connection reset by peer');
+      }
+
+      http.StreamedResponse whole(String body, {String? etag = '"e2"'}) =>
+          http.StreamedResponse(
+            Stream.value(utf8.encode(body)),
+            200,
+            contentLength: body.length,
+            headers: {'etag': ?etag},
+          );
+
+      test('a break keeps what arrived, and the next one asks only for the rest of the same file', () async {
+        final server = StreamingFakeServer(
+          (request) async => request.headers['range'] == null
+              ? http.StreamedResponse(
+                  breaking('abcd'),
+                  200,
+                  contentLength: 8,
+                  headers: {'etag': '"e1"'},
+                )
+              : http.StreamedResponse(
+                  chunks(['ef', 'gh']),
+                  206,
+                  contentLength: 4,
+                  headers: {'etag': '"e1"', 'content-range': 'bytes 4-7/8'},
+                ),
+        );
+        await expectLater(
+          downloaderFor(server).download('/x', target(), resume: true),
+          throwsA(isA<ConnectionException>()),
+        );
+        expect(target().readAsStringSync(), 'abcd');
+        expect(noted(), {'etag': '"e1"', 'length': 4});
+
+        final progress = <(int, int?)>[];
+        await downloaderFor(server).download(
+          '/x',
+          target(),
+          resume: true,
+          onProgress: (received, total) => progress.add((received, total)),
+        );
+
+        expect(target().readAsStringSync(), 'abcdefgh');
+        expect(sidecar().existsSync(), isFalse);
+        expect(progress, [(6, 8), (8, 8)]);
+        final retry = server.requests.last;
+        expect(retry.headers['range'], 'bytes=4-');
+        expect(retry.headers['if-match'], '"e1"');
+      });
+
+      test('bytes past what the sidecar counts are cut off before the rest is added', () async {
+        broken('abcdXY', length: 4);
+        final server = StreamingFakeServer(
+          (_) async => http.StreamedResponse(
+            chunks(['efgh']),
+            206,
+            headers: {'content-range': 'bytes 4-7/8'},
+          ),
+        );
+
+        await downloaderFor(server).download('/x', target(), resume: true);
+
+        expect(target().readAsStringSync(), 'abcdefgh');
+      });
+
+      for (final (name, refusal) in [
+        (
+          'a file changed on the server',
+          () => http.StreamedResponse(const Stream.empty(), 412),
+        ),
+        (
+          'a range past its end',
+          () => http.StreamedResponse(const Stream.empty(), 416),
+        ),
+        (
+          'a range from elsewhere',
+          () => http.StreamedResponse(
+            chunks(['ABCDEFGH']),
+            206,
+            headers: {'content-range': 'bytes 0-7/8'},
+          ),
+        ),
+        (
+          'a range it doesn\'t name',
+          () => http.StreamedResponse(chunks(['efgh']), 206),
+        ),
+      ]) {
+        test('$name starts over once, with all of it', () async {
+          broken('abcd');
+          final server = StreamingFakeServer(
+            (request) async => request.headers['range'] == null
+                ? whole('ABCDEFGH')
+                : refusal(),
+          );
+          final progress = <(int, int?)>[];
+
+          await downloaderFor(server).download(
+            '/x',
+            target(),
+            resume: true,
+            onProgress: (received, total) => progress.add((received, total)),
+          );
+
+          expect(target().readAsStringSync(), 'ABCDEFGH');
+          expect(sidecar().existsSync(), isFalse);
+          expect(progress, [(8, 8)]);
+          expect(server.requests, hasLength(2));
+          expect(server.requests.last.headers['if-match'], isNull);
+        });
+      }
+
+      test('a file changed on the server, then the connection lost, leaves nothing that looks whole', () async {
+        broken('abcd');
+        final server = StreamingFakeServer(
+          (request) async => request.headers['range'] == null
+              ? throw http.ClientException('Connection refused')
+              : http.StreamedResponse(const Stream.empty(), 412),
+        );
+
+        await expectLater(
+          downloaderFor(server).download('/x', target(), resume: true),
+          throwsA(isA<ConnectionException>()),
+        );
+
+        expect(target().existsSync(), isFalse);
+        expect(sidecar().existsSync(), isFalse);
+      });
+
+      test('the body of a range it turns away is left unread', () async {
+        broken('abcd');
+        var dropped = false;
+        final turnedAway = StreamController<List<int>>(
+          onCancel: () => dropped = true,
+        );
+        addTearDown(turnedAway.close);
+        final server = StreamingFakeServer(
+          (request) async => request.headers['range'] == null
+              ? whole('ABCDEFGH')
+              : http.StreamedResponse(
+                  turnedAway.stream,
+                  206,
+                  headers: {'content-range': 'bytes 0-7/8'},
+                ),
+        );
+
+        await downloaderFor(server).download('/x', target(), resume: true);
+
+        expect(dropped, isTrue);
+        expect(target().readAsStringSync(), 'ABCDEFGH');
+      });
+
+      test('a server that ignores the range sends all of it again', () async {
+        broken('abcd');
+        final server = StreamingFakeServer((_) async => whole('ABCDEFGH'));
+
+        await downloaderFor(server).download('/x', target(), resume: true);
+
+        expect(target().readAsStringSync(), 'ABCDEFGH');
+        expect(server.requests, hasLength(1));
+      });
+
+      for (final etag in [null, 'W/"e1"']) {
+        test(
+          'a file without a strong ETag ($etag) is kept but asked for whole again',
+          () async {
+            final server = StreamingFakeServer(
+              (_) async => http.StreamedResponse(
+                breaking('abcd'),
+                200,
+                headers: {'etag': ?etag},
+              ),
+            );
+            await expectLater(
+              downloaderFor(server).download('/x', target(), resume: true),
+              throwsA(isA<ConnectionException>()),
+            );
+            expect(target().readAsStringSync(), 'abcd');
+            expect(noted(), {'etag': null, 'length': 0});
+
+            final again = StreamingFakeServer((_) async => whole('abcdefgh'));
+            await downloaderFor(again).download('/x', target(), resume: true);
+
+            expect(target().readAsStringSync(), 'abcdefgh');
+            expect(again.requests.single.headers['range'], isNull);
+          },
+        );
+      }
+
+      for (final (name, setUpFiles) in [
+        (
+          'a sidecar that isn\'t JSON',
+          () {
+            target().writeAsStringSync('abcd');
+            sidecar().writeAsStringSync('{"etag');
+          },
+        ),
+        (
+          'a file shorter than its sidecar counts',
+          () => broken('abcd', length: 6),
+        ),
+        (
+          'a sidecar without its file',
+          () {
+            broken('abcd');
+            target().deleteSync();
+          },
+        ),
+        (
+          'a file without its sidecar',
+          () => target().writeAsStringSync('abcd'),
+        ),
+        ('a sidecar with a negative length', () => broken('abcd', length: -1)),
+      ]) {
+        test('$name is asked for whole', () async {
+          setUpFiles();
+          final server = StreamingFakeServer((_) async => whole('ABCDEFGH'));
+
+          await downloaderFor(server).download('/x', target(), resume: true);
+
+          expect(target().readAsStringSync(), 'ABCDEFGH');
+          expect(server.requests.single.headers['range'], isNull);
+          expect(sidecar().existsSync(), isFalse);
+        });
+      }
+
+      test(
+        'a refusal of the rest keeps what arrived for the next time',
+        () async {
+          broken('abcd');
+          final server = StreamingFakeServer(
+            (_) async => http.StreamedResponse(
+              Stream.value(utf8.encode('{"error":"internal"}')),
+              500,
+            ),
+          );
+
+          await expectLater(
+            downloaderFor(server).download('/x', target(), resume: true),
+            throwsA(isA<ApiException>()),
+          );
+
+          expect(target().readAsStringSync(), 'abcd');
+          expect(noted(), {'etag': '"e1"', 'length': 4});
+        },
+      );
+
+      test('stopped midway, it keeps what arrived', () async {
+        final rest = StreamController<List<int>>();
+        addTearDown(rest.close);
+        Stream<List<int>> halfThenRest() async* {
+          yield utf8.encode('half');
+          yield* rest.stream;
+        }
+
+        final server = StreamingFakeServer(
+          (_) async => http.StreamedResponse(
+            halfThenRest(),
+            200,
+            headers: {'etag': '"e1"'},
+          ),
+        );
+        final cancel = Completer<void>();
+        final download = downloaderFor(server)
+            .download('/x', target(), resume: true, cancel: cancel.future);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        cancel.complete();
+
+        await expectLater(download, throwsA(isA<DownloadCancelled>()));
+        expect(target().readAsStringSync(), 'half');
+        expect(noted(), {'etag': '"e1"', 'length': 4});
+      });
+
+      test(
+        'notes what reached the disk once every 8 MiB while it runs',
+        () async {
+          const mebibytes8 = 8 * 1024 * 1024;
+          final rest = StreamController<List<int>>();
+          Stream<List<int>> body() async* {
+            yield List.filled(mebibytes8, 0x25);
+            yield* rest.stream;
+          }
+
+          Future<void> until(bool Function() done) async {
+            for (var tries = 0; tries < 500 && !done(); tries++) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            expect(done(), isTrue);
+          }
+
+          final server = StreamingFakeServer(
+            (_) async =>
+                http.StreamedResponse(body(), 200, headers: {'etag': '"e1"'}),
+          );
+          var received = 0;
+          final download = downloaderFor(server).download(
+            '/x',
+            target(),
+            resume: true,
+            onProgress: (count, _) => received = count,
+          );
+          await until(
+            () => switch (sidecar().existsSync() ? noted() : null) {
+              {'length': final int length} => length == mebibytes8,
+              _ => false,
+            },
+          );
+          rest.add([0x25]);
+          await until(() => received == mebibytes8 + 1);
+          expect(noted(), {'etag': '"e1"', 'length': mebibytes8});
+          await rest.close();
+          await download;
+
+          expect(target().lengthSync(), mebibytes8 + 1);
+          expect(sidecar().existsSync(), isFalse);
+        },
+      );
+    });
   });
 
   group('an upload', () {

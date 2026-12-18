@@ -156,13 +156,16 @@ class ApiClient {
   /// and the total the server announced, if it did. [timeout] covers the wait for the answer and
   /// each gap between two chunks, never the whole download. [cancel] completing before the
   /// download ends stops it with [DownloadCancelled] and aborts its request. A download that fails
-  /// or stops leaves no file at [target].
+  /// or stops leaves no file at [target] — unless it may [resume]: then what arrived stays, with
+  /// `<target>.resume` beside it until it is whole, and the next download into [target] asks only
+  /// for the rest, or for all of it again once the server's file has changed.
   Future<void> download(
     String path,
     File target, {
     String? bearer,
     void Function(int received, int? total)? onProgress,
     Future<void>? cancel,
+    bool resume = false,
   }) async {
     final abort = Completer<void>();
     final stopped = Completer<Never>();
@@ -180,53 +183,107 @@ class ApiClient {
         abort.complete();
       }),
     );
-    final request = http.AbortableRequest(
-      'GET',
-      origin.resolve(path),
-      abortTrigger: abort.future,
-    )..followRedirects = false;
-    if (bearer != null) {
-      request.headers['authorization'] = 'Bearer $bearer';
-    }
+    final sidecar = File('${target.path}.resume');
     StreamIterator<List<int>>? chunks;
     RandomAccessFile? file;
+    String? etag;
+    var received = 0;
     try {
-      final response = await Future.any([
-        _guarded(() => _http.send(request).timeout(timeout)),
-        stopped.future,
-      ]);
-      if (!_succeeded(response.statusCode)) {
-        throw _refusal(
-          await _guarded(
-            () => http.Response.fromStream(response).timeout(timeout),
-          ),
+      var kept = resume ? await _keptAt(target, sidecar) : null;
+      while (true) {
+        final request = http.AbortableRequest(
+          'GET',
+          origin.resolve(path),
+          abortTrigger: abort.future,
+        )..followRedirects = false;
+        if (bearer != null) {
+          request.headers['authorization'] = 'Bearer $bearer';
+        }
+        if (kept != null) {
+          // Not `If-Range`: the server's file service ignores it, and would add the rest of a
+          // changed file to the start of the old one.
+          request.headers['range'] = 'bytes=${kept.length}-';
+          request.headers['if-match'] = kept.etag;
+        }
+        final response = await Future.any([
+          _guarded(() => _http.send(request).timeout(timeout)),
+          stopped.future,
+        ]);
+        final status = response.statusCode;
+        final range = _contentRange(response);
+        if (kept != null &&
+            (status == 412 ||
+                status == 416 ||
+                (status == 206 && range?.start != kept.length))) {
+          await response.stream.listen(null).cancel();
+          await _deleteIfThere(target);
+          await _deleteIfThere(sidecar);
+          kept = null;
+          continue;
+        }
+        if (!_succeeded(status)) {
+          throw _refusal(
+            await _guarded(
+              () => http.Response.fromStream(response).timeout(timeout),
+            ),
+          );
+        }
+        final appending = kept != null && status == 206;
+        received = appending ? kept.length : 0;
+        final total = appending ? range?.length : response.contentLength;
+        if (resume) {
+          etag = _strongEtag(response);
+          await _writeSidecar(sidecar, etag, received);
+        }
+        // Only the reads from the server are guarded: a file that can't be written, such as on a
+        // full disk, is no connection problem.
+        final opened = file = await target.open(
+          mode: appending ? FileMode.append : FileMode.write,
         );
-      }
-      // Only the reads from the server are guarded: a file that can't be written, such as on a
-      // full disk, is no connection problem.
-      final opened = file = await target.open(mode: FileMode.write);
-      final body = chunks = StreamIterator(response.stream.timeout(timeout));
-      var received = 0;
-      while (await Future.any([_guarded(body.moveNext), stopped.future])) {
+        final body = chunks = StreamIterator(response.stream.timeout(timeout));
+        var unkept = 0;
+        while (await Future.any([_guarded(body.moveNext), stopped.future])) {
+          if (cancelled) {
+            throw const DownloadCancelled();
+          }
+          await opened.writeFrom(body.current);
+          received += body.current.length;
+          onProgress?.call(received, total);
+          unkept += body.current.length;
+          if (etag != null && unkept >= _keptEvery) {
+            await opened.flush();
+            await _writeSidecar(sidecar, etag, received);
+            unkept = 0;
+          }
+        }
         if (cancelled) {
           throw const DownloadCancelled();
         }
-        await opened.writeFrom(body.current);
-        received += body.current.length;
-        onProgress?.call(received, response.contentLength);
+        if (resume) {
+          await opened.flush();
+          await opened.close();
+          await _deleteIfThere(sidecar);
+        } else {
+          await opened.close();
+        }
+        return;
       }
-      if (cancelled) {
-        throw const DownloadCancelled();
-      }
-      await opened.close();
     } on Object {
       await chunks?.cancel();
-      await _discard(file, target);
+      if (resume) {
+        await _keepQuietly(file, sidecar, etag, received);
+      } else {
+        await _discard(file, target);
+      }
       rethrow;
     } finally {
       ended = true;
     }
   }
+
+  // At most this much is fetched again after a power loss cut a download off; a flush for every
+  // chunk would slow a fast connection down to the disk's syncs.
+  static const _keptEvery = 8 * 1024 * 1024;
 
   /// Sends [length] bytes read from [body] — a file, never JSON — as a PUT to [path], telling
   /// [onProgress] the bytes the connection has taken so far, and answers the JSON answer. [timeout]
@@ -427,6 +484,92 @@ bool _isConnectionFailure(Object? error) =>
     error is TimeoutException;
 
 bool _succeeded(int status) => status >= 200 && status < 300;
+
+/// What a download broken off before left at [target]: the server's ETag of the file, and how many
+/// of its first bytes [sidecar] says reached the disk, the file cut to them. Null when nothing of it
+/// can be resumed, with both files deleted.
+Future<({String etag, int length})?> _keptAt(File target, File sidecar) async {
+  try {
+    final json = jsonDecode(await sidecar.readAsString());
+    if (json case {'etag': final String etag, 'length': final int length}) {
+      final file = await target.open(mode: FileMode.append);
+      try {
+        if (await file.length() >= length) {
+          await file.truncate(length);
+          return (etag: etag, length: length);
+        }
+      } finally {
+        await file.close();
+      }
+    }
+  } on Exception {
+    // No sidecar, or one that isn't what this method writes: nothing to resume.
+  }
+  await _deleteIfThere(target);
+  await _deleteIfThere(sidecar);
+  return null;
+}
+
+/// Notes in [sidecar] that the first [length] bytes of its file reached the disk, from the server's
+/// file [etag] names; a null [etag] marks a file that is not whole and can't be resumed.
+Future<void> _writeSidecar(File sidecar, String? etag, int length) async {
+  final temporary = File('${sidecar.path}.tmp');
+  await temporary.writeAsString(
+    jsonEncode({'etag': etag, 'length': length}),
+    flush: true,
+  );
+  await temporary.rename(sidecar.path);
+}
+
+/// Keeps what a download that failed wrote: its file flushed and closed, and [received] noted in
+/// [sidecar] while it can be resumed. Nothing it can't do fails the download a second time.
+Future<void> _keepQuietly(
+  RandomAccessFile? file,
+  File sidecar,
+  String? etag,
+  int received,
+) async {
+  if (file == null) {
+    return;
+  }
+  try {
+    await file.flush();
+    if (etag != null) {
+      await _writeSidecar(sidecar, etag, received);
+    }
+  } on Exception {
+    // The sidecar keeps its last length, which never counts more than reached the disk.
+  }
+  try {
+    await file.close();
+  } on Exception {
+    // The download has failed already; closing its file can only fail for the same reason.
+  }
+}
+
+/// The answer's ETag, if it is a strong one: a weak one doesn't promise the same bytes.
+String? _strongEtag(http.BaseResponse response) =>
+    switch (response.headers['etag']) {
+      final etag? when !etag.startsWith('W/') => etag,
+      _ => null,
+    };
+
+/// The first byte a 206's `Content-Range` names, and the whole file's length.
+({int start, int length})? _contentRange(http.BaseResponse response) {
+  final match = RegExp(r'^bytes (\d+)-\d+/(\d+)$')
+      .firstMatch(response.headers['content-range'] ?? '');
+  return match == null
+      ? null
+      : (start: int.parse(match[1]!), length: int.parse(match[2]!));
+}
+
+Future<void> _deleteIfThere(File file) async {
+  try {
+    await file.delete();
+  } on FileSystemException {
+    // Not there.
+  }
+}
 
 /// Throws away a download that failed: its open file, and whatever of it reached the disk.
 Future<void> _discard(RandomAccessFile? file, File target) async {

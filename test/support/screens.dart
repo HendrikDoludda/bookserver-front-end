@@ -253,9 +253,11 @@ MediaServersController mediaServersOf(WidgetTester tester) =>
 /// passed: it never finishes on the test's fake clock.
 Future<void> runFilesUntil(WidgetTester tester, bool Function() done) =>
     tester.runAsync(() async {
-      for (var tries = 0; tries < 200 && !done(); tries++) {
+      // Each step of the files' work waits for a pump, so pumps come often: a download takes
+      // dozens of them.
+      for (var tries = 0; tries < 1000 && !done(); tries++) {
         await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
       }
     });
 
