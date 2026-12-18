@@ -323,6 +323,47 @@ void main() {
     },
   );
 
+  testWidgets("an audio book's tracks and its cover image say what they are", (
+    tester,
+  ) async {
+    final server = mangaServer(
+      folders: {
+        '2:': ['Dune'],
+        '2:Dune': [],
+      },
+      previews: {
+        '01 Opening.flac': bookPreviewJson(
+          'Dune',
+          series: (9, 'Dune'),
+          kind: 'track',
+        ),
+        'cover.jpg': bookPreviewJson(
+          'Dune',
+          series: (9, 'Dune'),
+          kind: 'cover',
+        ),
+      },
+    );
+    await openUpload(
+      tester,
+      server,
+      picks: [
+        [picked('01 Opening.flac'), picked('cover.jpg')],
+      ],
+    );
+    await typeFolder(tester, 'Dune/Dune 1');
+
+    await addFiles(tester);
+
+    expect(find.byTooltip(english.text('manage.file_track')), findsOne);
+    expect(find.byTooltip(english.text('manage.file_cover')), findsOne);
+    expect(find.byTooltip(english.text('manage.file_page')), findsNothing);
+    expect(
+      find.text(english.text('manage.upload_joins', {'series': 'Dune'})),
+      findsNWidgets(2),
+    );
+  });
+
   testWidgets(
     'in a folder the server does not scan, media files are stored as they are',
     (tester) async {

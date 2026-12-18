@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -40,6 +41,7 @@ class SearchScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     this.libraries,
   });
@@ -48,6 +50,7 @@ class SearchScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The libraries the screen it was opened from loaded; without them, they load when a series is
@@ -134,6 +137,7 @@ class _SearchScreenState extends State<SearchScreen> {
       book,
       account: widget.account,
       downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
     );
     _searchAgain();
   }
@@ -145,6 +149,7 @@ class _SearchScreenState extends State<SearchScreen> {
       catalogs: widget.catalogs,
       account: widget.account,
       downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
       mediaServers: widget.mediaServers,
       series: series,
       libraries: _libraries,
@@ -243,6 +248,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           seriesId: series.id,
                           account: widget.account,
                           downloads: widget.downloads,
+                          audiobooks: widget.audiobooks,
                           onClosed: _searchAgain,
                         ),
                       ),

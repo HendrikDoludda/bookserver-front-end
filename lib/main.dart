@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_engine.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/device_name.dart';
 import 'package:bookserver/data/downloads.dart';
@@ -63,12 +65,19 @@ Future<void> main() async {
   )..load();
   final preferences = PreferencesController(store: FilePreferencesStore());
   await preferences.load();
+  final audiobooks = AudiobookPlayer(
+    session: session,
+    engine: MediaKitAudioEngine(),
+    focus: SessionAudioFocus(),
+    preferences: preferences,
+  );
   runApp(
     BookserverApp(
       catalogs: catalogs,
       session: session,
       account: account,
       downloads: downloads,
+      audiobooks: audiobooks,
       mediaServers: mediaServers,
       preferences: preferences,
     ),

@@ -132,6 +132,7 @@ Future<void> _download(
   final wanted = [
     for (final book in books)
       if (book.format != BookFormat.unsupported &&
+          !book.format.isAudio &&
           downloads.stored(book.id) == null &&
           switch (downloads.jobOf(book.id)?.phase) {
             DownloadPhase.waiting || DownloadPhase.running => false,

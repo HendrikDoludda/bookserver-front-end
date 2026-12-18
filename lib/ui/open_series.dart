@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -19,6 +20,7 @@ Future<List<Library>?> openSeries(
   required CatalogController catalogs,
   required AccountController account,
   required DownloadsController downloads,
+  required AudiobookPlayer audiobooks,
   required MediaServersController mediaServers,
   required Series series,
   required List<Library>? libraries,
@@ -57,6 +59,7 @@ Future<List<Library>?> openSeries(
         catalogs: catalogs,
         account: account,
         downloads: downloads,
+        audiobooks: audiobooks,
         mediaServers: mediaServers,
         library: opened,
         libraries: all,

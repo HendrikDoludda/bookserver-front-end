@@ -78,6 +78,21 @@ void main() {
     expect(jsonDecode(server.requests.last.body), {'library_type': 'manga'});
   });
 
+  test('an audiobooks library reads as one, and is sent as one', () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([library(type: 'audiobooks')]),
+    );
+    final api = apiFor(server);
+
+    final [audiobooks] = await api.libraries('session-1');
+    await api.changeLibrary('session-1', 3, type: LibraryType.audiobooks);
+
+    expect(audiobooks.type, LibraryType.audiobooks);
+    expect(jsonDecode(server.requests.last.body), {
+      'library_type': 'audiobooks',
+    });
+  });
+
   test('a library says whether its lookups find adult entries; an older server, no', () async {
     final server = FakeServer(
       (_) async => jsonAnswer([

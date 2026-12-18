@@ -659,6 +659,7 @@ class _SourcePicker extends StatelessWidget {
 /// The text key of [type]'s name.
 String typeTextKey(LibraryType type) => switch (type) {
   LibraryType.books => 'manage.type_books',
+  LibraryType.audiobooks => 'manage.type_audiobooks',
   LibraryType.comics => 'manage.type_comics',
   LibraryType.manga => 'manage.type_manga',
   LibraryType.magazines => 'manage.type_magazines',

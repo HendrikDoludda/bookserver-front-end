@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -19,6 +20,7 @@ CardAction continueSeries(
   required int seriesId,
   required AccountController account,
   required DownloadsController downloads,
+  required AudiobookPlayer audiobooks,
   required VoidCallback onClosed,
 }) => CardAction(
   icon: Icons.play_arrow,
@@ -54,6 +56,7 @@ CardAction continueSeries(
         book,
         account: account,
         downloads: downloads,
+        audiobooks: audiobooks,
       ).then((_) => onClosed()),
     );
   },

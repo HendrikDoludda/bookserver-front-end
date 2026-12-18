@@ -232,6 +232,52 @@ void main() {
       );
     });
 
+    test("reads an audio book's tracks and its cover image", () async {
+      Map<String, Object?> part(String name, String kind) => {
+        'name': name,
+        'kind': kind,
+        'title': 'Dune',
+        'series': {'id': 9, 'name': 'Dune'},
+        'volume': 1,
+        'chapter': null,
+      };
+      final server = FakeServer(
+        (_) async => jsonAnswer(
+          previewJson(
+            files: [
+              part('01 Opening.flac', 'track'),
+              part('cover.jpg', 'cover'),
+              part('Dune.m4b', 'book'),
+            ],
+          ),
+        ),
+      );
+
+      final preview = await apiFor(server).preview(
+        'session-1',
+        5,
+        folder: 'Dune/Dune 1',
+        names: ['01 Opening.flac', 'cover.jpg', 'Dune.m4b'],
+      );
+
+      expect(
+        [
+          for (final file in preview.files)
+            if (file case AcceptedFile(
+              :final kind,
+              :final series,
+              :final volume,
+            ))
+              (file.name, kind, series, volume),
+        ],
+        [
+          ('01 Opening.flac', UploadKind.track, (id: 9, name: 'Dune'), 1),
+          ('cover.jpg', UploadKind.cover, (id: 9, name: 'Dune'), 1),
+          ('Dune.m4b', UploadKind.book, (id: 9, name: 'Dune'), 1),
+        ],
+      );
+    });
+
     test('a problem with the folder refuses the whole preview', () async {
       final server = FakeServer(
         (_) async => jsonAnswer({'error': 'folder_ambiguous'}, 409),

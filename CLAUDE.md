@@ -4,9 +4,9 @@ Project guidance for Claude Code.
 
 The **Flutter app** for the book / manga / comic home server — the client people browse and
 read with. The server, its documentation and the working rules for both repositories live in
-[bookserver_backend](../bookserver_backend); its CLAUDE.md is imported here:
+[bookserver-back-end](../bookserver-back-end); its CLAUDE.md is imported here:
 
-@../bookserver_backend/CLAUDE.md
+@../bookserver-back-end/CLAUDE.md
 
 ## In this repository
 
@@ -29,7 +29,7 @@ holds only what is about this code.
 
 | In the imported rules | Here |
 |---|---|
-| `docs/features/`, `build-checklist.md`, `project-state.md`, the `-found.md` and `-checks.md` files | `../bookserver_backend/docs/` |
+| `docs/features/`, `build-checklist.md`, `project-state.md`, the `-found.md` and `-checks.md` files | `../bookserver-back-end/docs/` |
 | `docs/ARCHITECTURE.md`, `commands.md`, `run-deploy/`, `setup.md` | this repository's `docs/` |
 
 ## Stack

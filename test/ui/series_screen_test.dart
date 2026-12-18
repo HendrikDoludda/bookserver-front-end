@@ -1272,6 +1272,51 @@ void main() {
     );
 
     testWidgets(
+      "a series' Download leaves out the books no reader opens, an audio book among them",
+      (tester) async {
+        final server = downloadsServer(
+          books: [
+            berserkBooks.first,
+            const ServedBook(
+              9,
+              'Berserk 3',
+              series: 2,
+              volume: 3,
+              format: 'audio',
+            ),
+            const ServedBook(
+              10,
+              'Berserk 4',
+              series: 2,
+              volume: 4,
+              format: 'audio_folder',
+            ),
+          ],
+        );
+        final downloads = await openLibrary(tester, server, downloadsFolder());
+        await menu(tester);
+        await choose(tester, 'browse.download');
+
+        expect(
+          inQuestion(english.plural('browse.download_series_question', 1)),
+          findsOneWidget,
+        );
+        await tester.tap(inQuestion(english.text('browse.download')));
+        await finishTransition(tester);
+        await runFilesUntil(tester, () => downloads.count == 1);
+
+        expect(
+          [
+            for (final path in requestedPaths(server))
+              if (path.endsWith('/file')) path,
+          ],
+          ['/api/v1/books/7/file'],
+        );
+        expect((downloads.jobOf(9), downloads.jobOf(10)), (null, null));
+      },
+    );
+
+    testWidgets(
       "without every book's size the question leaves the size out, and Cancel "
       'downloads nothing',
       (tester) async {

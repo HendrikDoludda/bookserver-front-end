@@ -93,6 +93,12 @@ void main() {
           {'id': 2, 'name': 'Old', 'series_count': 1},
           {
             'id': 3,
+            'name': 'Maps',
+            'library_type': 'atlases',
+            'series_count': 1,
+          },
+          {
+            'id': 4,
             'name': 'Audio',
             'library_type': 'audiobooks',
             'series_count': 1,
@@ -104,7 +110,12 @@ void main() {
 
       expect(
         [for (final library in libraries) library.type],
-        [LibraryType.comics, LibraryType.others, LibraryType.others],
+        [
+          LibraryType.comics,
+          LibraryType.others,
+          LibraryType.others,
+          LibraryType.audiobooks,
+        ],
       );
     },
   );
@@ -261,11 +272,225 @@ void main() {
       ('epub', BookFormat.epub),
       ('cbz', BookFormat.cbz),
       ('image_comic', BookFormat.imageComic),
+      ('audio', BookFormat.audio),
+      ('audio_folder', BookFormat.audioFolder),
       ('none', BookFormat.unsupported),
       ('mobi', BookFormat.unsupported),
     ]) {
       expect(BookFormat.fromServer(value), format, reason: value);
     }
+  });
+
+  test('only the audio formats are listened to', () {
+    expect(
+      [
+        for (final format in BookFormat.values)
+          if (format.isAudio) format,
+      ],
+      [BookFormat.audio, BookFormat.audioFolder],
+    );
+  });
+
+  test("a listed book and a book's own answer carry an audio book's length and narrators; none for "
+      'any other book, a length that is no count, or a blank narrator', () {
+    Map<String, Object?> answer(Object? duration, Object? narrator) => {
+      ...bookJson(format: 'audio_folder'),
+      'series': 2,
+      'reading_mode': 'ltr',
+      'duration_ms': duration,
+      'narrator': narrator,
+    };
+
+    for (final (duration, narrator, expected) in [
+      (
+        1440806,
+        'Scott Brick, Simon Vance',
+        (1440806, 'Scott Brick, Simon Vance'),
+      ),
+      (0, 'Scott Brick', (0, 'Scott Brick')),
+      (null, null, (null, null)),
+      (-1, '  ', (null, null)),
+      ('1440806', 7, (null, null)),
+    ]) {
+      final listed = bookFrom(answer(duration, narrator));
+      final details = bookDetailsFrom(answer(duration, narrator));
+      expect(
+        (listed.durationMs, listed.narrator),
+        expected,
+        reason: '$duration',
+      );
+      expect(
+        (details.durationMs, details.narrator),
+        expected,
+        reason: '$duration',
+      );
+    }
+    final older = bookJson(format: 'cbz');
+    expect(
+      (bookFrom(older).durationMs, bookFrom(older).narrator),
+      (null, null),
+    );
+  });
+
+  test(
+    "a book's details with another progress keep its length and narrators",
+    () {
+      const details = BookDetails(
+        seriesId: 2,
+        mode: ReadingMode.ltr,
+        format: BookFormat.audio,
+        durationMs: 1440806,
+        narrator: 'Scott Brick',
+      );
+
+      final moved = details.withProgress(
+        const Progress(place: (position: 60000, total: 1440806)),
+      );
+
+      expect(
+        (moved.format, moved.durationMs, moved.narrator, moved.progress.place),
+        (
+          BookFormat.audio,
+          1440806,
+          'Scott Brick',
+          (position: 60000, total: 1440806),
+        ),
+      );
+    },
+  );
+
+  group('an audio book\'s tracks', () {
+    Map<String, Object?> track(int number, String name, Object? duration) => {
+      'number': number,
+      'file_name': name,
+      'duration_ms': duration,
+    };
+    Map<String, Object?> chapter(int track, int start, String? name) => {
+      'track': track,
+      'start_ms': start,
+      'name': name,
+    };
+
+    test('are listed in play order with their lengths, and the chapters they mark, with the session', () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer({
+          'tracks': [
+            track(1, 'CD1/01 Opening.flac', 1000),
+            track(2, 'CD1/02.flac', null),
+            track(3, 'CD2/01.flac', -5),
+          ],
+          'chapters': [
+            chapter(1, 0, 'Opening'),
+            chapter(2, 0, null),
+            chapter(3, 0, 'Arrakis'),
+            chapter(3, 0, 'Arrakis, again'),
+            chapter(3, 2500, 'Dune'),
+          ],
+        }),
+      );
+
+      final listing = await apiFor(server).tracksOf(5, 'session-1');
+
+      expectGet(server, '/api/v1/books/5/tracks');
+      expect(listing.tracks, [
+        (number: 1, fileName: 'CD1/01 Opening.flac', durationMs: 1000),
+        (number: 2, fileName: 'CD1/02.flac', durationMs: null),
+        (number: 3, fileName: 'CD2/01.flac', durationMs: null),
+      ]);
+      expect(listing.chapters, [
+        (track: 1, startMs: 0, name: 'Opening'),
+        (track: 2, startMs: 0, name: null),
+        (track: 3, startMs: 0, name: 'Arrakis'),
+        (track: 3, startMs: 0, name: 'Arrakis, again'),
+        (track: 3, startMs: 2500, name: 'Dune'),
+      ]);
+    });
+
+    test('a book without tracks lists none', () {
+      final listing = bookTracksFrom({'tracks': [], 'chapters': []});
+
+      expect(listing.tracks, isEmpty);
+      expect(listing.chapters, isEmpty);
+    });
+
+    test('each is served at its own path, counted from 1', () {
+      expect(trackPath(5, 1), '/api/v1/books/5/tracks/1');
+      expect(trackPath(12, 30), '/api/v1/books/12/tracks/30');
+    });
+
+    test('an answer of another shape, tracks out of their numbers, or chapters out of the '
+        "book's order or its tracks is a FormatException", () async {
+      final two = [track(1, '01.flac', 1000), track(2, '02.flac', 1000)];
+      for (final broken in <Object?>[
+        [],
+        {'tracks': two},
+        {'chapters': []},
+        {'tracks': two, 'chapters': null},
+        {
+          'tracks': [track(0, '00.flac', 1000), track(1, '01.flac', 1000)],
+          'chapters': [],
+        },
+        {
+          'tracks': [track(1, '01.flac', 1000), track(3, '03.flac', 1000)],
+          'chapters': [],
+        },
+        {
+          'tracks': [track(2, '02.flac', 1000), track(1, '01.flac', 1000)],
+          'chapters': [],
+        },
+        {
+          'tracks': [
+            {'number': 1, 'duration_ms': 1000},
+          ],
+          'chapters': [],
+        },
+        {
+          'tracks': [
+            {'number': '1', 'file_name': '01.flac', 'duration_ms': 1000},
+          ],
+          'chapters': [],
+        },
+        {
+          'tracks': two,
+          'chapters': [chapter(0, 0, null)],
+        },
+        {
+          'tracks': two,
+          'chapters': [chapter(3, 0, null)],
+        },
+        {
+          'tracks': two,
+          'chapters': [chapter(1, -1, null)],
+        },
+        {
+          'tracks': two,
+          'chapters': [chapter(2, 0, 'B'), chapter(1, 500, 'A')],
+        },
+        {
+          'tracks': two,
+          'chapters': [chapter(1, 500, 'B'), chapter(1, 499, 'A')],
+        },
+        {
+          'tracks': two,
+          'chapters': [
+            {'track': 1, 'start_ms': 0, 'name': 7},
+          ],
+        },
+        {
+          'tracks': two,
+          'chapters': [
+            {'track': 1, 'start_ms': 0},
+          ],
+        },
+      ]) {
+        final server = FakeServer((_) async => jsonAnswer(broken));
+        await expectLater(
+          apiFor(server).tracksOf(5, 'session-1'),
+          throwsA(isA<FormatException>()),
+          reason: '$broken',
+        );
+      }
+    });
   });
 
   test(
@@ -855,7 +1080,8 @@ void main() {
     expect(openingOf(left, (position: 3, total: null), 0), 0);
   });
 
-  test('a listed book carries its page count, and has pages unless it is an EPUB without any', () {
+  test('a listed book carries its page count, and has pages unless it is an EPUB without any or an '
+      'audio book', () {
     Book listed(String format, int? pages) =>
         bookFrom({...bookJson(format: format), 'page_count': pages});
 
@@ -869,10 +1095,13 @@ void main() {
           ('pdf', null),
           ('epub', 30),
           ('epub', null),
+          ('audio', null),
+          ('audio_folder', null),
+          ('audio', 24),
         ])
           listed(format, pages).hasPages,
       ],
-      [true, true, true, true, false],
+      [true, true, true, true, false, false, false, false],
     );
   });
 

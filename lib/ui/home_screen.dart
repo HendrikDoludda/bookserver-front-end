@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_items.dart';
@@ -38,6 +39,7 @@ class HomeScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
   });
 
@@ -45,6 +47,7 @@ class HomeScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   @override
@@ -140,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        audiobooks: widget.audiobooks,
         mediaServers: widget.mediaServers,
       ),
     ),
@@ -200,6 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
             catalogs: widget.catalogs,
             account: widget.account,
             downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
             mediaServers: widget.mediaServers,
             libraries: libraries,
           ),
@@ -226,6 +231,7 @@ class _HomeScreenState extends State<HomeScreen> {
             catalogs: widget.catalogs,
             account: widget.account,
             downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
             mediaServers: widget.mediaServers,
             library: library,
             libraries: libraries,
@@ -258,6 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+              audiobooks: widget.audiobooks,
               mediaServers: widget.mediaServers,
               record: record,
               libraries: _bookLibraries,
@@ -275,6 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
       catalogs: widget.catalogs,
       account: widget.account,
       downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
       mediaServers: widget.mediaServers,
       record: record,
       library: library,
@@ -315,6 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+              audiobooks: widget.audiobooks,
               mediaServers: widget.mediaServers,
             ),
           ),

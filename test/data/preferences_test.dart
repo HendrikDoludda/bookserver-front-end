@@ -206,6 +206,29 @@ void main() {
       }
     });
 
+    test('play an audio book at the normal speed until told otherwise, read back every speed they '
+        'wrote, and tell speeds apart', () {
+      expect(const Preferences().audiobookSpeed, 100);
+      for (var percent = 50; percent <= 300; percent += 10) {
+        final preferences = Preferences(audiobookSpeed: percent);
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      }
+      expect(
+        const Preferences(audiobookSpeed: 150),
+        isNot(const Preferences()),
+      );
+    });
+
+    test('read a speed off the steps, out of range, or not a whole number as the normal one', () {
+      for (final value in <Object?>[40, 310, 125, 1.5, '150', null]) {
+        expect(
+          Preferences.fromJson({'audiobookSpeed': value}).audiobookSpeed,
+          100,
+          reason: '$value',
+        );
+      }
+    });
+
     test('show one page at a time until told otherwise', () {
       expect(const Preferences().doublePages, isFalse);
     });
@@ -491,6 +514,21 @@ void main() {
       expect(controller.preferences.videoVolume, 1);
       await controller.setVideoVolume(-2);
       expect(controller.preferences.videoVolume, 0);
+    });
+
+    test("an audio book's speed holds at once, is kept, and a launch after starts with it", () async {
+      final store = MemoryPreferencesStore();
+      final controller = PreferencesController(store: store);
+      var notified = 0;
+      controller.addListener(() => notified++);
+
+      await controller.setAudiobookSpeed(130);
+
+      expect(controller.preferences.audiobookSpeed, 130);
+      expect(notified, 1);
+      final nextLaunch = PreferencesController(store: store);
+      await nextLaunch.load();
+      expect(nextLaunch.preferences.audiobookSpeed, 130);
     });
 
     test('two pages side by side show at once, are kept, and a launch after starts with them', () async {

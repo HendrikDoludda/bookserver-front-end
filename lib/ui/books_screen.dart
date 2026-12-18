@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/library_type.dart';
@@ -45,6 +46,7 @@ class BooksScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.library,
     required this.libraries,
@@ -55,6 +57,7 @@ class BooksScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The library the series was opened from.
@@ -400,6 +403,7 @@ class _BooksScreenState extends State<BooksScreen>
       book,
       account: widget.account,
       downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
       startAt: startAt,
     );
     _reload();
@@ -481,6 +485,7 @@ class _BooksScreenState extends State<BooksScreen>
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        audiobooks: widget.audiobooks,
         mediaServers: widget.mediaServers,
         libraries: widget.libraries,
         current: widget.library,
@@ -547,6 +552,7 @@ class _BooksScreenState extends State<BooksScreen>
 String booksHeadingKey(LibraryType type) => switch (type) {
   LibraryType.comics || LibraryType.magazines => 'browse.issues',
   LibraryType.books ||
+  LibraryType.audiobooks ||
   LibraryType.manga ||
   LibraryType.documents ||
   LibraryType.others => 'browse.volumes',

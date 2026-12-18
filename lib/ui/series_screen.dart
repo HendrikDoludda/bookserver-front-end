@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -35,6 +36,7 @@ class SeriesScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.library,
     required this.libraries,
@@ -44,6 +46,7 @@ class SeriesScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
   final Library library;
 
@@ -152,6 +155,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           catalogs: widget.catalogs,
           account: widget.account,
           downloads: widget.downloads,
+          audiobooks: widget.audiobooks,
           mediaServers: widget.mediaServers,
           library: widget.library,
           libraries: widget.libraries,
@@ -207,6 +211,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 catalogs: widget.catalogs,
                 account: widget.account,
                 downloads: widget.downloads,
+                audiobooks: widget.audiobooks,
                 mediaServers: widget.mediaServers,
                 libraries: widget.libraries,
               ),
@@ -227,6 +232,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        audiobooks: widget.audiobooks,
         mediaServers: widget.mediaServers,
         libraries: widget.libraries,
         current: widget.library,
@@ -278,6 +284,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
                     seriesId: one.id,
                     account: widget.account,
                     downloads: widget.downloads,
+                    audiobooks: widget.audiobooks,
                     onClosed: _reload,
                   ),
                 ),

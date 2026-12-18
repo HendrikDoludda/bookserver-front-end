@@ -5,6 +5,7 @@ import 'package:bookserver/admin_app.dart';
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/auth_api.dart';
 import 'package:bookserver/data/catalog_store.dart';
 import 'package:bookserver/data/downloads.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_audio_engine.dart';
 import 'fake_media_servers.dart';
 import 'fake_server.dart';
 import 'media_sign_in_server.dart';
@@ -142,7 +144,8 @@ const testMediaClient = MediaClient(deviceName: 'Test Mac', platform: 'macos');
 /// code is checked each time [plexWait] completes — at once, without it. The app asks [server] for
 /// its API versions, as `main()` does,
 /// only when [checkServer]. [routes] stand in for where requests go; without them, all go to the
-/// public address.
+/// public address. Audio books play on [audioEngine] with [audioFocus]; without them, on fakes of
+/// their own.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -159,6 +162,8 @@ Future<SessionController> pumpApp(
   FakeMediaServers? mediaAdapters,
   MediaSignInServer? mediaSignIn,
   Future<void> Function()? plexWait,
+  FakeAudioEngine? audioEngine,
+  FakeAudioFocus? audioFocus,
 }) async {
   final session = SessionController(
     store: store,
@@ -205,15 +210,23 @@ Future<SessionController> pumpApp(
     // A timer still running when a test ends fails it; the fakes answer at once.
     signOutLimit: () => Completer<void>().future,
   )..load();
+  final shownPreferences =
+      preferences ?? PreferencesController(store: MemoryPreferencesStore());
+  final audiobooks = AudiobookPlayer(
+    session: session,
+    engine: audioEngine ?? FakeAudioEngine(),
+    focus: audioFocus ?? FakeAudioFocus(),
+    preferences: shownPreferences,
+  );
   await tester.pumpWidget(
     BookserverApp(
       catalogs: catalogs,
       session: session,
       account: account,
       downloads: downloads,
+      audiobooks: audiobooks,
       mediaServers: mediaServers,
-      preferences:
-          preferences ?? PreferencesController(store: MemoryPreferencesStore()),
+      preferences: shownPreferences,
     ),
   );
   return session;
@@ -222,6 +235,10 @@ Future<SessionController> pumpApp(
 /// The downloads of the app [pumpApp] started.
 DownloadsController downloadsOf(WidgetTester tester) =>
     tester.widget<BookserverApp>(find.byType(BookserverApp)).downloads;
+
+/// The audio book player of the app [pumpApp] started.
+AudiobookPlayer audiobooksOf(WidgetTester tester) =>
+    tester.widget<BookserverApp>(find.byType(BookserverApp)).audiobooks;
 
 /// The session of the app [pumpApp] started.
 SessionController sessionOf(WidgetTester tester) =>

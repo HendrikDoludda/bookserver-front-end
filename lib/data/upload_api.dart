@@ -2,7 +2,7 @@ import 'package:bookserver/data/api_client.dart';
 
 /// What a file is to the scan, or, in a folder it doesn't scan, to another media server.
 enum UploadKind {
-  /// A PDF, EPUB or CBZ: a book of its own.
+  /// A PDF, EPUB, CBZ or `.m4b`: a book of its own.
   book,
 
   /// A page image: a page of the book its folder holds.
@@ -13,6 +13,13 @@ enum UploadKind {
 
   /// A video, subtitle, artwork or `.nfo` file, in a folder the server doesn't scan.
   media,
+
+  /// An audio file: a track of the audio book its folder, or the folder above its disc folder,
+  /// holds.
+  track,
+
+  /// A `cover` or `folder` image beside tracks: the cover of their audio book.
+  cover,
 }
 
 /// The series a previewed book joins: its id and its current name.
@@ -203,6 +210,8 @@ class UploadApi {
           'page' => UploadKind.page,
           'comic_info' => UploadKind.comicInfo,
           'media' => UploadKind.media,
+          'track' => UploadKind.track,
+          'cover' => UploadKind.cover,
           _ => throw const FormatException('Not a kind of file.'),
         },
         title: title,

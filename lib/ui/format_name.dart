@@ -8,5 +8,5 @@ String? formatName(BuildContext context, BookFormat format) => switch (format) {
   BookFormat.epub => context.t('browse.format_epub'),
   BookFormat.cbz => context.t('browse.format_cbz'),
   BookFormat.imageComic => context.t('browse.format_image_comic'),
-  BookFormat.unsupported => null,
+  BookFormat.audio || BookFormat.audioFolder || BookFormat.unsupported => null,
 };

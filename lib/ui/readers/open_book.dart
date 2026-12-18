@@ -1,15 +1,20 @@
+import 'dart:async';
+
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens [book] in the reader for its format, or says the app can't show it yet. The next book a
-/// reader offers at the end opens in the same screen, in place of the one before, so this is done
+/// Opens [book] in the reader for its format — an audio book in [audiobooks], on its screen — or
+/// says the app can't show it yet, as it says for an audio book without [audiobooks]. The next book
+/// a reader offers at the end opens in the same screen, in place of the one before, so this is done
 /// once the last book read closes. [account] tells the readers whether the user is an admin;
 /// without it they count as none. [downloads] holds the books read from the device; without it
 /// every book is read from the server. [startAt] opens the first book there in place of the user's
@@ -18,12 +23,23 @@ Future<void> openBook(
   BuildContext context,
   SessionController session,
   Book book, {
+  AudiobookPlayer? audiobooks,
   AccountController? account,
   DownloadsController? downloads,
   StartAt? startAt,
 }) async {
-  if (book.format == BookFormat.unsupported) {
+  if (book.format == BookFormat.unsupported ||
+      (book.format.isAudio && audiobooks == null)) {
     _sayUnsupported(context);
+    return;
+  }
+  if (audiobooks != null && book.format.isAudio) {
+    unawaited(audiobooks.open(book));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AudiobookScreen(player: audiobooks),
+      ),
+    );
     return;
   }
   await Navigator.of(context).push(
@@ -72,7 +88,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
   late var _startAt = widget.startAt;
 
   void _openNext(Book next) {
-    if (next.format == BookFormat.unsupported) {
+    if (next.format == BookFormat.unsupported || next.format.isAudio) {
       _sayUnsupported(context);
       return;
     }
@@ -116,6 +132,8 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         startAt: _startAt,
       ),
       // Never shown: neither openBook nor a Next lets such a book in.
+      BookFormat.audio ||
+      BookFormat.audioFolder ||
       BookFormat.unsupported => const SizedBox.shrink(),
     };
   }

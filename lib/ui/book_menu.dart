@@ -123,7 +123,9 @@ Future<void> offerBookMenu(
 /// The download entry [book]'s menu offers: none before the account's downloads are known, nor for
 /// a book no reader opens.
 _BookAction? _downloadAction(DownloadsController downloads, Book book) {
-  if (!downloads.ready || book.format == BookFormat.unsupported) {
+  if (!downloads.ready ||
+      book.format == BookFormat.unsupported ||
+      book.format.isAudio) {
     return null;
   }
   if (downloads.stored(book.id) != null) {

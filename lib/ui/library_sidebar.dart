@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_items.dart';
@@ -38,6 +39,7 @@ class LibrarySidebar extends StatelessWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.libraries,
     this.current,
@@ -55,6 +57,7 @@ class LibrarySidebar extends StatelessWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
   final List<Library> libraries;
   final Library? current;
@@ -207,6 +210,7 @@ class LibrarySidebar extends StatelessWidget {
         catalogs: catalogs,
         account: account,
         downloads: downloads,
+        audiobooks: audiobooks,
         mediaServers: mediaServers,
         libraries: libraries,
       ),
@@ -225,6 +229,7 @@ class LibrarySidebar extends StatelessWidget {
         catalogs: catalogs,
         account: account,
         downloads: downloads,
+        audiobooks: audiobooks,
         mediaServers: mediaServers,
         library: library,
         libraries: libraries,
@@ -249,6 +254,7 @@ class LibrarySidebar extends StatelessWidget {
         catalogs: catalogs,
         account: account,
         downloads: downloads,
+        audiobooks: audiobooks,
         mediaServers: mediaServers,
         record: record,
         library: library,

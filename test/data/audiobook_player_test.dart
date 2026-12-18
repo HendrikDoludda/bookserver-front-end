@@ -1,0 +1,646 @@
+import 'dart:async';
+
+import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/preferences.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_audio_engine.dart';
+import '../support/fake_server.dart';
+import '../support/memory_preferences_store.dart';
+import '../support/screens.dart';
+
+void main() {
+  const dune = Book(id: 5, title: 'Dune', format: BookFormat.audioFolder);
+  const hyperion = Book(id: 6, title: 'Hyperion', format: BookFormat.audio);
+
+  Map<String, Object?> track(int number, int? ms) => {
+    'number': number,
+    'file_name': '0$number.flac',
+    'duration_ms': ms,
+  };
+  Map<String, Object?> chapter(int track, int start, String? name) => {
+    'track': track,
+    'start_ms': start,
+    'name': name,
+  };
+
+  /// Three tracks of 1, 2 and 3 s; the first two marked by their titles, the third with two
+  /// chapters of its own, one without a name.
+  final threeTracks = {
+    'tracks': [track(1, 1000), track(2, 2000), track(3, 3000)],
+    'chapters': [
+      chapter(1, 0, 'Opening'),
+      chapter(2, 0, 'Arrakis'),
+      chapter(3, 0, null),
+      chapter(3, 1500, 'Dune'),
+    ],
+  };
+
+  /// Two tracks of a minute each: the first one chapter, the second two, the last from its 30 s.
+  final twoMinutes = {
+    'tracks': [track(1, 60000), track(2, 60000)],
+    'chapters': [
+      chapter(1, 0, 'A'),
+      chapter(2, 0, 'B'),
+      chapter(2, 30000, 'C'),
+    ],
+  };
+
+  late FakeAudioEngine engine;
+  late FakeAudioFocus focus;
+  late PreferencesController preferences;
+
+  /// A player signed in to a server that answers each book's tracks from [tracks], by its id, with
+  /// [kept] as the device's preferences.
+  Future<(AudiobookPlayer, FakeServer)> start(
+    Map<int, Object?> tracks, {
+    Future<void>? hold,
+    Preferences? kept,
+  }) async {
+    engine = FakeAudioEngine();
+    focus = FakeAudioFocus();
+    preferences = PreferencesController(
+      store: MemoryPreferencesStore()..preferences = kept,
+    );
+    await preferences.load();
+    final server = bookServer((request) async {
+      final id = int.parse(request.url.pathSegments[3]);
+      if (id == 5) {
+        await hold;
+      }
+      return switch (tracks[id]) {
+        final answer? => jsonAnswer(answer),
+        null => notFound(),
+      };
+    });
+    final player = AudiobookPlayer(
+      session: await signedInSession(server),
+      engine: engine,
+      focus: focus,
+      preferences: preferences,
+    );
+    addTearDown(player.dispose);
+    return (player, server);
+  }
+
+  /// The sound levels the engine was given, in order.
+  List<String> volumes() => [
+    for (final call in engine.calls)
+      if (call.startsWith('volume')) call,
+  ];
+
+  const second = Duration(seconds: 1);
+
+  test("opens a book's tracks in play order, from the server with the session, paused at its "
+      'start', () async {
+    final (player, server) = await start({5: threeTracks});
+    final loading = <bool>[];
+    player.addListener(() => loading.add(player.loading));
+
+    await player.open(dune);
+
+    final request = server.requests.single;
+    expect(request.url.path, '/api/v1/books/5/tracks');
+    expect(request.headers['authorization'], 'Bearer session-1');
+    expect(engine.calls, [
+      'open /api/v1/books/5/tracks/1,/api/v1/books/5/tracks/2,/api/v1/books/5/tracks/3 at 0/0',
+    ]);
+    expect(loading.first, isTrue);
+    expect(player.loading, isFalse);
+    expect((player.book, player.failed, player.playing), (dune, false, false));
+  });
+
+  test('its place runs over the tracks as one timeline, and its length is theirs added up', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+
+    expect(
+      (player.position, player.length),
+      (Duration.zero, const Duration(seconds: 6)),
+    );
+    engine.report(position: const Duration(milliseconds: 400));
+    expect(player.position, const Duration(milliseconds: 400));
+    engine.report(track: 1, position: const Duration(milliseconds: 500));
+    expect(player.position, const Duration(milliseconds: 1500));
+    engine.report(track: 2, position: const Duration(milliseconds: 2999));
+    expect(player.position, const Duration(milliseconds: 5999));
+  });
+
+  test("its chapters lie on the book's timeline, numbered in its order; the one playing is the "
+      'last to start at or before its place', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+
+    expect(player.chapters, [
+      (number: 1, start: Duration.zero, name: 'Opening'),
+      (number: 2, start: const Duration(seconds: 1), name: 'Arrakis'),
+      (number: 3, start: const Duration(seconds: 3), name: null),
+      (number: 4, start: const Duration(milliseconds: 4500), name: 'Dune'),
+    ]);
+    for (final (track, ms, number) in [
+      (0, 0, 1),
+      (0, 999, 1),
+      (1, 0, 2),
+      (2, 0, 3),
+      (2, 1499, 3),
+      (2, 1500, 4),
+      (2, 3000, 4),
+    ]) {
+      engine.report(
+        track: track,
+        position: Duration(milliseconds: ms),
+      );
+      expect(player.chapter?.number, number, reason: '$track/$ms');
+    }
+  });
+
+  test(
+    'a book whose first chapter starts later is in none before it',
+    () async {
+      final (player, _) = await start({
+        5: {
+          'tracks': [track(1, 5000)],
+          'chapters': [chapter(1, 2000, 'Late')],
+        },
+      });
+      await player.open(dune);
+
+      expect(player.chapter, isNull);
+      engine.report(position: const Duration(seconds: 2));
+      expect(player.chapter?.name, 'Late');
+    },
+  );
+
+  test("a track whose length the server couldn't read counts as none until the engine reaches it, "
+      'and then moves what comes after', () async {
+    final (player, _) = await start({
+      5: {
+        'tracks': [track(1, 1000), track(2, null), track(3, 3000)],
+        'chapters': [
+          chapter(1, 0, 'A'),
+          chapter(2, 0, 'B'),
+          chapter(3, 0, 'C'),
+        ],
+      },
+    });
+    await player.open(dune);
+
+    expect(player.length, const Duration(seconds: 4));
+    expect(
+      [for (final c in player.chapters) c.start.inMilliseconds],
+      [0, 1000, 1000],
+    );
+
+    engine.report(track: 1, length: const Duration(seconds: 2));
+
+    expect(player.length, const Duration(seconds: 6));
+    expect(
+      [for (final c in player.chapters) c.start.inMilliseconds],
+      [0, 1000, 3000],
+    );
+    engine.report(track: 2, position: const Duration(milliseconds: 10));
+    expect(player.position, const Duration(milliseconds: 3010));
+  });
+
+  test('a track whose length the server read keeps it, whatever the engine reports', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+
+    engine.report(track: 1, length: const Duration(seconds: 9));
+
+    expect(player.length, const Duration(seconds: 6));
+  });
+
+  test("a place to go to in the whole book is found in its track: within the track playing, "
+      'across tracks, and held within the book', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+    engine.calls.clear();
+
+    for (final ms in [500, 999, 1000, 2999, 3000, 5999, 6000, 9000, -100]) {
+      await player.seek(Duration(milliseconds: ms));
+    }
+
+    expect(engine.calls, [
+      'seek 0/500',
+      'seek 0/999',
+      'seek 1/0',
+      'seek 1/1999',
+      'seek 2/0',
+      'seek 2/2999',
+      'seek 2/3000',
+      'seek 2/3000',
+      'seek 0/0',
+    ]);
+  });
+
+  test(
+    'a skip goes forward or back from the place, held within the book',
+    () async {
+      final (player, _) = await start({5: threeTracks});
+      await player.open(dune);
+      engine
+        ..report(track: 1, position: const Duration(milliseconds: 1500))
+        ..calls.clear();
+
+      await player.skip(const Duration(milliseconds: 1000));
+      await player.skip(const Duration(seconds: -15));
+      await player.skip(const Duration(seconds: 30));
+
+      expect(engine.calls, ['seek 2/500', 'seek 0/0', 'seek 2/3000']);
+    },
+  );
+
+  test(
+    'a book opened at a place opens at its track and the place in it',
+    () async {
+      final (player, _) = await start({5: threeTracks});
+
+      await player.open(dune, start: const Duration(milliseconds: 4200));
+
+      expect(engine.calls.single, endsWith(' at 2/1200'));
+      expect(player.position, const Duration(milliseconds: 4200));
+    },
+  );
+
+  test("a book in one file is its own track", () async {
+    final (player, _) = await start({
+      6: {
+        'tracks': [track(1, 3128)],
+        'chapters': [chapter(1, 0, 'Opening'), chapter(1, 1000, 'Arrakis')],
+      },
+    });
+
+    await player.open(hyperion);
+
+    expect(engine.calls, ['open /api/v1/books/6/tracks/1 at 0/0']);
+    expect(player.length, const Duration(milliseconds: 3128));
+  });
+
+  test('play takes the audio focus first; losing it pauses', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+    engine.calls.clear();
+
+    await player.play();
+    expect(focus.taken, 1);
+    expect(engine.calls, ['play']);
+    expect(player.playing, isTrue);
+
+    focus.lose();
+    await pumpEventQueue();
+
+    expect(engine.calls, ['play', 'pause']);
+    expect(player.playing, isFalse);
+  });
+
+  test('before a book loads, play, seek and skip do nothing', () async {
+    final (player, _) = await start({});
+
+    await player.play();
+    await player.seek(const Duration(seconds: 1));
+    await player.skip(const Duration(seconds: 30));
+
+    expect(engine.calls, isEmpty);
+    expect(focus.taken, 0);
+    expect(
+      (player.position, player.length, player.chapter),
+      (Duration.zero, null, null),
+    );
+  });
+
+  test("a book whose tracks don't load, or that has none, failed; so did one the engine couldn't "
+      'play', () async {
+    final (player, _) = await start({
+      6: {'tracks': [], 'chapters': []},
+    });
+
+    await player.open(dune);
+    expect((player.failed, player.loading), (true, false));
+    expect(engine.calls, isEmpty);
+
+    await player.open(hyperion);
+    expect(player.failed, isTrue);
+    expect(engine.calls, isEmpty);
+
+    final (other, _) = await start({5: threeTracks});
+    await other.open(dune);
+    expect(other.failed, isFalse);
+    engine.report(failed: true);
+    expect(other.failed, isTrue);
+  });
+
+  test('the book loaded opens once; another takes its place, and one that failed loads again', () async {
+    final (player, server) = await start({
+      5: threeTracks,
+      6: {
+        'tracks': [track(1, 3128)],
+        'chapters': [],
+      },
+    });
+
+    await player.open(dune);
+    await player.open(dune);
+    expect(server.requests.length, 1);
+
+    await player.open(hyperion);
+    expect(player.book, hyperion);
+    expect(engine.calls.last, 'open /api/v1/books/6/tracks/1 at 0/0');
+
+    engine.report(failed: true);
+    await player.open(hyperion);
+    expect(server.requests.length, 3);
+  });
+
+  test("a book opened while another's tracks are on their way takes its place; the earlier answer "
+      'is dropped', () async {
+    final hold = Completer<void>();
+    final (player, _) = await start({
+      5: threeTracks,
+      6: {
+        'tracks': [track(1, 3128)],
+        'chapters': [],
+      },
+    }, hold: hold.future);
+
+    final first = player.open(dune);
+    await pumpEventQueue();
+    await player.open(hyperion);
+    hold.complete();
+    await first;
+
+    expect(player.book, hyperion);
+    expect(engine.calls, ['open /api/v1/books/6/tracks/1 at 0/0']);
+    expect(
+      (player.loading, player.length),
+      (false, const Duration(milliseconds: 3128)),
+    );
+  });
+
+  test('the engine fetches a track from the server with the session, asking for the range it '
+      'wants', () async {
+    final (player, server) = await start({5: threeTracks});
+    await player.open(dune);
+
+    final answer = await engine.fetch!(
+      'GET',
+      '/api/v1/books/5/tracks/2',
+      range: 'bytes=100-',
+    );
+    await answer.stream.drain<void>();
+
+    final request = server.requests.last;
+    expect(request.url.path, '/api/v1/books/5/tracks/2');
+    expect(request.headers['authorization'], 'Bearer session-1');
+    expect(request.headers['range'], 'bytes=100-');
+  });
+
+  test('every change of the engine reaches the listeners', () async {
+    final (player, _) = await start({5: threeTracks});
+    await player.open(dune);
+    var heard = 0;
+    player.addListener(() => heard++);
+
+    engine.report(position: const Duration(milliseconds: 10));
+    engine.report(buffering: true);
+    expect((heard, player.buffering), (2, true));
+    engine.report(completed: true);
+    expect(player.completed, isTrue);
+  });
+
+  test('disposing the player disposes its engine, and it follows the speed no more', () async {
+    final engine = FakeAudioEngine();
+    final preferences = PreferencesController(store: MemoryPreferencesStore());
+    final player = AudiobookPlayer(
+      session: await signedInSession(bookServer()),
+      engine: engine,
+      focus: FakeAudioFocus(),
+      preferences: preferences,
+    );
+
+    player.dispose();
+    await preferences.setAudiobookSpeed(150);
+
+    expect(engine.calls, ['dispose']);
+  });
+
+  test(
+    'it plays at the speed kept from the start, and follows each change of it',
+    () async {
+      await start({
+        5: threeTracks,
+      }, kept: const Preferences(audiobookSpeed: 130));
+      expect(engine.calls, ['rate 1.3']);
+
+      await preferences.setAudiobookSpeed(200);
+      await preferences.setHandedness(Handedness.left);
+      await preferences.setAudiobookSpeed(100);
+
+      expect(engine.calls, ['rate 1.3', 'rate 2.0', 'rate 1.0']);
+    },
+  );
+
+  group('sleep timer', () {
+    testWidgets('a time set counts down while the book plays, fades out over its last 10 s, then '
+        'pauses and turns the sound back up', (tester) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+      await player.play();
+
+      player.sleepAfter(const Duration(seconds: 30));
+      expect(player.sleepLeft, const Duration(seconds: 30));
+      await tester.pump(second * 20);
+      expect(player.sleepLeft, second * 10);
+      expect(volumes(), isEmpty, reason: 'full sound until the last 10 s');
+
+      await tester.pump(second * 5);
+      expect((player.sleepLeft, engine.volume), (second * 5, 0.5));
+
+      await tester.pump(second * 5);
+      expect(volumes(), [
+        for (var quarter = 39; quarter > 0; quarter--) 'volume ${quarter / 40}',
+        'volume 1.0',
+      ]);
+      expect(engine.calls.sublist(engine.calls.length - 2), [
+        'pause',
+        'volume 1.0',
+      ], reason: 'paused before the sound comes back');
+      expect((player.sleepLeft, player.playing), (null, false));
+
+      await tester.pump(const Duration(minutes: 5));
+      expect(engine.calls.where((call) => call == 'pause'), hasLength(1));
+    });
+
+    testWidgets('time counts only while the book plays', (tester) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+
+      player.sleepAfter(const Duration(seconds: 30));
+      await tester.pump(const Duration(minutes: 1));
+      expect(player.sleepLeft, const Duration(seconds: 30));
+
+      await player.play();
+      await tester.pump(second * 10);
+      focus.lose();
+      await tester.pump(const Duration(hours: 1));
+      expect((player.sleepLeft, player.playing), (second * 20, false));
+
+      await player.play();
+      await tester.pump(second * 19);
+      expect(player.playing, isTrue);
+      await tester.pump(second);
+      expect((player.sleepLeft, player.playing), (null, false));
+    });
+
+    testWidgets('another time set or turning it off puts the sound back up, and the count it '
+        'replaces stops', (tester) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+      await player.play();
+
+      player.sleepAfter(second * 15);
+      await tester.pump(second * 10);
+      expect(engine.volume, 0.5);
+      player.sleepAfter(const Duration(minutes: 1));
+      expect(engine.volume, 1);
+      await tester.pump(second * 5);
+      expect(player.sleepLeft, second * 55);
+
+      player.sleepAfter(second * 5);
+      await tester.pump(second);
+      expect(engine.volume, 0.4);
+      player.sleepOff();
+      expect((player.sleepLeft, engine.volume), (null, 1.0));
+      await tester.pump(const Duration(minutes: 2));
+      expect(player.playing, isTrue);
+      expect(engine.calls, isNot(contains('pause')));
+    });
+
+    testWidgets("at a chapter's end it fades out over the last 10 s before it, then pauses and "
+        'turns the sound back up', (tester) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+      await player.play();
+      engine.report(position: second * 5);
+
+      player.sleepAtChapterEnd();
+      expect((player.sleepsAtChapterEnd, player.sleepLeft), (true, null));
+      engine.report(position: second * 45);
+      expect(volumes(), isEmpty);
+      engine.report(position: second * 55);
+      expect(engine.volume, 0.5);
+      engine.report(position: const Duration(milliseconds: 59750));
+      expect(engine.volume, 0.025);
+
+      engine.report(track: 1, position: Duration.zero);
+      await tester.pump();
+      expect(engine.calls.sublist(engine.calls.length - 2), [
+        'pause',
+        'volume 1.0',
+      ]);
+      expect((player.sleepsAtChapterEnd, player.playing), (false, false));
+    });
+
+    testWidgets('the fade runs 10 s however fast the book plays', (
+      tester,
+    ) async {
+      final (player, _) = await start({
+        5: twoMinutes,
+      }, kept: const Preferences(audiobookSpeed: 200));
+      await player.open(dune);
+      await player.play();
+
+      player.sleepAtChapterEnd();
+      engine.report(position: second * 45);
+      expect(engine.volume, 0.75);
+    });
+
+    testWidgets("in the last chapter it waits for the book's end", (
+      tester,
+    ) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+      await player.play();
+      engine.report(track: 1, position: second * 35);
+
+      player.sleepAtChapterEnd();
+      engine.report(position: second * 55);
+      expect(engine.volume, 0.5);
+      engine.report(position: second * 60, playing: false, completed: true);
+      await tester.pump();
+      expect(player.sleepsAtChapterEnd, isFalse);
+      expect(engine.calls.sublist(engine.calls.length - 2), [
+        'pause',
+        'volume 1.0',
+      ]);
+    });
+
+    testWidgets('a seek waits for the end of the chapter it lands in, and a place reported from '
+        "before a seek back doesn't end that one", (tester) async {
+      final (player, _) = await start({5: twoMinutes});
+      await player.open(dune);
+      await player.play();
+      engine.report(track: 1, position: second * 20);
+
+      player.sleepAtChapterEnd();
+      engine.reportSeeks = false;
+      await player.seek(second * 10);
+      engine.report(position: const Duration(milliseconds: 20250));
+      expect(player.playing, isTrue, reason: 'B starts behind 1:20, not ahead');
+      expect(volumes(), isEmpty);
+
+      engine.report(track: 0, position: second * 10);
+      engine.report(position: second * 59);
+      expect(engine.volume, closeTo(0.1, 1e-9));
+      engine.report(track: 1, position: Duration.zero);
+      await tester.pump();
+      expect(player.playing, isFalse);
+    });
+
+    testWidgets("opening another book ends a chapter's timer and puts the sound back up; a time "
+        'counts on', (tester) async {
+      final (player, _) = await start({5: twoMinutes, 6: threeTracks});
+      await player.open(dune);
+      engine.report(position: second * 55);
+      player.sleepAtChapterEnd();
+      expect(engine.volume, 0.5);
+
+      await player.open(hyperion);
+      expect((player.sleepsAtChapterEnd, engine.volume), (false, 1.0));
+
+      player.sleepAfter(const Duration(minutes: 1));
+      await player.open(dune);
+      expect(player.sleepLeft, const Duration(minutes: 1));
+    });
+
+    testWidgets("before a book's tracks load, it has no chapter to wait for", (
+      tester,
+    ) async {
+      final (player, _) = await start({5: twoMinutes});
+
+      player.sleepAtChapterEnd();
+
+      expect(player.sleepsAtChapterEnd, isFalse);
+      expect(engine.calls, isEmpty);
+    });
+
+    testWidgets('disposing the player stops its count', (tester) async {
+      final engine = FakeAudioEngine();
+      final player = AudiobookPlayer(
+        session: await signedInSession(
+          bookServer((_) async => jsonAnswer(twoMinutes)),
+        ),
+        engine: engine,
+        focus: FakeAudioFocus(),
+        preferences: PreferencesController(store: MemoryPreferencesStore()),
+      );
+      await player.open(dune);
+      await player.play();
+      player.sleepAfter(const Duration(minutes: 1));
+
+      player.dispose();
+      // The test fails on its own if a timer still runs once it ends.
+    });
+  });
+}

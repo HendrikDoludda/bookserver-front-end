@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -27,6 +28,7 @@ class PlannedScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.libraries,
   });
@@ -35,6 +37,7 @@ class PlannedScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The libraries in the sidebar.
@@ -70,6 +73,7 @@ class _PlannedScreenState extends State<PlannedScreen> {
       catalogs: widget.catalogs,
       account: widget.account,
       downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
       mediaServers: widget.mediaServers,
       series: series,
       libraries: _libraries,
@@ -105,6 +109,7 @@ class _PlannedScreenState extends State<PlannedScreen> {
         catalogs: widget.catalogs,
         account: widget.account,
         downloads: widget.downloads,
+        audiobooks: widget.audiobooks,
         mediaServers: widget.mediaServers,
         libraries: widget.libraries,
         currentShortcut: Shortcut.planToRead,
@@ -146,6 +151,7 @@ class _PlannedScreenState extends State<PlannedScreen> {
                 seriesId: one.id,
                 account: widget.account,
                 downloads: widget.downloads,
+                audiobooks: widget.audiobooks,
                 onClosed: _reload,
               ),
             ),

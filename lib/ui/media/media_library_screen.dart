@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_items.dart';
@@ -33,6 +34,7 @@ class MediaLibraryScreen extends StatefulWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.record,
     required this.library,
@@ -43,6 +45,7 @@ class MediaLibraryScreen extends StatefulWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The account's record of the server [library] is on.
@@ -196,6 +199,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     catalogs: widget.catalogs,
     account: widget.account,
     downloads: widget.downloads,
+    audiobooks: widget.audiobooks,
     mediaServers: widget.mediaServers,
     record: widget.record,
     library: widget.library,

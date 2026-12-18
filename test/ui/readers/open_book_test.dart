@@ -277,6 +277,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    "without the audio book player, an audio book says the app can't show it",
+    (tester) async {
+      final session = await start(tester);
+
+      for (final format in [BookFormat.audio, BookFormat.audioFolder]) {
+        openBook(home(tester), session, book(format));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(english.text('reader.unsupported')),
+          findsOneWidget,
+          reason: '$format',
+        );
+        expect(find.byType(HomeScreen), findsOneWidget, reason: '$format');
+      }
+    },
+  );
+
   testWidgets('a second such book replaces the message instead of queueing', (
     tester,
   ) async {

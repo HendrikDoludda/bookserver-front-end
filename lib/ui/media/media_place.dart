@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_items.dart';
@@ -19,6 +20,7 @@ class MediaPlace {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.record,
     this.library,
@@ -29,6 +31,7 @@ class MediaPlace {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The account's record of the server the pages show.
@@ -56,6 +59,7 @@ class MediaPlace {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      audiobooks: audiobooks,
       mediaServers: mediaServers,
       libraries: libraries,
       currentMedia: (recordId: record.id, libraryId: library.id),

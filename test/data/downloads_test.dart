@@ -613,6 +613,35 @@ void main() {
   );
 
   test(
+    'a book no reader opens yet, an audio book among them, is not queued',
+    () async {
+      final server = serverFor({7: detailsJson(7)});
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+
+      downloads.download([
+        book(8, format: BookFormat.audio),
+        book(9, format: BookFormat.audioFolder),
+        book(10, format: BookFormat.unsupported),
+        book(7),
+      ]);
+
+      expect(
+        [
+          for (final id in [8, 9, 10]) downloads.jobOf(id),
+        ],
+        [null, null, null],
+      );
+      await until(() => downloads.count == 1);
+      expect(downloads.stored(7), isNotNull);
+      expect(
+        paths(server).where((path) => RegExp(r'/(8|9|10)(/|$)').hasMatch(path)),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'an offline start without the word for the account shows no downloads',
     () async {
       accountFolder().createSync(recursive: true);

@@ -1203,6 +1203,7 @@ void main() {
       {for (final type in LibraryType.values) type: booksHeadingKey(type)},
       {
         LibraryType.books: 'browse.volumes',
+        LibraryType.audiobooks: 'browse.volumes',
         LibraryType.comics: 'browse.issues',
         LibraryType.manga: 'browse.volumes',
         LibraryType.magazines: 'browse.issues',
@@ -1972,35 +1973,55 @@ void main() {
       );
     });
 
-    testWidgets('no download of a book no reader opens', (tester) async {
-      await openBerserk(
-        tester,
-        downloadsServer(
-          books: [
-            berserkBooks.first,
-            const ServedBook(
-              8,
-              'Berserk 2',
-              series: 2,
-              volume: 2,
-              format: 'mobi',
-            ),
-          ],
-        ),
-        downloadsFolder(),
-      );
+    testWidgets(
+      'no download of a book no reader opens, an audio book among them',
+      (tester) async {
+        await openBerserk(
+          tester,
+          downloadsServer(
+            books: [
+              berserkBooks.first,
+              const ServedBook(
+                8,
+                'Berserk 2',
+                series: 2,
+                volume: 2,
+                format: 'mobi',
+              ),
+              const ServedBook(
+                9,
+                'Berserk 3',
+                series: 2,
+                volume: 3,
+                format: 'audio',
+              ),
+              const ServedBook(
+                10,
+                'Berserk 4',
+                series: 2,
+                volume: 4,
+                format: 'audio_folder',
+              ),
+            ],
+          ),
+          downloadsFolder(),
+        );
 
-      expect(
-        await menuOf(tester, volume(2)),
-        isNot(contains(english.text('browse.download'))),
-      );
-      await tester.tapAt(Offset.zero);
-      await finishTransition(tester);
-      expect(
-        await menuOf(tester, volume(1)),
-        contains(english.text('browse.download')),
-      );
-    });
+        for (final number in [2, 3, 4]) {
+          expect(
+            await menuOf(tester, volume(number)),
+            isNot(contains(english.text('browse.download'))),
+            reason: 'volume $number',
+          );
+          await tester.tapAt(Offset.zero);
+          await finishTransition(tester);
+        }
+        expect(
+          await menuOf(tester, volume(1)),
+          contains(english.text('browse.download')),
+        );
+      },
+    );
   });
 
   group('checkpoints', () {

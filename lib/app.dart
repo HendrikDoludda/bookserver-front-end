@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
@@ -23,6 +24,7 @@ class BookserverApp extends StatefulWidget {
     required this.session,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     required this.preferences,
   });
@@ -31,6 +33,7 @@ class BookserverApp extends StatefulWidget {
   final SessionController session;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
   final PreferencesController preferences;
 
@@ -98,6 +101,7 @@ class _BookserverAppState extends State<BookserverApp> {
               catalogs: widget.catalogs,
               account: widget.account,
               downloads: widget.downloads,
+              audiobooks: widget.audiobooks,
               mediaServers: widget.mediaServers,
             ),
             UpdateNeeded(:final problem) => UpdateNeededScreen(

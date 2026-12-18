@@ -1,6 +1,7 @@
 /// What a library holds, by the server's name for it.
 enum LibraryType {
   books,
+  audiobooks,
   comics,
   manga,
   magazines,

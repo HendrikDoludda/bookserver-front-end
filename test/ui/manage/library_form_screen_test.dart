@@ -2,6 +2,7 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
+import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +12,21 @@ import '../../support/manage_server.dart';
 import '../../support/screens.dart';
 
 void main() {
+  test('each library type has a name of its own', () {
+    expect(
+      {for (final type in LibraryType.values) type: typeTextKey(type)},
+      {
+        LibraryType.books: 'manage.type_books',
+        LibraryType.audiobooks: 'manage.type_audiobooks',
+        LibraryType.comics: 'manage.type_comics',
+        LibraryType.manga: 'manage.type_manga',
+        LibraryType.magazines: 'manage.type_magazines',
+        LibraryType.documents: 'manage.type_documents',
+        LibraryType.others: 'manage.type_others',
+      },
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Catalog english;

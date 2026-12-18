@@ -545,6 +545,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       final job = _jobs[book.id];
       if (_books.containsKey(book.id) ||
           book.format == BookFormat.unsupported ||
+          book.format.isAudio ||
           (job != null && job.phase != DownloadPhase.failed)) {
         continue;
       }
@@ -661,7 +662,9 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
             );
             _progress(job, index + 1, read.length);
           }
-        case BookFormat.unsupported:
+        case BookFormat.audio ||
+            BookFormat.audioFolder ||
+            BookFormat.unsupported:
           throw const FormatException('No reader for this book.');
       }
       final hasCover = await _fetchCover(

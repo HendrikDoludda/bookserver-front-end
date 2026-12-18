@@ -867,6 +867,8 @@ String _kindKey(UploadKind kind) => switch (kind) {
   UploadKind.page => 'manage.file_page',
   UploadKind.comicInfo => 'manage.file_comic_info',
   UploadKind.media => 'manage.file_media',
+  UploadKind.track => 'manage.file_track',
+  UploadKind.cover => 'manage.file_cover',
 };
 
 IconData _kindIcon(UploadKind kind) => switch (kind) {
@@ -874,6 +876,8 @@ IconData _kindIcon(UploadKind kind) => switch (kind) {
   UploadKind.page => Icons.image_outlined,
   UploadKind.comicInfo => Icons.description_outlined,
   UploadKind.media => Icons.movie_outlined,
+  UploadKind.track => Icons.audiotrack_outlined,
+  UploadKind.cover => Icons.photo_outlined,
 };
 
 /// Asks for a file's new name: the old one, its part before the extension selected.

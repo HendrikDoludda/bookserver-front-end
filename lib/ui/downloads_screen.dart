@@ -1,4 +1,5 @@
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -30,6 +31,7 @@ class DownloadsScreen extends StatelessWidget {
     required this.catalogs,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.mediaServers,
     this.libraries,
   });
@@ -38,6 +40,7 @@ class DownloadsScreen extends StatelessWidget {
   final CatalogController catalogs;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
 
   /// The libraries in the sidebar; null while the server doesn't answer.
@@ -87,6 +90,7 @@ class DownloadsScreen extends StatelessWidget {
                 session: session,
                 account: account,
                 downloads: downloads,
+                audiobooks: audiobooks,
                 book: books[index],
               ),
             ),
@@ -103,6 +107,7 @@ class DownloadsScreen extends StatelessWidget {
       catalogs: catalogs,
       account: account,
       downloads: downloads,
+      audiobooks: audiobooks,
       mediaServers: mediaServers,
       libraries: libraries,
       currentShortcut: current,
@@ -189,6 +194,7 @@ class _DownloadedSeriesScreen extends StatelessWidget {
           session: screen.session,
           account: screen.account,
           downloads: downloads,
+          audiobooks: screen.audiobooks,
           book: books[index],
           detail: _titleLine(books[index].book),
         ),
@@ -209,6 +215,7 @@ class _BookCard extends StatelessWidget {
     required this.session,
     required this.account,
     required this.downloads,
+    required this.audiobooks,
     required this.book,
     this.detail,
   });
@@ -216,6 +223,7 @@ class _BookCard extends StatelessWidget {
   final SessionController session;
   final AccountController account;
   final DownloadsController downloads;
+  final AudiobookPlayer audiobooks;
   final StoredBook book;
   final String? detail;
 
@@ -236,6 +244,7 @@ class _BookCard extends StatelessWidget {
           book.book,
           account: account,
           downloads: downloads,
+          audiobooks: audiobooks,
         ),
         onLongPress: () async {
           final chosen = await showCardMenu(cardContext, [

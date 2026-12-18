@@ -11,8 +11,8 @@ enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
 /// book's text, the order its lists come in and which way — a media library's too — the player's
-/// sound level, whether pages show two side by side, whose libraries are hidden — outside the
-/// session record, so it outlasts signing out and changing servers.
+/// sound level, an audio book's speed, whether pages show two side by side, whose libraries are
+/// hidden — outside the session record, so it outlasts signing out and changing servers.
 @immutable
 class Preferences {
   const Preferences({
@@ -25,6 +25,7 @@ class Preferences {
     this.mediaOrder = MediaOrder.name,
     this._mediaDescending,
     this.videoVolume = 1,
+    this.audiobookSpeed = 100,
     this.doublePages = false,
     this.bookStyle = true,
     this.foldedServers = const {},
@@ -32,6 +33,11 @@ class Preferences {
          fontPercent >= smallestFont &&
              fontPercent <= largestFont &&
              fontPercent % fontStep == 0,
+       ),
+       assert(
+         audiobookSpeed >= slowestSpeed &&
+             audiobookSpeed <= fastestSpeed &&
+             audiobookSpeed % speedStep == 0,
        );
 
   /// Reads what [toJson] wrote; a value it doesn't know is the default, and a direction it doesn't
@@ -74,6 +80,14 @@ class Preferences {
         final num volume when volume >= 0 && volume <= 1 => volume.toDouble(),
         _ => 1,
       },
+      audiobookSpeed: switch (json['audiobookSpeed']) {
+        final int percent
+            when percent >= slowestSpeed &&
+                percent <= fastestSpeed &&
+                percent % speedStep == 0 =>
+          percent,
+        _ => 100,
+      },
       doublePages: json['doublePages'] == true,
       bookStyle: json['bookStyle'] != false,
       foldedServers: switch (json['foldedServers']) {
@@ -93,6 +107,12 @@ class Preferences {
   static const smallestFont = 80;
   static const largestFont = 200;
   static const fontStep = 10;
+
+  /// The speeds an audio book plays at, in percent of the normal speed: from [slowestSpeed] to
+  /// [fastestSpeed], [speedStep] apart.
+  static const slowestSpeed = 50;
+  static const fastestSpeed = 300;
+  static const speedStep = 10;
 
   final Handedness handedness;
 
@@ -126,6 +146,9 @@ class Preferences {
   /// The player's sound level, from 0 to 1.
   final double videoVolume;
 
+  /// How fast an audio book plays, in percent of the normal speed.
+  final int audiobookSpeed;
+
   /// Whether pages that turn show two side by side, in a window wider than tall.
   final bool doublePages;
 
@@ -147,6 +170,7 @@ class Preferences {
     MediaOrder? mediaOrder,
     bool? mediaDescending,
     double? videoVolume,
+    int? audiobookSpeed,
     bool? doublePages,
     bool? bookStyle,
     Set<String>? foldedServers,
@@ -160,6 +184,7 @@ class Preferences {
     mediaOrder: mediaOrder ?? this.mediaOrder,
     mediaDescending: mediaDescending ?? _mediaDescending,
     videoVolume: videoVolume ?? this.videoVolume,
+    audiobookSpeed: audiobookSpeed ?? this.audiobookSpeed,
     doublePages: doublePages ?? this.doublePages,
     bookStyle: bookStyle ?? this.bookStyle,
     foldedServers: foldedServers ?? this.foldedServers,
@@ -175,6 +200,7 @@ class Preferences {
     'mediaOrder': mediaOrder.name,
     'mediaDescending': mediaDescending,
     'videoVolume': videoVolume,
+    'audiobookSpeed': audiobookSpeed,
     'doublePages': doublePages,
     'bookStyle': bookStyle,
     'foldedServers': [...foldedServers],
@@ -192,6 +218,7 @@ class Preferences {
       other.mediaOrder == mediaOrder &&
       other.mediaDescending == mediaDescending &&
       other.videoVolume == videoVolume &&
+      other.audiobookSpeed == audiobookSpeed &&
       other.doublePages == doublePages &&
       other.bookStyle == bookStyle &&
       setEquals(other.foldedServers, foldedServers);
@@ -207,6 +234,7 @@ class Preferences {
     mediaOrder,
     mediaDescending,
     videoVolume,
+    audiobookSpeed,
     doublePages,
     bookStyle,
     Object.hashAllUnordered(foldedServers),
@@ -303,6 +331,10 @@ class PreferencesController extends ChangeNotifier {
   /// Sets the player's sound level, from 0 to 1.
   Future<void> setVideoVolume(double volume) =>
       _change(_preferences.copyWith(videoVolume: volume.clamp(0, 1)));
+
+  /// Sets an audio book's speed, one of the speeds [Preferences] names.
+  Future<void> setAudiobookSpeed(int percent) =>
+      _change(_preferences.copyWith(audiobookSpeed: percent));
 
   Future<void> setDoublePages(bool on) =>
       _change(_preferences.copyWith(doublePages: on));

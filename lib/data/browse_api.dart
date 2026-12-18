@@ -324,6 +324,12 @@ enum BookFormat {
   cbz,
   imageComic,
 
+  /// An audio book in one file, such as an `.m4b`.
+  audio,
+
+  /// An audio book in a folder of tracks, which may sit in disc folders.
+  audioFolder,
+
   /// A format this version of the app has no reader for.
   unsupported;
 
@@ -332,8 +338,13 @@ enum BookFormat {
     'epub' => epub,
     'cbz' => cbz,
     'image_comic' => imageComic,
+    'audio' => audio,
+    'audio_folder' => audioFolder,
     _ => unsupported,
   };
+
+  /// Whether it is listened to rather than read: its places are milliseconds, not pages.
+  bool get isAudio => this == audio || this == audioFolder;
 }
 
 class Book {
@@ -350,6 +361,8 @@ class Book {
     this.tags = const [],
     this.fileSize,
     this.pageCount,
+    this.durationMs,
+    this.narrator,
   });
 
   final int id;
@@ -364,9 +377,17 @@ class Book {
   /// server hasn't counted them.
   final int? pageCount;
 
-  /// Whether its places are pages rather than a flowing EPUB's blocks, as the server tells them
-  /// apart: an EPUB is flowing while it has no pages counted.
-  bool get hasPages => format != BookFormat.epub || pageCount != null;
+  /// An audio book's length in milliseconds; null for any other book, and when the server couldn't
+  /// read it.
+  final int? durationMs;
+
+  /// An audio book's narrators joined by ", ", as its tags name them; null for none.
+  final String? narrator;
+
+  /// Whether its places are pages rather than a flowing EPUB's blocks or an audio book's
+  /// milliseconds, as the server tells them apart: an EPUB is flowing while it has no pages counted.
+  bool get hasPages =>
+      !format.isAudio && (format != BookFormat.epub || pageCount != null);
 
   /// The title its file or its online source gives it; null while neither does, and from a server
   /// too old to send one.
@@ -419,6 +440,8 @@ class BookDetails {
     this.fileSize,
     this.pageCount,
     this.wordCount,
+    this.durationMs,
+    this.narrator,
     this.displayTitle,
     this.author,
     this.tags = const [],
@@ -445,6 +468,13 @@ class BookDetails {
 
   /// A flowing EPUB's words; null for any other book, and while the server hasn't counted them.
   final int? wordCount;
+
+  /// An audio book's length in milliseconds; null for any other book, and when the server couldn't
+  /// read it.
+  final int? durationMs;
+
+  /// An audio book's narrators joined by ", ", as its tags name them; null for none.
+  final String? narrator;
 
   /// The mode the signed-in user reads the book in; null for one this version of the app doesn't
   /// know, which a reader reads as its own default.
@@ -480,6 +510,8 @@ class BookDetails {
     fileSize: fileSize,
     pageCount: pageCount,
     wordCount: wordCount,
+    durationMs: durationMs,
+    narrator: narrator,
     displayTitle: displayTitle,
     author: author,
     tags: tags,
@@ -499,6 +531,63 @@ class BookPage {
   /// The picture's width and height in pixels, as the server read them from its header; null
   /// when it couldn't.
   final Size? size;
+}
+
+/// One track of an audio book: [number] from 1, as [trackPath] takes it; [fileName] after its disc
+/// folder's in a book of discs, `CD1/01.flac`; [durationMs] null when the server couldn't read it.
+typedef BookTrack = ({int number, String fileName, int? durationMs});
+
+/// A chapter an audio book's file marks: it starts [startMs] into track [track], counted from 1;
+/// [name] is null for one the file leaves unnamed.
+typedef TrackChapter = ({int track, int startMs, String? name});
+
+/// An audio book's tracks in play order, and its chapters in the book's order.
+typedef BookTracks = ({List<BookTrack> tracks, List<TrackChapter> chapters});
+
+/// An audio book's tracks as `GET /books/{id}/tracks` answers them; a [FormatException] for
+/// anything else, tracks not numbered from 1 in play order, and chapters out of the book's order
+/// or of a track it doesn't have.
+BookTracks bookTracksFrom(Object? json) {
+  if (json case {
+    'tracks': final List<Object?> tracks,
+    'chapters': final List<Object?> chapters,
+  }) {
+    final read = [
+      for (final (index, entry) in tracks.indexed)
+        switch (entry) {
+          {'number': final int number, 'file_name': final String fileName}
+              when number == index + 1 =>
+            (
+              number: number,
+              fileName: fileName,
+              durationMs: _countAt(entry, 'duration_ms'),
+            ),
+          _ => throw const FormatException('Not a track in its place.'),
+        },
+    ];
+    final marked = <TrackChapter>[];
+    for (final entry in chapters) {
+      final chapter = switch (entry) {
+        {
+          'track': final int track,
+          'start_ms': final int startMs,
+          'name': final String? name,
+        }
+            when track >= 1 && track <= read.length && startMs >= 0 =>
+          (track: track, startMs: startMs, name: name),
+        _ => throw const FormatException('Not a chapter of these tracks.'),
+      };
+      if (marked.lastOrNull case final before?
+          when chapter.track < before.track ||
+              chapter.track == before.track &&
+                  chapter.startMs < before.startMs) {
+        throw const FormatException('Chapters out of order.');
+      }
+      marked.add(chapter);
+    }
+    return (tracks: read, chapters: marked);
+  }
+  throw const FormatException('Not a track list.');
 }
 
 /// A chapter an admin added to a book by hand: its name, and the page it starts on, counted from 0
@@ -687,6 +776,8 @@ Book bookFrom(Object? entry) => switch (entry) {
       },
       fileSize: _countAt(entry, 'file_size'),
       pageCount: _countAt(entry, 'page_count'),
+      durationMs: _countAt(entry, 'duration_ms'),
+      narrator: _textAt(entry, 'narrator'),
     ),
   _ => throw const FormatException('Not a book.'),
 };
@@ -710,6 +801,8 @@ BookDetails bookDetailsFrom(Object? json) {
       fileSize: _countAt(json, 'file_size'),
       pageCount: _countAt(json, 'page_count'),
       wordCount: _countAt(json, 'word_count'),
+      durationMs: _countAt(json, 'duration_ms'),
+      narrator: _textAt(json, 'narrator'),
       displayTitle: _textAt(json, 'display_title'),
       author: _textAt(json, 'author'),
       tags: switch (json) {
@@ -814,6 +907,11 @@ String bookFilePath(int bookId) => '/api/v1/books/$bookId/file';
 /// Where page [number] of the CBZ or image-folder book [bookId] is, counted from 1.
 String pagePath(int bookId, int number) =>
     '/api/v1/books/$bookId/pages/$number';
+
+/// Where track [number] of the audio book [bookId] is, counted from 1, which the server also
+/// serves in byte ranges. A book in one file is its own track 1.
+String trackPath(int bookId, int number) =>
+    '/api/v1/books/$bookId/tracks/$number';
 
 /// The way from the libraries to a book: the libraries, a library's series, a series and its books
 /// in reading order, a book's details and the pages of a book made of images, and a search across
@@ -1108,6 +1206,16 @@ class BrowseApi {
   /// answers 404.
   Future<List<Chapter>> chaptersOf(int bookId, String sessionToken) =>
       _list('/api/v1/books/$bookId/chapters', sessionToken, chapterFrom);
+
+  /// The tracks of the audio book [bookId] in play order, and the chapters its files mark. Any
+  /// other book answers 404.
+  Future<BookTracks> tracksOf(int bookId, String sessionToken) async =>
+      bookTracksFrom(
+        await _client.getJson(
+          '/api/v1/books/$bookId/tracks',
+          bearer: sessionToken,
+        ),
+      );
 
   Future<List<T>> _list<T>(
     String path,

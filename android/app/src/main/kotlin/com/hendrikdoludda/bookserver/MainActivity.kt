@@ -5,11 +5,12 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// audio_service keeps the Flutter engine, so an audiobook plays on once the activity is gone.
+class MainActivity : AudioServiceActivity() {
     private var audioFocus: MethodChannel? = null
     private var focusRequest: AudioFocusRequest? = null
 
