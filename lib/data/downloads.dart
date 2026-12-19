@@ -250,6 +250,10 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   // a write for an account just forgotten would make its folder again.
   Future<void> _disk = Future.value();
 
+  /// Completes once the disk work asked for so far is done.
+  @visibleForTesting
+  Future<void> get diskWork => _disk;
+
   /// Whether the signed-in account's downloads are known: until then the app offers none.
   bool get ready => _ready;
 
@@ -1261,7 +1265,6 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   }
 }
 
-/// The controller was disposed before its disk work could run.
 /// A download on its way, as the queue keeps it between starts.
 typedef _Queued = ({int id, int? seriesId, bool failed});
 
@@ -1270,6 +1273,7 @@ class _BookGone implements Exception {
   const _BookGone();
 }
 
+/// The controller was disposed before its disk work could run.
 class _Disposed implements Exception {
   const _Disposed();
 }

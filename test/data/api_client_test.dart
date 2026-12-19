@@ -839,6 +839,47 @@ void main() {
         expect(noted(), {'etag': '"e1"', 'length': 4});
       });
 
+      test('stopped while it reads what was kept, it asks nothing and keeps it, with no uncaught '
+          'error', () async {
+        broken('abcdXX', length: 4);
+        final server = StreamingFakeServer(
+          (request) async => rangedFile(request, 'abcdefgh', etag: '"e1"'),
+        );
+
+        await expectLater(
+          downloaderFor(server)
+              .download('/x', target(), resume: true, cancel: Future.value()),
+          throwsA(isA<DownloadCancelled>()),
+        );
+        expect(server.requests, isEmpty);
+        expect(target().readAsStringSync(), 'abcd');
+        expect(noted(), {'etag': '"e1"', 'length': 4});
+      });
+
+      test('stopped while it turns a changed file away, it asks nothing more and leaves '
+          'nothing', () async {
+        broken('abcd');
+        final cancel = Completer<void>();
+        final turnedAway = StreamController<List<int>>(
+          onCancel: () => cancel.complete(),
+        );
+        addTearDown(turnedAway.close);
+        final server = StreamingFakeServer(
+          (request) async => request.headers['range'] == null
+              ? whole('ABCDEFGH')
+              : http.StreamedResponse(turnedAway.stream, 412),
+        );
+
+        await expectLater(
+          downloaderFor(server)
+              .download('/x', target(), resume: true, cancel: cancel.future),
+          throwsA(isA<DownloadCancelled>()),
+        );
+        expect(server.requests, hasLength(1));
+        expect(target().existsSync(), isFalse);
+        expect(sidecar().existsSync(), isFalse);
+      });
+
       test(
         'notes what reached the disk once every 8 MiB while it runs',
         () async {

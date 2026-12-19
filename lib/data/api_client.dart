@@ -169,6 +169,9 @@ class ApiClient {
   }) async {
     final abort = Completer<void>();
     final stopped = Completer<Never>();
+    // A stop while what was kept is read is thrown below before anything waits on [stopped];
+    // marked, its error isn't reported as uncaught.
+    stopped.future.ignore();
     var ended = false;
     var cancelled = false;
     unawaited(
@@ -191,6 +194,9 @@ class ApiClient {
     try {
       var kept = resume ? await _keptAt(target, sidecar) : null;
       while (true) {
+        if (cancelled) {
+          throw const DownloadCancelled();
+        }
         final request = http.AbortableRequest(
           'GET',
           origin.resolve(path),

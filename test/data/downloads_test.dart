@@ -202,14 +202,21 @@ void main() {
     }
   }
 
-  /// Every file under [folder], by its path below it.
-  Map<String, String> filesIn(Directory folder) => {
-    if (folder.existsSync())
-      for (final entity in folder.listSync(recursive: true))
-        if (entity is File)
-          entity.path.substring(folder.path.length + 1): entity
-              .readAsStringSync(),
-  };
+  /// Every file under [folder], by its path below it, once [downloads] has done the disk work
+  /// asked for so far.
+  Future<Map<String, String>> filesIn(
+    DownloadsController downloads,
+    Directory folder,
+  ) async {
+    await downloads.diskWork;
+    return {
+      if (folder.existsSync())
+        for (final entity in folder.listSync(recursive: true))
+          if (entity is File)
+            entity.path.substring(folder.path.length + 1): entity
+                .readAsStringSync(),
+    };
+  }
 
   /// A stamp-free name for each of [files]' paths.
   Set<String> unstamped(Iterable<String> paths) => {
@@ -251,7 +258,7 @@ void main() {
     downloads.download([book(10, format: BookFormat.imageComic)]);
     await until(() => downloads.count == 4, 'four books');
 
-    expect(unstamped(filesIn(accountFolder()).keys), {
+    expect(unstamped((await filesIn(downloads, accountFolder())).keys), {
       'queue.json',
       for (final id in [7, 8]) ...[
         'books/$id-*/book.json',
@@ -322,7 +329,7 @@ void main() {
       ]);
       await until(() => downloads.count == 2, 'both books');
 
-      expect(unstamped(filesIn(accountFolder()).keys), {
+      expect(unstamped((await filesIn(downloads, accountFolder())).keys), {
         'queue.json',
         'books/11-*/book.json',
         'books/11-*/tracks.json',
@@ -392,7 +399,10 @@ void main() {
     await until(() => downloads.jobOf(12)?.phase == DownloadPhase.failed);
     expect(downloads.jobOf(12)!.failure, isA<FormatException>());
     expect(
-      filesIn(accountFolder()).keys.where((path) => path.startsWith('books/')),
+      (await filesIn(
+        downloads,
+        accountFolder(),
+      )).keys.where((path) => path.startsWith('books/')),
       isEmpty,
     );
 
@@ -536,7 +546,10 @@ void main() {
 
     expect(downloads.count, 0);
     expect(
-      filesIn(accountFolder()).keys.where((path) => path.startsWith('books/')),
+      (await filesIn(
+        downloads,
+        accountFolder(),
+      )).keys.where((path) => path.startsWith('books/')),
       isEmpty,
       reason: 'nothing of the failed books',
     );
@@ -589,7 +602,7 @@ void main() {
             .last;
         expect(asked.headers['range'], 'bytes=4-');
         expect(asked.headers['if-match'], '"1"');
-        expect(unstamped(filesIn(accountFolder()).keys), {
+        expect(unstamped((await filesIn(downloads, accountFolder())).keys), {
           'queue.json',
           'books/7-*/book.json',
           'books/7-*/file',
@@ -1096,10 +1109,10 @@ void main() {
     await until(() => downloads.ready);
     downloads.download([book(7)]);
     await until(() => downloads.count == 1);
-    int kept() =>
-        filesIn(accountFolder()).keys
-            .where((path) => path.endsWith('book.json'))
-            .length;
+    Future<int> kept(DownloadsController controller) async => (await filesIn(
+      controller,
+      accountFolder(),
+    )).keys.where((path) => path.endsWith('book.json')).length;
 
     refused = true;
     await expectLater(
@@ -1107,7 +1120,10 @@ void main() {
       throwsA(isA<SessionEndedException>()),
     );
     await until(() => !accountFile().existsSync(), 'account.json gone');
-    expect((downloads.ready, downloads.count, kept()), (false, 0, 1));
+    expect(
+      (downloads.ready, downloads.count, await kept(downloads)),
+      (false, 0, 1),
+    );
 
     refused = false;
     final (again, signedInAgain) = await start(server);
@@ -1117,7 +1133,7 @@ void main() {
     // What turning two-factor off does.
     await again.logOut(noticeKey: 'two_factor.off_done');
     await until(() => !accountFile().existsSync(), 'account.json gone');
-    expect((signedInAgain.ready, kept()), (false, 1));
+    expect((signedInAgain.ready, await kept(signedInAgain)), (false, 1));
   });
 
   test('a server that needs an update hides the downloads, keeping them and the device\'s word for '
@@ -1146,7 +1162,10 @@ void main() {
     expect(downloads.count, 0);
     expect(jsonDecode(accountFile().readAsStringSync()), {'user_id': 3});
     expect(
-      filesIn(accountFolder()).keys.where((path) => path.endsWith('book.json')),
+      (await filesIn(
+        downloads,
+        accountFolder(),
+      )).keys.where((path) => path.endsWith('book.json')),
       hasLength(1),
     );
 
@@ -1186,7 +1205,7 @@ void main() {
     expect(downloads.count, 0);
     expect(downloads.storedSeries(2), isNull);
     expect(
-      unstamped(filesIn(accountFolder()).keys).where(
+      unstamped((await filesIn(downloads, accountFolder())).keys).where(
         (path) => path.startsWith('books/') || path.startsWith('series/'),
       ),
       isEmpty,
@@ -1336,7 +1355,7 @@ void main() {
     expect(downloads.stored(7)!.file.readAsStringSync(), 'new');
     expect(downloads.storedSeries(2), isNotNull);
     expect(downloads.storedSeries(5), isNull);
-    expect(unstamped(filesIn(accountFolder()).keys), {
+    expect(unstamped((await filesIn(downloads, accountFolder())).keys), {
       'books/7-*/book.json',
       'books/7-*/file',
       'series/2-*/series.json',
@@ -1365,8 +1384,10 @@ void main() {
 
     expect((downloads.count, downloads.storedSeries(2)), (0, null));
     expect(
-      filesIn(accountFolder()).keys
-          .where((path) => path != 'progress.json' && path != 'queue.json'),
+      (await filesIn(
+        downloads,
+        accountFolder(),
+      )).keys.where((path) => path != 'progress.json' && path != 'queue.json'),
       isEmpty,
     );
   });
