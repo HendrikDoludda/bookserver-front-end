@@ -28,7 +28,9 @@ import 'screens.dart';
 /// last enabled admin a member and the actions on your own account; a reset code is
 /// [resetCode]. The open invites are [invites], newest first; a new one answers [newInviteCode]
 /// and joins them as alice's, and withdrawing one they lack is refused with `invite_not_found`.
-/// Whether anyone may sign up without one is [signUpOpen]. The scan status is [scanStatus];
+/// Whether anyone may sign up without one is [signUpOpen]. The modules compiled in are [modules],
+/// each switched as it says; switching one changes it, and one not compiled in answers 404. The
+/// scan status is [scanStatus];
 /// asking for a scan while one runs or waits is refused, else it waits, as the server's would.
 class ManageServer {
   ManageServer({
@@ -51,8 +53,14 @@ class ManageServer {
     List<Map<String, Object?>> users = const [yourAccount],
     List<Map<String, Object?>> invites = const [],
     this.signUpOpen = false,
+    Map<String, bool> modules = const {
+      'books': true,
+      'music': true,
+      'video': true,
+    },
     Map<String, Object?>? scanStatus,
   }) : scanStatus = scanStatus ?? scanStatusJson(),
+       modules = {...modules},
        users = [
          for (final one in users) {...one},
        ],
@@ -154,6 +162,9 @@ class ManageServer {
   /// Whether anyone may sign up without an invite; setting it changes this.
   bool signUpOpen;
 
+  /// Each module compiled in, in the server's order, and whether it is on.
+  final Map<String, bool> modules;
+
   var _nextInviteId = 300;
 
   /// What `GET /api/v1/scan/status` answers; a test changes it as a scan moves on.
@@ -220,6 +231,18 @@ class ManageServer {
       ('PUT', ['settings', 'sign_up']) => switch (body) {
         {'open': final bool open} when body.length == 1 => jsonAnswer({
           'open': signUpOpen = open,
+        }),
+        _ => jsonAnswer({'error': 'invalid_request'}, 400),
+      },
+      ('GET', ['modules']) => jsonAnswer([
+        for (final MapEntry(key: name, value: enabled) in modules.entries)
+          {'name': name, 'enabled': enabled},
+      ]),
+      ('PATCH', ['modules', final name]) => switch (body) {
+        _ when !modules.containsKey(name) => notFound(),
+        {'enabled': final bool enabled} when body.length == 1 => jsonAnswer({
+          'name': name,
+          'enabled': modules[name] = enabled,
         }),
         _ => jsonAnswer({'error': 'invalid_request'}, 400),
       },
@@ -351,12 +374,14 @@ class ManageServer {
   Map<String, Object?> _counted(Map<String, Object?> library) => {
     for (final MapEntry(:key, :value) in library.entries)
       if (knowsSensitive || key != 'is_sensitive') key: value,
-    'series_count': series
-        .where(
-          (one) =>
-              (one['library_ids']! as List<Object?>).contains(library['id']),
-        )
-        .length,
+    // As the server: books adds its fields to every library but music's.
+    if (library['library_type'] != 'music')
+      'series_count': series
+          .where(
+            (one) =>
+                (one['library_ids']! as List<Object?>).contains(library['id']),
+          )
+          .length,
   };
 
   Map<String, Object?>? _user(String id) =>

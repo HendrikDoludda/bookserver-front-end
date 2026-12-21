@@ -120,6 +120,30 @@ void main() {
     },
   );
 
+  test("leaves out another module's library, which has no series count, but no entry without a name", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 1, 'name': 'Manga', 'series_count': 2},
+        {'id': 2, 'name': 'Albums', 'library_type': 'music'},
+        {'id': 3, 'name': 'Comics', 'series_count': 0},
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect([for (final library in libraries) library.id], [1, 3]);
+
+    final nameless = FakeServer(
+      (_) async => jsonAnswer([
+        {'id': 1, 'series_count': 2},
+      ]),
+    );
+    await expectLater(
+      apiFor(nameless).libraries('session-1'),
+      throwsFormatException,
+    );
+  });
+
   test("lists a library's series", () async {
     final server = FakeServer(
       (_) async => jsonAnswer([
@@ -1259,7 +1283,6 @@ void main() {
       'libraries': [
         {'id': '1', 'name': '/books', 'series_count': 1},
         {'id': 1, 'series_count': 1},
-        {'id': 1, 'name': '/books'},
         {'id': 1, 'name': '/books', 'series_count': '1'},
       ],
       'series': [

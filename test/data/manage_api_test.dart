@@ -55,6 +55,22 @@ void main() {
     expect(onlyRequest(server).headers['authorization'], 'Bearer session-1');
   });
 
+  test("another module's library reads without a series count, and is still listed", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        library(),
+        {...library(type: 'music'), 'id': 5}..remove('series_count'),
+      ]),
+    );
+
+    final libraries = await apiFor(server).libraries('session-1');
+
+    expect(
+      [for (final one in libraries) (one.id, one.seriesCount)],
+      [(3, 2), (5, null)],
+    );
+  });
+
   test('a type this app does not know reads as others', () async {
     final server = FakeServer(
       (_) async => jsonAnswer([library(type: 'atlases')]),

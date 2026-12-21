@@ -54,9 +54,12 @@ class _ManageLibrariesScreenState extends State<ManageLibrariesScreen> {
           for (final library in libraries)
             ListTile(
               title: Text(library.name),
-              subtitle: Text(
-                context.plural('browse.series_count', library.seriesCount),
-              ),
+              subtitle: switch (library.seriesCount) {
+                final int count => Text(
+                  context.plural('browse.series_count', count),
+                ),
+                null => null,
+              },
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(library),
             ),

@@ -17,6 +17,7 @@ import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/media/plex.dart';
+import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
@@ -48,6 +49,7 @@ Future<void> main() async {
   );
   await catalogs.load();
   final account = AccountController(session: session)..load();
+  final modules = ModulesController(session: session)..load();
   final downloads = DownloadsController(
     session: session,
     account: account,
@@ -84,6 +86,7 @@ Future<void> main() async {
       audiobooks: audiobooks,
       mediaServers: mediaServers,
       preferences: preferences,
+      modules: modules,
     ),
   );
 }

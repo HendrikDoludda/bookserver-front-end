@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/server_address.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -11,6 +12,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/form_page.dart';
 import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/manage/manage_screen.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/update_needed_screen.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -27,6 +29,7 @@ class AdminApp extends StatefulWidget {
     required this.session,
     required this.account,
     required this.preferences,
+    required this.modules,
   });
 
   /// The page's own address — scheme, host and port — where its server answers.
@@ -35,6 +38,9 @@ class AdminApp extends StatefulWidget {
   final SessionController session;
   final AccountController account;
   final PreferencesController preferences;
+
+  /// Told when an admin switches a module; the page asks the server for none of its own.
+  final ModulesController modules;
 
   @override
   State<AdminApp> createState() => _AdminAppState();
@@ -74,35 +80,38 @@ class _AdminAppState extends State<AdminApp> {
 
   @override
   Widget build(BuildContext context) {
-    return PreferencesScope(
-      controller: widget.preferences,
-      child: AppFrame(
-        catalogs: widget.catalogs,
-        navigatorKey: _navigator,
-        onGenerateTitle: (context) =>
-            context.t('admin_page.title', {'name': context.t('app.name')}),
-        home: ListenableBuilder(
-          listenable: _changes,
-          builder: (context, _) => switch (widget.session.stage) {
-            NeedsServer() => _ServerCheck(
-              session: widget.session,
-              origin: widget.origin,
-            ),
-            LoggedOut(:final server, :final endedKey, :final noticeKey) =>
-              LoginScreen(
+    return ModulesScope(
+      controller: widget.modules,
+      child: PreferencesScope(
+        controller: widget.preferences,
+        child: AppFrame(
+          catalogs: widget.catalogs,
+          navigatorKey: _navigator,
+          onGenerateTitle: (context) =>
+              context.t('admin_page.title', {'name': context.t('app.name')}),
+          home: ListenableBuilder(
+            listenable: _changes,
+            builder: (context, _) => switch (widget.session.stage) {
+              NeedsServer() => _ServerCheck(
                 session: widget.session,
-                catalogs: widget.catalogs,
-                server: server,
-                endedKey: endedKey,
-                noticeKey: noticeKey,
-                canChangeServer: false,
+                origin: widget.origin,
               ),
-            LoggedIn() => _signedIn(),
-            UpdateNeeded(:final problem) => UpdateNeededScreen(
-              session: widget.session,
-              problem: problem,
-            ),
-          },
+              LoggedOut(:final server, :final endedKey, :final noticeKey) =>
+                LoginScreen(
+                  session: widget.session,
+                  catalogs: widget.catalogs,
+                  server: server,
+                  endedKey: endedKey,
+                  noticeKey: noticeKey,
+                  canChangeServer: false,
+                ),
+              LoggedIn() => _signedIn(),
+              UpdateNeeded(:final problem) => UpdateNeededScreen(
+                session: widget.session,
+                problem: problem,
+              ),
+            },
+          ),
         ),
       ),
     );

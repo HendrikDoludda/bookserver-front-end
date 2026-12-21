@@ -921,34 +921,39 @@ class BrowseApi {
 
   final ApiClient _client;
 
-  Future<List<Library>> libraries(String sessionToken) => _list(
-    '/api/v1/libraries',
-    sessionToken,
-    (entry) => switch (entry) {
-      {'id': int id, 'name': String name, 'series_count': int count} => Library(
-        id: id,
-        name: name,
-        seriesCount: count,
-        bookCount: switch (entry) {
-          {'book_count': int books} => books,
-          _ => 0,
-        },
-        finishedCount: switch (entry) {
-          {'finished_count': int finished} => finished,
-          _ => 0,
-        },
-        type: switch (entry) {
-          {'library_type': String type} => LibraryType.fromServer(type),
-          _ => LibraryType.others,
-        },
-        mode: switch (entry) {
-          {'reading_mode': String mode} => ReadingMode.fromServer(mode),
-          _ => null,
-        },
-      ),
-      _ => throw const FormatException('Not a library.'),
-    },
-  );
+  /// The libraries books reads; one of another module's is left out.
+  Future<List<Library>> libraries(String sessionToken) async => [
+    ...(await _list('/api/v1/libraries', sessionToken, _bookLibrary)).nonNulls,
+  ];
+
+  static Library? _bookLibrary(Object? entry) => switch (entry) {
+    {'id': int id, 'name': String name, 'series_count': int count} => Library(
+      id: id,
+      name: name,
+      seriesCount: count,
+      bookCount: switch (entry) {
+        {'book_count': int books} => books,
+        _ => 0,
+      },
+      finishedCount: switch (entry) {
+        {'finished_count': int finished} => finished,
+        _ => 0,
+      },
+      type: switch (entry) {
+        {'library_type': String type} => LibraryType.fromServer(type),
+        _ => LibraryType.others,
+      },
+      mode: switch (entry) {
+        {'reading_mode': String mode} => ReadingMode.fromServer(mode),
+        _ => null,
+      },
+    ),
+    // Only books adds `series_count` to a library, and its routes answer 404 for any other.
+    {'id': int _, 'name': String _} && final Map<Object?, Object?> other
+        when !other.containsKey('series_count') =>
+      null,
+    _ => throw const FormatException('Not a library.'),
+  };
 
   /// The series of library [libraryId] that the [filters] leave, in [order], running [direction]'s
   /// way — without one, the way the order starts.

@@ -12,6 +12,7 @@ import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sign_in.dart';
 import 'package:bookserver/ui/media/watch_together.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,7 +62,7 @@ IconData mediaLibraryIcon(MediaLibraryKind kind) => switch (kind) {
 };
 
 /// Home's sections of the media servers, one sliver under the book server's part: Join watch
-/// together while the account has a media server, then for each media server its name with a fold
+/// together while the account has a media server and the book server's video module is on, then for each media server its name with a fold
 /// button, its Continue watching, then its libraries' cards — or why they aren't there, with what
 /// brings them back.
 class MediaSections extends StatelessWidget {
@@ -87,7 +88,8 @@ class MediaSections extends StatelessWidget {
     listenable: mediaServers,
     builder: (context, _) => SliverMainAxisGroup(
       slivers: [
-        if (mediaServers.servers.isNotEmpty)
+        if (mediaServers.servers.isNotEmpty &&
+            ModulesScope.of(context).isOn('video'))
           SliverPadding(
             padding: coverPagePadding(context)
                 .copyWith(top: Spacing.large, bottom: 0),

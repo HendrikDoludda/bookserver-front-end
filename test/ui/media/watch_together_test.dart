@@ -9,6 +9,7 @@ import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/account_server.dart';
@@ -69,10 +70,12 @@ void main() {
   Finder button(String key) => find.byTooltip(english.text(key));
 
   /// Starts signed in, on Home, with [records] as the account's media servers: by default the
-  /// Jellyfin server "Living room".
+  /// Jellyfin server "Living room". With [modules], the app asks for the book server's modules and
+  /// is answered that.
   Future<void> openHome(
     WidgetTester tester, {
     List<MediaServerRecord>? records,
+    http.Response Function()? modules,
   }) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
@@ -85,6 +88,7 @@ void main() {
           switch (request.url.path) {
             '/api/v1/server' => serverInfoAnswer(),
             '/api/v1/libraries' => jsonAnswer([]),
+            '/api/v1/modules' when modules != null => modules(),
             _ => notFound(),
           },
       streamed: rooms.streamed,
@@ -95,6 +99,7 @@ void main() {
       store: signedInStore(),
       server: server,
       followAccount: true,
+      followModules: modules != null,
       mediaStore: MemoryMediaServerStore(
         StoredMediaServers(
           server: testOrigin,
@@ -109,8 +114,11 @@ void main() {
   }
 
   /// Opens Arrival's page from Home.
-  Future<void> openArrival(WidgetTester tester) async {
-    await openHome(tester);
+  Future<void> openArrival(
+    WidgetTester tester, {
+    http.Response Function()? modules,
+  }) async {
+    await openHome(tester, modules: modules);
     await tester.tap(cardNamed('Movies'));
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Arrival'));
@@ -457,4 +465,56 @@ void main() {
       expect(text('media.watch_together_join'), findsNothing);
     },
   );
+
+  http.Response Function() modulesWith({bool? video}) =>
+      () => jsonAnswer([
+        {'name': 'books', 'enabled': true},
+        if (video != null) {'name': 'video', 'enabled': video},
+      ]);
+
+  for (final (which, modules) in [
+    ('switched off', modulesWith(video: false)),
+    ('not in the server', modulesWith()),
+  ]) {
+    testWidgets(
+      'while the video module is $which, neither Home nor a movie offers watch together',
+      (tester) async {
+        await openArrival(tester, modules: modules);
+
+        expect(text('media.watch_together'), findsNothing);
+        expect(
+          text('media.play_from_start'),
+          findsOneWidget,
+          reason: 'the movie still plays',
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(text('media.watch_together_join'), findsNothing);
+      },
+    );
+  }
+
+  for (final (which, modules) in [
+    ('on', modulesWith(video: true)),
+    (
+      'unknown, the server failing to say',
+      () => jsonAnswer({'error': 'internal_error'}, 500),
+    ),
+  ]) {
+    testWidgets(
+      'while the video module is $which, Home and a movie offer watch together',
+      (tester) async {
+        await openHome(tester, modules: modules);
+        expect(text('media.watch_together_join'), findsOneWidget);
+
+        await tester.tap(cardNamed('Movies'));
+        await tester.pumpAndSettle();
+        await tester.tap(cardNamed('Arrival'));
+        await tester.pumpAndSettle();
+        expect(text('media.watch_together'), findsOneWidget);
+      },
+    );
+  }
 }

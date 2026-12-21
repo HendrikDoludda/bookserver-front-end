@@ -8,6 +8,7 @@ import 'package:bookserver/ui/manage/manage_languages_screen.dart';
 import 'package:bookserver/ui/manage/manage_libraries_screen.dart';
 import 'package:bookserver/ui/manage/manage_series_screen.dart';
 import 'package:bookserver/ui/manage/manage_users_screen.dart';
+import 'package:bookserver/ui/manage/modules_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
 import 'package:bookserver/ui/manage/scan_screen.dart';
 import 'package:bookserver/ui/manage/upload_screen.dart';
@@ -16,8 +17,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// What an admin manages, one entry each: the folders the server scans, its scans of them,
 /// uploading files into them (not in a browser), the libraries, the series, the online sources
-/// their details are looked up through, the languages the app is shown in, the users, and the
-/// mail server the server sends its codes through.
+/// their details are looked up through, the modules switched on, the languages the app is shown
+/// in, the users, and the mail server the server sends its codes through.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
     super.key,
@@ -84,6 +85,12 @@ class ManageScreen extends StatelessWidget {
             title: Text(context.t('manage.online_sources')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _open(context, OnlineSourcesScreen(session: session)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.extension),
+            title: Text(context.t('manage.modules')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, ModulesScreen(session: session)),
           ),
           ListTile(
             leading: const Icon(Icons.translate),

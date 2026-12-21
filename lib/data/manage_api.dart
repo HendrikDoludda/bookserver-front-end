@@ -20,7 +20,9 @@ class ManagedLibrary {
   final String name;
   final LibraryType type;
   final String? description;
-  final int seriesCount;
+
+  /// How many series it holds; null for a library of another module than books, which holds none.
+  final int? seriesCount;
 
   /// None of its series is ever looked up online; null from a server from before the flag, which
   /// would ignore a change of it, so the form offers none.
@@ -1002,14 +1004,16 @@ class ManageApi {
       'name': final String name,
       'library_type': final String type,
       'description': final String? description,
-      'series_count': final int seriesCount,
     } =>
       ManagedLibrary(
         id: id,
         name: name,
         type: LibraryType.fromServer(type),
         description: description,
-        seriesCount: seriesCount,
+        seriesCount: switch (json) {
+          {'series_count': final int count} => count,
+          _ => null,
+        },
         sensitive: switch (json) {
           {'is_sensitive': final bool on} => on,
           _ => null,

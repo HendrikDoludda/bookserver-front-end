@@ -17,6 +17,7 @@ import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -291,7 +292,7 @@ class _MediaItemScreenState extends State<MediaItemScreen>
   }
 
   /// Play, or Resume where the server has the user's place with Play from the start beside it; and
-  /// Watch together.
+  /// Watch together, while the book server's video module is on.
   Widget _actions(BuildContext context, MediaDetails details) {
     final position = details.item.resumeAt;
     return Wrap(
@@ -316,11 +317,12 @@ class _MediaItemScreenState extends State<MediaItemScreen>
             label: Text(context.t('media.play')),
             onPressed: () => _play(details, Duration.zero),
           ),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.groups),
-          label: Text(context.t('media.watch_together')),
-          onPressed: _starting ? null : () => _watchTogether(details),
-        ),
+        if (ModulesScope.of(context).isOn('video'))
+          OutlinedButton.icon(
+            icon: const Icon(Icons.groups),
+            label: Text(context.t('media.watch_together')),
+            onPressed: _starting ? null : () => _watchTogether(details),
+          ),
       ],
     );
   }

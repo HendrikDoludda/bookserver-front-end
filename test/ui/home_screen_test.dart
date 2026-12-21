@@ -60,6 +60,26 @@ void main() {
     server: server,
   );
 
+  testWidgets(
+    "a library of another module than books is left out, and the others listed",
+    (tester) async {
+      final server = bookServer(
+        (request) async => switch (request.url.path) {
+          '/api/v1/libraries' => jsonAnswer([
+            {'id': 1, 'name': 'Manga', 'series_count': 3},
+            {'id': 2, 'name': 'Albums', 'library_type': 'music'},
+          ]),
+          _ => notFound(),
+        },
+      );
+      await start(tester, server);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manga'), findsOneWidget);
+      expect(find.text('Albums'), findsNothing);
+    },
+  );
+
   testWidgets('lists the libraries by name', (tester) async {
     final server = bookServer(
       (request) async => switch (request.url.path) {

@@ -16,9 +16,10 @@ which are the backend's. Where this file says something else, this file wins.
 
 - **Learning.** The developer is new to Dart and Flutter as well: explain the Dart, Flutter or
   package concept behind each change, as rule 2 asks.
-- **The API is the contract.** Routes: the backend's `src/routes/api_routes.rs`; bodies:
-  `src/data_models/`; error keys and API rules: its `docs/ARCHITECTURE.md`. Read the handler
-  and its structs before writing a call — never guess a JSON shape.
+- **The API is the contract.** Routes: the backend's `crates/core/src/routes/api_routes.rs` and
+  each module's file (`crates/books/src/book_module.rs`, `crates/video/src/video_module.rs`);
+  bodies: each crate's `src/data_models/`; error keys and API rules: its `docs/ARCHITECTURE.md`.
+  Read the handler and its structs before writing a call — never guess a JSON shape.
 - **No server changes from here.** A task that needs one stops; the change becomes a [BE]
   task in the feature doc, built in the backend repository under its own plan.
 

@@ -13,6 +13,7 @@ import 'package:bookserver/data/media/jellyfin.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/media/plex.dart';
+import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -137,7 +138,8 @@ const testMediaClient = MediaClient(deviceName: 'Test Mac', platform: 'macos');
 /// throughout, unless [followCatalog]: then [catalog] is the built-in English and the app follows
 /// the session to [server]'s catalog, whose requests the test answers. The signed-in user counts
 /// as no admin, unless [followAccount]: then the app asks [server] for the account, as `main()`
-/// does. Without [preferences], the device's are the defaults, kept in memory. Books download into
+/// does; and every module counts as on, unless [followModules]: then the app asks [server] for its
+/// modules. Without [preferences], the device's are the defaults, kept in memory. Books download into
 /// [downloadsRoot] once the account is known; without it, downloads stay off. The account's media
 /// servers are kept in [mediaStore] and reached through [mediaAdapters]; without them, in a store
 /// of their own that starts empty. Signing in to a media server asks [mediaSignIn], and a plex.tv
@@ -155,6 +157,7 @@ Future<SessionController> pumpApp(
   bool allowHttp = true,
   bool followCatalog = false,
   bool followAccount = false,
+  bool followModules = false,
   bool checkServer = false,
   PreferencesController? preferences,
   Directory? downloadsRoot,
@@ -188,6 +191,10 @@ Future<SessionController> pumpApp(
   final account = AccountController(session: session);
   if (followAccount) {
     account.load();
+  }
+  final modules = ModulesController(session: session);
+  if (followModules) {
+    modules.load();
   }
   final downloads = DownloadsController(
     session: session,
@@ -228,6 +235,7 @@ Future<SessionController> pumpApp(
       audiobooks: audiobooks,
       mediaServers: mediaServers,
       preferences: shownPreferences,
+      modules: modules,
     ),
   );
   return session;
@@ -293,6 +301,7 @@ Future<SessionController> pumpAdminApp(
       session: session,
       account: account,
       preferences: PreferencesController(store: const NoPreferencesStore()),
+      modules: ModulesController(session: session),
     ),
   );
   return session;
