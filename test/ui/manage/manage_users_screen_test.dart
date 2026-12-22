@@ -442,6 +442,7 @@ void main() {
     ]);
     expect(await offered(tester, 'bob'), [
       english.text('manage.make_admin'),
+      english.text('manage.libraries'),
       english.text('manage.turn_off_two_factor'),
       english.text('manage.reset_password'),
       english.text('manage.disable_user'),
@@ -449,6 +450,7 @@ void main() {
     ]);
     expect(await offered(tester, 'carol'), [
       english.text('manage.make_admin'),
+      english.text('manage.libraries'),
       english.text('manage.mark_email_verified'),
       english.text('manage.reset_password'),
       english.text('manage.disable_user'),

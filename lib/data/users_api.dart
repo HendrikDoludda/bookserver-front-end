@@ -46,6 +46,17 @@ class HandedResetCode {
   final DateTime expiresAt;
 }
 
+/// Which libraries a member sees.
+class LibraryAccess {
+  const LibraryAccess({required this.all, required this.libraryIds});
+
+  /// Whether they see every library, ones added later too.
+  final bool all;
+
+  /// The libraries they see while [all] is off; kept while it is on.
+  final Set<int> libraryIds;
+}
+
 /// The accounts on the server, for an admin: who they are, their role, and the help they need
 /// when locked out. Nothing but the list works on the admin's own account: the server refuses
 /// that with `own_account`.
@@ -128,6 +139,38 @@ class UsersApi {
           bearer: sessionToken,
         ),
       );
+
+  /// Which libraries the account sees; an admin sees all of them, whatever this says.
+  Future<LibraryAccess> libraryAccess(String sessionToken, int userId) async =>
+      _access(
+        await _client.getJson(
+          '/api/v1/users/$userId/library_access',
+          bearer: sessionToken,
+        ),
+      );
+
+  /// Replaces which libraries the account sees, from its next request on, and answers them.
+  /// Refused with `invalid_request` when one of them is gone.
+  Future<LibraryAccess> setLibraryAccess(
+    String sessionToken,
+    int userId,
+    LibraryAccess access,
+  ) async => _access(
+    await _client.putJson(
+      '/api/v1/users/$userId/library_access',
+      body: {'all': access.all, 'library_ids': access.libraryIds.toList()},
+      bearer: sessionToken,
+    ),
+  );
+
+  static LibraryAccess _access(Object? json) {
+    if (json
+        case {'all': final bool all, 'library_ids': final List<Object?> ids}
+        when ids.every((id) => id is int)) {
+      return LibraryAccess(all: all, libraryIds: {...ids.cast<int>()});
+    }
+    throw const FormatException('Not a library access.');
+  }
 
   static ManagedUser _user(Object? json) => switch (json) {
     {

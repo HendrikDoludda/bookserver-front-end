@@ -263,4 +263,60 @@ void main() {
       );
     }
   });
+
+  test('library access is read and replaced, each answer read', () async {
+    final server = FakeServer(
+      (request) async => jsonAnswer(
+        request.method == 'GET'
+            ? {'all': true, 'library_ids': <int>[]}
+            : {
+                'all': false,
+                'library_ids': [3, 5],
+              },
+      ),
+    );
+    final api = apiFor(server);
+
+    final before = await api.libraryAccess('session-1', 2);
+    final after = await api.setLibraryAccess(
+      'session-1',
+      2,
+      const LibraryAccess(all: false, libraryIds: {3, 5}),
+    );
+
+    expect(before.all, isTrue);
+    expect(before.libraryIds, isEmpty);
+    expect(after.all, isFalse);
+    expect(after.libraryIds, {3, 5});
+    final [get, put] = server.requests;
+    expect(get.method, 'GET');
+    expect(put.method, 'PUT');
+    for (final request in [get, put]) {
+      expect(request.url.path, '/api/v1/users/2/library_access');
+      expect(request.headers['authorization'], 'Bearer session-1');
+    }
+    expect(jsonDecode(put.body), {
+      'all': false,
+      'library_ids': [3, 5],
+    });
+  });
+
+  test('an answer that is not a library access is refused', () async {
+    for (final answer in <Object?>[
+      <Object?>[],
+      {'all': true},
+      {'all': 1, 'library_ids': <int>[]},
+      {
+        'all': false,
+        'library_ids': ['3'],
+      },
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(answer));
+
+      await expectLater(
+        apiFor(server).libraryAccess('session-1', 2),
+        throwsFormatException,
+      );
+    }
+  });
 }

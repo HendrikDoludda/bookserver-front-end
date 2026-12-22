@@ -26,7 +26,8 @@ import 'screens.dart';
 /// The accounts are [users], the signed-in one being id 1 — alice, an admin, unless [users] says
 /// otherwise; a change to an account changes its row as the server would, refusing to make the
 /// last enabled admin a member and the actions on your own account; a reset code is
-/// [resetCode]. The open invites are [invites], newest first; a new one answers [newInviteCode]
+/// [resetCode]. Which libraries each account sees is [libraryAccess], all of them unless it says
+/// otherwise; naming a library there isn't is refused. The open invites are [invites], newest first; a new one answers [newInviteCode]
 /// and joins them as alice's, and withdrawing one they lack is refused with `invite_not_found`.
 /// Whether anyone may sign up without one is [signUpOpen]. The modules compiled in are [modules],
 /// each switched as it says; switching one changes it, and one not compiled in answers 404. The
@@ -55,6 +56,7 @@ class ManageServer {
     List<Map<String, Object?>> users = const [yourAccount],
     List<Map<String, Object?>> invites = const [],
     this.signUpOpen = false,
+    Map<int, Map<String, Object?>> libraryAccess = const {},
     Map<String, bool> modules = const {
       'books': true,
       'music': true,
@@ -65,6 +67,7 @@ class ManageServer {
   }) : scanStatus = scanStatus ?? scanStatusJson(),
        albumPass = albumPass ?? const {'current': null, 'last': null},
        modules = {...modules},
+       libraryAccess = {...libraryAccess},
        users = [
          for (final one in users) {...one},
        ],
@@ -151,6 +154,9 @@ class ManageServer {
   /// The accounts as `GET /api/v1/users` sends them.
   final List<Map<String, Object?>> users;
 
+  /// Each account's access by its id, as `GET /api/v1/users/{id}/library_access` sends it.
+  final Map<int, Map<String, Object?>> libraryAccess;
+
   /// What `POST /api/v1/users/{id}/password_reset_code` answers.
   Map<String, Object?> resetCode = {
     'code': 'K7M2QX9P',
@@ -231,6 +237,14 @@ class ManageServer {
         user['two_factor'] = false;
         return jsonAnswer(user);
       }),
+      ('GET', ['users', final id, 'library_access']) => switch (_user(id)) {
+        null => notFound(),
+        final user => jsonAnswer(
+          libraryAccess[user['id']] ??
+              {'all': true, 'library_ids': const <int>[]},
+        ),
+      },
+      ('PUT', ['users', final id, 'library_access']) => _setAccess(id, body),
       ('GET', ['invites']) => jsonAnswer(invites),
       ('POST', ['invites']) => _createInvite(),
       ('DELETE', ['invites', final id]) => _withdrawInvite(id),
@@ -421,6 +435,18 @@ class ManageServer {
         return jsonAnswer({'error': 'invalid_request'}, 400);
     }
     return jsonAnswer(user);
+  }
+
+  http.Response _setAccess(String id, Map<String, Object?> body) {
+    final user = _user(id);
+    if (user == null) {
+      return notFound();
+    }
+    final ids = body['library_ids']! as List<Object?>;
+    if (ids.any((id) => _library('$id') == null)) {
+      return jsonAnswer({'error': 'invalid_request'}, 400);
+    }
+    return jsonAnswer(libraryAccess[user['id']! as int] = body);
   }
 
   /// What [answer] makes of the account [id], unless it is unknown or your own.

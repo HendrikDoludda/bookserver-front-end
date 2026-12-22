@@ -8,12 +8,13 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/code_shown_once_dialog.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/invites_screen.dart';
+import 'package:bookserver/ui/manage/library_access_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Every account on the server, to make one an admin or a member, to mark its email address as
 /// verified, and to disable, delete or help another account that can't sign in; and the way to
-/// [InvitesScreen], for who may create one.
+/// [InvitesScreen], for who may create one, and to [LibraryAccessScreen], for what a member sees.
 class ManageUsersScreen extends StatefulWidget {
   const ManageUsersScreen({
     super.key,
@@ -34,6 +35,7 @@ class ManageUsersScreen extends StatefulWidget {
 enum _Action {
   makeAdmin('manage.make_admin'),
   makeMember('manage.make_member'),
+  libraries('manage.libraries'),
   markEmailVerified('manage.mark_email_verified'),
   turnOffTwoFactor('manage.turn_off_two_factor'),
   resetPassword('manage.reset_password'),
@@ -90,6 +92,13 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
         await _change(
           user,
           (users, t) => users.changeRole(t, id, admin: false),
+        );
+      case _Action.libraries:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                LibraryAccessScreen(session: widget.session, user: user),
+          ),
         );
       case _Action.markEmailVerified:
         await _change(user, (users, t) => users.markEmailVerified(t, id));
@@ -159,6 +168,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       ),
       _Action.makeAdmin ||
       _Action.makeMember ||
+      _Action.libraries ||
       _Action.markEmailVerified ||
       _Action.resetPassword ||
       _Action.enable => true,
@@ -309,7 +319,12 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
         onSelected: (action) => _choose(user, action),
         itemBuilder: (context) => [
           for (final action in [
-            if (user.isAdmin) _Action.makeMember else _Action.makeAdmin,
+            if (user.isAdmin)
+              _Action.makeMember
+            else ...[
+              _Action.makeAdmin,
+              _Action.libraries,
+            ],
             if (!user.emailVerified) _Action.markEmailVerified,
             // The server refuses these on your own account; your own settings have the last two.
             if (!yourself) ...[
