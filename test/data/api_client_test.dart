@@ -486,16 +486,15 @@ void main() {
         (_) async => http.StreamedResponse(halfThenRest(), 200),
       );
       final cancel = Completer<void>();
-      final progress = <int>[];
+      final arrived = Completer<int>();
 
       final download = downloaderFor(server).download(
         '/x',
         target(),
-        onProgress: (received, _) => progress.add(received),
+        onProgress: (received, _) => arrived.complete(received),
         cancel: cancel.future,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(progress, [4]);
+      expect(await arrived.future, 4);
       cancel.complete();
 
       await expectLater(download, throwsA(isA<DownloadCancelled>()));
@@ -829,9 +828,15 @@ void main() {
           ),
         );
         final cancel = Completer<void>();
-        final download = downloaderFor(server)
-            .download('/x', target(), resume: true, cancel: cancel.future);
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final arrived = Completer<void>();
+        final download = downloaderFor(server).download(
+          '/x',
+          target(),
+          resume: true,
+          onProgress: (_, _) => arrived.complete(),
+          cancel: cancel.future,
+        );
+        await arrived.future;
         cancel.complete();
 
         await expectLater(download, throwsA(isA<DownloadCancelled>()));
