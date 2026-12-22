@@ -5,12 +5,15 @@ import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
+import 'package:bookserver/ui/time_log_scope.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Opens [book] in the reader for its format — an audio book in [audiobooks], on its screen — or
@@ -62,7 +65,8 @@ void _sayUnsupported(BuildContext context) {
     ..showSnackBar(SnackBar(content: Text(context.t('reader.unsupported'))));
 }
 
-/// The one screen books are read in: the first book, then each next one its reader opens.
+/// The one screen books are read in: the first book, then each next one its reader opens. The time
+/// spent reading them goes to the app's [TimeLog].
 class _ReadingScreen extends StatefulWidget {
   const _ReadingScreen({
     required this.session,
@@ -88,11 +92,43 @@ class _ReadingScreenState extends State<_ReadingScreen> {
   /// The first book's place to open at; a next book opens at the user's own.
   late var _startAt = widget.startAt;
 
+  /// Null where the app measures no time.
+  ReadingTime? _time;
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    if (TimeLogScope.read(context) case final log?) {
+      final time = _time = ReadingTime(log);
+      // Hidden, not merely without focus: beside another window a book is still read.
+      _lifecycle = AppLifecycleListener(
+        onHide: time.hidden,
+        onShow: time.visible,
+      );
+      HardwareKeyboard.instance.addHandler(_keyPressed);
+    }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keyPressed);
+    _lifecycle?.dispose();
+    _time?.closed();
+    super.dispose();
+  }
+
+  bool _keyPressed(KeyEvent event) {
+    _time?.moved();
+    return false;
+  }
+
   void _openNext(Book next) {
     if (next.format == BookFormat.unsupported || next.format.isAudio) {
       _sayUnsupported(context);
       return;
     }
+    _time?.closed();
     setState(() {
       _book = next;
       _startAt = null;
@@ -104,7 +140,9 @@ class _ReadingScreenState extends State<_ReadingScreen> {
     // A key of its own for each book: the reader before closes, saving its place, and a fresh one
     // opens.
     final key = ValueKey(_book.id);
-    return switch (_book.format) {
+    final id = _book.id;
+    void onShown() => _time?.shown(id);
+    final reader = switch (_book.format) {
       BookFormat.cbz || BookFormat.imageComic => PageReader(
         key: key,
         session: widget.session,
@@ -113,6 +151,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         downloads: widget.downloads,
         onNext: _openNext,
         startAt: _startAt,
+        onShown: onShown,
       ),
       BookFormat.pdf => PdfReader(
         key: key,
@@ -122,6 +161,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         downloads: widget.downloads,
         onNext: _openNext,
         startAt: _startAt,
+        onShown: onShown,
       ),
       BookFormat.epub => EpubReader(
         key: key,
@@ -131,11 +171,23 @@ class _ReadingScreenState extends State<_ReadingScreen> {
         downloads: widget.downloads,
         onNext: _openNext,
         startAt: _startAt,
+        onShown: onShown,
       ),
       // Never shown: neither openBook nor a Next lets such a book in.
       BookFormat.audio ||
       BookFormat.audioFolder ||
       BookFormat.unsupported => const SizedBox.shrink(),
     };
+    final time = _time;
+    return time == null
+        ? reader
+        : Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => time.moved(),
+            onPointerMove: (_) => time.moved(),
+            onPointerSignal: (_) => time.moved(),
+            onPointerPanZoomUpdate: (_) => time.moved(),
+            child: reader,
+          );
   }
 }

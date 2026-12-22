@@ -17,6 +17,7 @@ import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/cover_grid.dart';
@@ -52,6 +53,9 @@ Map<String, Object?> tokensJson({
     'device_id': 'device-1',
   };
 }
+
+/// How far this device's clock is from UTC now, in minutes.
+int get utcOffsetNow => DateTime.now().timeZoneOffset.inMinutes;
 
 /// The server's answer for something that doesn't exist, such as a missing cover.
 http.Response notFound() => jsonAnswer({'error': 'not_found'}, 404);
@@ -147,7 +151,7 @@ const testMediaClient = MediaClient(deviceName: 'Test Mac', platform: 'macos');
 /// its API versions, as `main()` does,
 /// only when [checkServer]. [routes] stand in for where requests go; without them, all go to the
 /// public address. Audio books play on [audioEngine] with [audioFocus]; without them, on fakes of
-/// their own.
+/// their own. The time spent reading and listening goes to [timeLog]; without it, none is measured.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -167,6 +171,7 @@ Future<SessionController> pumpApp(
   Future<void> Function()? plexWait,
   FakeAudioEngine? audioEngine,
   FakeAudioFocus? audioFocus,
+  TimeLog? timeLog,
 }) async {
   final session = SessionController(
     store: store,
@@ -225,6 +230,7 @@ Future<SessionController> pumpApp(
     focus: audioFocus ?? FakeAudioFocus(),
     preferences: shownPreferences,
     downloads: downloads,
+    timeLog: timeLog,
   );
   await tester.pumpWidget(
     BookserverApp(
@@ -236,6 +242,7 @@ Future<SessionController> pumpApp(
       mediaServers: mediaServers,
       preferences: shownPreferences,
       modules: modules,
+      timeLog: timeLog,
     ),
   );
   return session;

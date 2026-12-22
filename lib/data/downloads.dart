@@ -19,13 +19,18 @@ Future<Directory> Function() downloadsRootFor(String operatingSystem) =>
     ? getApplicationCacheDirectory
     : getApplicationSupportDirectory;
 
+/// What a place carries to the server besides itself: whether the reader marked the book finished or
+/// unmarked it — with this place, else with one still waiting — and whether they finished it again
+/// while the start of that reading still waited.
+typedef WaitingMark = ({bool? finished, bool restarted});
+
 /// A downloaded book's place, kept on the device as well: where its reader opens without the
 /// server, and what waits for the server until it answers.
 abstract interface class LocalProgress {
   /// The reader reached [place] in the book [bookId] at [at], marking it [finished] unless that is
-  /// null. A downloaded book keeps it as its place, waiting for the server. Answers the mark to
-  /// send with it: [finished], else the one a place still waiting for the book carries.
-  bool? reached(
+  /// null. A downloaded book keeps it as its place, waiting for the server. Answers what to send
+  /// with it.
+  WaitingMark reached(
     int bookId,
     Place place, {
     bool? finished,
@@ -226,6 +231,8 @@ class _DevicePlace {
     required this.at,
     this.waiting = false,
     this.mark,
+    this.restarted = false,
+    this.utcOffset,
   });
 
   /// [toJson]'s output; a [FormatException] for anything else.
@@ -248,6 +255,12 @@ class _DevicePlace {
         at: DateTime.fromMicrosecondsSinceEpoch(at),
         waiting: waiting && position != null && total != null,
         mark: mark,
+        // Not in a file from before the statistics.
+        restarted: json['restarted'] == true,
+        utcOffset: switch (json['utc_offset']) {
+          final int minutes => minutes,
+          _ => null,
+        },
       ),
     _ => throw const FormatException('Not a kept place.'),
   };
@@ -261,6 +274,12 @@ class _DevicePlace {
   /// The mark that waits with it: the reader marked the book finished, or unmarked it.
   final bool? mark;
 
+  /// The book was finished, started again and finished again, all in what waits.
+  final bool restarted;
+
+  /// How far the device's clock was from UTC when the place was reached, in minutes.
+  final int? utcOffset;
+
   /// The same place, no longer waiting.
   _DevicePlace get sent => _DevicePlace(progress: progress, at: at);
 
@@ -271,6 +290,8 @@ class _DevicePlace {
     'at': at.microsecondsSinceEpoch,
     'waiting': waiting,
     'mark': mark,
+    'restarted': restarted,
+    'utc_offset': utcOffset,
   };
 }
 
@@ -1569,7 +1590,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   }
 
   @override
-  bool? reached(
+  WaitingMark reached(
     int bookId,
     Place place, {
     bool? finished,
@@ -1577,11 +1598,15 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   }) {
     final stored = _books[bookId];
     if (stored == null) {
-      return finished;
+      return (finished: finished, restarted: false);
     }
     final before = _places[bookId];
-    final mark =
-        finished ?? (before != null && before.waiting ? before.mark : null);
+    final kept = before != null && before.waiting ? before : null;
+    final mark = finished ?? kept?.mark;
+    final restarted =
+        kept != null &&
+        mark == true &&
+        (kept.restarted || (finished == true && kept.mark == false));
     _places[bookId] = _DevicePlace(
       progress: Progress(
         place: place,
@@ -1593,9 +1618,11 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       at: at,
       waiting: true,
       mark: mark,
+      restarted: restarted,
+      utcOffset: at.timeZoneOffset.inMinutes,
     );
     _writePlaces();
-    return mark;
+    return (finished: mark, restarted: restarted);
   }
 
   @override
@@ -1667,6 +1694,8 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
           place: reached,
           finished: place.mark,
           readAt: place.at,
+          utcOffset: place.mark == true ? place.utcOffset : null,
+          restarted: place.restarted,
         ),
       );
       if (identical(_places[bookId], place)) {

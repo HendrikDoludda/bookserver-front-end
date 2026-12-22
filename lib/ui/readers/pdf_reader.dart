@@ -39,6 +39,7 @@ class PdfReader extends StatefulWidget {
     this.downloads,
     this.onNext,
     this.startAt,
+    this.onShown,
   });
 
   final SessionController session;
@@ -52,6 +53,9 @@ class PdfReader extends StatefulWidget {
   /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
   /// there.
   final StartAt? startAt;
+
+  /// Called once the book is on screen.
+  final VoidCallback? onShown;
 
   @override
   State<PdfReader> createState() => _PdfReaderState();
@@ -205,6 +209,7 @@ class _PdfReaderState extends State<PdfReader> {
           restarting: details.progress.finished,
           local: widget.downloads,
         );
+        widget.onShown?.call();
         // A book whose last page shows as it opens is at its end already.
         if (startAt == count - 1) {
           saver.ended(startAt, count);

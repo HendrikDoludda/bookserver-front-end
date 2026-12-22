@@ -35,6 +35,7 @@ class PageReader extends StatefulWidget {
     this.downloads,
     this.onNext,
     this.startAt,
+    this.onShown,
   });
 
   final SessionController session;
@@ -48,6 +49,9 @@ class PageReader extends StatefulWidget {
   /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
   /// there.
   final StartAt? startAt;
+
+  /// Called once the book is on screen.
+  final VoidCallback? onShown;
 
   @override
   State<PageReader> createState() => _PageReaderState();
@@ -156,6 +160,7 @@ class _PageReaderState extends State<PageReader> {
             restarting: details.progress.finished,
             local: widget.downloads,
           );
+          widget.onShown?.call();
         }
       }
     } on Exception catch (error) {

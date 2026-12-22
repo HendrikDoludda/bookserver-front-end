@@ -21,6 +21,7 @@ import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/licences.dart';
@@ -69,12 +70,15 @@ Future<void> main() async {
   )..load();
   final preferences = PreferencesController(store: FilePreferencesStore());
   await preferences.load();
+  final timeLog = TimeLog(session: session, account: account);
+  await timeLog.load();
   final audiobooks = AudiobookPlayer(
     session: session,
     engine: MediaKitAudioEngine(),
     focus: SessionAudioFocus(),
     preferences: preferences,
     downloads: downloads,
+    timeLog: timeLog,
   );
   unawaited(_startSystemControls(audiobooks, catalogs.catalog));
   runApp(
@@ -87,6 +91,7 @@ Future<void> main() async {
       mediaServers: mediaServers,
       preferences: preferences,
       modules: modules,
+      timeLog: timeLog,
     ),
   );
 }

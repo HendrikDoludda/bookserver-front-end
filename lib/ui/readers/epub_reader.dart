@@ -47,6 +47,7 @@ class EpubReader extends StatefulWidget {
     this.downloads,
     this.onNext,
     this.startAt,
+    this.onShown,
   });
 
   final SessionController session;
@@ -60,6 +61,9 @@ class EpubReader extends StatefulWidget {
   /// Where the book opens in place of the user's own place, such as a checkpoint's; null opens it
   /// there.
   final StartAt? startAt;
+
+  /// Called once the book is on screen.
+  final VoidCallback? onShown;
 
   /// Loads a flowing book's fonts in place of Flutter's `FontLoader`.
   @visibleForTesting
@@ -294,6 +298,7 @@ class _EpubReaderState extends State<EpubReader> {
       restarting: progress.finished,
       local: widget.downloads,
     );
+    widget.onShown?.call();
   }
 
   /// Saves where a flowing book rests: the block at the top, and its end once nothing is left

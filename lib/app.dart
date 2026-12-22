@@ -7,6 +7,7 @@ import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/app_frame.dart';
@@ -17,6 +18,7 @@ import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/server_screen.dart';
+import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/update_needed_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +36,7 @@ class BookserverApp extends StatefulWidget {
     required this.mediaServers,
     required this.preferences,
     required this.modules,
+    this.timeLog,
   });
 
   final CatalogController catalogs;
@@ -45,6 +48,9 @@ class BookserverApp extends StatefulWidget {
   final PreferencesController preferences;
   final ModulesController modules;
 
+  /// Null measures no time spent reading.
+  final TimeLog? timeLog;
+
   @override
   State<BookserverApp> createState() => _BookserverAppState();
 }
@@ -55,7 +61,8 @@ class _BookserverAppState extends State<BookserverApp> {
 
   late Type _stageKind;
 
-  /// Back on screen, the device may be on another network: the local address is tried again.
+  /// Back on screen, the device may be on another network: the local address is tried again, and
+  /// what waits for the server is sent.
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -63,7 +70,12 @@ class _BookserverAppState extends State<BookserverApp> {
     super.initState();
     _stageKind = widget.session.stage.runtimeType;
     widget.session.addListener(_closeScreensOnNewStage);
-    _lifecycle = AppLifecycleListener(onResume: widget.session.tryLocalAgain);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        widget.session.tryLocalAgain();
+        unawaited(widget.timeLog?.send());
+      },
+    );
   }
 
   @override
@@ -88,48 +100,51 @@ class _BookserverAppState extends State<BookserverApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ModulesScope(
-      controller: widget.modules,
-      child: PreferencesScope(
-        controller: widget.preferences,
-        child: AppFrame(
-          catalogs: widget.catalogs,
-          navigatorKey: _navigator,
-          onGenerateTitle: (context) => context.t('app.name'),
-          navigatorObservers: [_watch],
-          builder: (context, navigator) => MiniPlayerFrame(
-            player: widget.audiobooks,
-            watch: _watch,
+    return TimeLogScope(
+      log: widget.timeLog,
+      child: ModulesScope(
+        controller: widget.modules,
+        child: PreferencesScope(
+          controller: widget.preferences,
+          child: AppFrame(
+            catalogs: widget.catalogs,
             navigatorKey: _navigator,
-            navigator: navigator!,
-          ),
-          home: ListenableBuilder(
-            listenable: widget.session,
-            builder: (context, _) => switch (widget.session.stage) {
-              NeedsServer() => ServerScreen(session: widget.session),
-              LoggedOut(:final server, :final endedKey, :final noticeKey) =>
-                LoginScreen(
+            onGenerateTitle: (context) => context.t('app.name'),
+            navigatorObservers: [_watch],
+            builder: (context, navigator) => MiniPlayerFrame(
+              player: widget.audiobooks,
+              watch: _watch,
+              navigatorKey: _navigator,
+              navigator: navigator!,
+            ),
+            home: ListenableBuilder(
+              listenable: widget.session,
+              builder: (context, _) => switch (widget.session.stage) {
+                NeedsServer() => ServerScreen(session: widget.session),
+                LoggedOut(:final server, :final endedKey, :final noticeKey) =>
+                  LoginScreen(
+                    session: widget.session,
+                    catalogs: widget.catalogs,
+                    server: server,
+                    endedKey: endedKey,
+                    noticeKey: noticeKey,
+                    downloads: widget.downloads,
+                    mediaServers: widget.mediaServers,
+                  ),
+                LoggedIn() => HomeScreen(
                   session: widget.session,
                   catalogs: widget.catalogs,
-                  server: server,
-                  endedKey: endedKey,
-                  noticeKey: noticeKey,
+                  account: widget.account,
                   downloads: widget.downloads,
+                  audiobooks: widget.audiobooks,
                   mediaServers: widget.mediaServers,
                 ),
-              LoggedIn() => HomeScreen(
-                session: widget.session,
-                catalogs: widget.catalogs,
-                account: widget.account,
-                downloads: widget.downloads,
-                audiobooks: widget.audiobooks,
-                mediaServers: widget.mediaServers,
-              ),
-              UpdateNeeded(:final problem) => UpdateNeededScreen(
-                session: widget.session,
-                problem: problem,
-              ),
-            },
+                UpdateNeeded(:final problem) => UpdateNeededScreen(
+                  session: widget.session,
+                  problem: problem,
+                ),
+              },
+            ),
           ),
         ),
       ),

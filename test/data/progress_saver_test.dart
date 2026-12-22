@@ -80,7 +80,12 @@ void main() {
     saver.ended(9, 10);
     await tester.pump();
     expect(saves(server), [
-      {'position': 9, 'total': 10, 'finished': true},
+      {
+        'position': 9,
+        'total': 10,
+        'finished': true,
+        'utc_offset': utcOffsetNow,
+      },
     ]);
 
     saver.moved(5, 10);
@@ -88,7 +93,12 @@ void main() {
     await tester.pump(rest);
 
     expect(saves(server), [
-      {'position': 9, 'total': 10, 'finished': true},
+      {
+        'position': 9,
+        'total': 10,
+        'finished': true,
+        'utc_offset': utcOffsetNow,
+      },
       {'position': 9, 'total': 10},
     ], reason: 'the end again is a move');
   });
@@ -101,7 +111,12 @@ void main() {
     await tester.pump(rest);
 
     expect(saves(server), [
-      {'position': 9, 'total': 10, 'finished': true},
+      {
+        'position': 9,
+        'total': 10,
+        'finished': true,
+        'utc_offset': utcOffsetNow,
+      },
     ], reason: 'the end drops the move still waiting');
   });
 
@@ -120,6 +135,39 @@ void main() {
       {'position': 2, 'total': 10},
     ]);
   });
+
+  testWidgets(
+    'a finish says the book was started again until the server knows it',
+    (tester) async {
+      var offline = true;
+      final (server, saver) = await saverFor(
+        restarting: true,
+        answer: () => offline
+            ? throw http.ClientException('Connection refused')
+            : jsonAnswer({'position': 0, 'total': 10, 'finished': false}),
+      );
+      saver.moved(1, 10);
+      await tester.pump(rest);
+      offline = false;
+      saver.ended(9, 10);
+      await tester.pump();
+
+      final (known, told) = await saverFor(restarting: true);
+      told.moved(1, 10);
+      await tester.pump(rest);
+      told.ended(9, 10);
+      await tester.pump();
+
+      final finish = {
+        'position': 9,
+        'total': 10,
+        'finished': true,
+        'utc_offset': utcOffsetNow,
+      };
+      expect(saves(server).last, {...finish, 'restarted': true});
+      expect(saves(known).last, finish);
+    },
+  );
 
   testWidgets(
     'closing sends what waits at once, and nothing when nothing does',
@@ -228,8 +276,20 @@ void main() {
       await tester.pump(rest);
 
       expect(saves(server), [
-        {'position': 1, 'total': 10, 'finished': true},
+        {
+          'position': 1,
+          'total': 10,
+          'finished': true,
+          'utc_offset': utcOffsetNow,
+        },
       ]);
+
+      final (again, second) = await saverFor(
+        local: _KeptPlaces(mark: true, restarted: true),
+      );
+      second.moved(1, 10);
+      await tester.pump(rest);
+      expect(saves(again).single, containsPair('restarted', true));
     });
 
     testWidgets(
@@ -277,20 +337,21 @@ void main() {
 
 /// Keeps a record of every place a saver hands it, and answers the [mark] it keeps waiting.
 class _KeptPlaces implements LocalProgress {
-  _KeptPlaces({this.mark});
+  _KeptPlaces({this.mark, this.restarted = false});
 
   final bool? mark;
+  final bool restarted;
   final calls = <List<Object?>>[];
 
   @override
-  bool? reached(
+  WaitingMark reached(
     int bookId,
     Place place, {
     bool? finished,
     required DateTime at,
   }) {
     calls.add(['reached', bookId, place, finished, at]);
-    return finished ?? mark;
+    return (finished: finished ?? mark, restarted: restarted);
   }
 
   @override

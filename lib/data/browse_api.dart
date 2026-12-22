@@ -1148,13 +1148,17 @@ class BrowseApi {
 
   /// Changes the signed-in user's progress in the book [bookId] — their [place], and whether they
   /// [finished] it; what is null stays as it is — and answers it as the server stored it. With
-  /// [readAt], the moment the place was reached, the server keeps a place reached later instead.
+  /// [readAt], the moment the place was reached, the server keeps a place reached later instead. A
+  /// finish joins the user's statistics on the day it is [utcOffset] minutes from UTC; [restarted]
+  /// says the book was started again since the finish before, which the server may not know.
   Future<Progress> saveProgress(
     int bookId,
     String sessionToken, {
     Place? place,
     bool? finished,
     DateTime? readAt,
+    int? utcOffset,
+    bool restarted = false,
   }) async {
     assert(readAt == null || place != null, 'read_at goes with a place');
     return progressFrom(
@@ -1167,6 +1171,8 @@ class BrowseApi {
           },
           'finished': ?finished,
           if (readAt != null) 'read_at': readAt.millisecondsSinceEpoch ~/ 1000,
+          'utc_offset': ?utcOffset,
+          if (restarted) 'restarted': true,
         },
         bearer: sessionToken,
       ),

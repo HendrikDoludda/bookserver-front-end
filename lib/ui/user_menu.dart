@@ -7,10 +7,11 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/manage_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:bookserver/ui/statistics_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The signed-in user's menu, at the top right of the browse screens and the web page's Manage:
-/// Settings, Manage for an admin where it [offersManage], and Sign out — which, while the account
+/// Settings, Statistics, Manage for an admin where it [offersManage], and Sign out — which, while the account
 /// has books downloaded or media servers added, asks first and deletes them.
 class UserMenu extends StatelessWidget {
   const UserMenu({
@@ -53,6 +54,12 @@ class UserMenu extends StatelessWidget {
                 ),
               ),
             );
+          case _Entry.statistics:
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StatisticsScreen(session: session),
+              ),
+            );
           case _Entry.manage:
             Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -71,6 +78,10 @@ class UserMenu extends StatelessWidget {
         PopupMenuItem(
           value: _Entry.settings,
           child: Text(context.t('menu.settings')),
+        ),
+        PopupMenuItem(
+          value: _Entry.statistics,
+          child: Text(context.t('menu.statistics')),
         ),
         if (offersManage && account.isAdmin)
           PopupMenuItem(
@@ -117,4 +128,4 @@ class UserMenu extends StatelessWidget {
   }
 }
 
-enum _Entry { settings, manage, signOut }
+enum _Entry { settings, statistics, manage, signOut }

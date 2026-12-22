@@ -1428,7 +1428,10 @@ void main() {
       final (_, downloads) = await withBook();
       expect(downloads.progressOf(7).place, (position: 2, total: 10));
 
-      expect(downloads.reached(7, (position: 3, total: 10), at: early), isNull);
+      expect(downloads.reached(7, (position: 3, total: 10), at: early), (
+        finished: null,
+        restarted: false,
+      ));
       expect(
         downloads.reached(
           7,
@@ -1436,13 +1439,12 @@ void main() {
           finished: true,
           at: later,
         ),
-        isTrue,
+        (finished: true, restarted: false),
       );
-      expect(
-        downloads.reached(7, (position: 5, total: 10), at: latest),
-        isTrue,
-        reason: 'the end, still waiting, goes with the place after it',
-      );
+      expect(downloads.reached(7, (position: 5, total: 10), at: latest), (
+        finished: true,
+        restarted: false,
+      ), reason: 'the end, still waiting, goes with the place after it');
       expect(
         (downloads.progressOf(7).place, downloads.progressOf(7).finished),
         ((position: 5, total: 10), true),
@@ -1454,7 +1456,7 @@ void main() {
           finished: false,
           at: latest,
         ),
-        isFalse,
+        (finished: false, restarted: false),
         reason: 'a book not downloaded is left alone',
       );
       expect(downloads.progressOf(8), same(Progress.none));
@@ -1480,6 +1482,42 @@ void main() {
         'total': 10,
         'read_at': 1765100120,
       });
+    });
+
+    test('a book started again and finished again while it waits says so, after a restart too', () async {
+      final (server, downloads) = await withBook();
+      const opening = (position: 1, total: 10);
+      const end = (position: 9, total: 10);
+      downloads.reached(7, opening, finished: false, at: early);
+      expect(downloads.reached(7, end, finished: true, at: later), (
+        finished: true,
+        restarted: true,
+      ));
+      expect(downloads.reached(7, opening, at: latest), (
+        finished: true,
+        restarted: true,
+      ), reason: 'the finish still waits');
+      await downloads.diskWork;
+      downloads.dispose();
+      controllers.remove(downloads);
+
+      final (_, again) = await start(server);
+      await until(() => again.ready);
+      await again.sendWaiting();
+      expect(patches(server), [
+        {
+          'position': 1,
+          'total': 10,
+          'finished': true,
+          'read_at': 1765100120,
+          'utc_offset': latest.timeZoneOffset.inMinutes,
+          'restarted': true,
+        },
+      ]);
+      expect(again.reached(7, end, finished: true, at: latest), (
+        finished: true,
+        restarted: false,
+      ), reason: 'the server has it');
     });
 
     test('waits while the server is out of reach, and goes once the server refuses it for good', () async {

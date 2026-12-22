@@ -21,6 +21,7 @@ import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/two_factor_setup_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -335,6 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final session = widget.session;
     final downloads = widget.downloads;
     final mediaServers = widget.mediaServers;
+    final timeLog = TimeLogScope.read(context);
     final count = await downloads?.countOn(server) ?? 0;
     final added = mediaServers?.servers.length ?? 0;
     if (!mounted) {
@@ -368,6 +370,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     // Gone from the device at once; the media servers are told meanwhile.
     final mediaGone = mediaServers?.signOutAll();
+    // Kept under the old address, what still waits would never be sent.
+    await timeLog?.send();
     if (downloads != null) {
       // Reading places still waiting go while the old address leads to the server.
       await downloads.sendWaiting();

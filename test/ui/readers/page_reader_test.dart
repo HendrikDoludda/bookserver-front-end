@@ -895,7 +895,12 @@ void main() {
 
       expect(progressSaves(server), [
         {'position': 1, 'total': 3},
-        {'position': 2, 'total': 3, 'finished': true},
+        {
+          'position': 2,
+          'total': 3,
+          'finished': true,
+          'utc_offset': utcOffsetNow,
+        },
       ], reason: 'within a second: the end waits for no rest');
     },
   );
@@ -1118,7 +1123,12 @@ void main() {
       await turnRight(tester);
 
       expect(progressSaves(server), [
-        {'position': 4, 'total': 5, 'finished': true},
+        {
+          'position': 4,
+          'total': 5,
+          'finished': true,
+          'utc_offset': utcOffsetNow,
+        },
       ]);
     },
   );
@@ -1136,7 +1146,7 @@ void main() {
 
     expect(find.text(pagesOf(4, 5, 5)), findsOneWidget);
     expect(progressSaves(server), [
-      {'position': 4, 'total': 5, 'finished': true},
+      {'position': 4, 'total': 5, 'finished': true, 'utc_offset': utcOffsetNow},
     ]);
   });
 
@@ -1186,7 +1196,7 @@ void main() {
     await finishTurn(tester);
     expect(find.text(pagesOf(2, 3, 3)), findsOneWidget);
     expect(progressSaves(server), [
-      {'position': 2, 'total': 3, 'finished': true},
+      {'position': 2, 'total': 3, 'finished': true, 'utc_offset': utcOffsetNow},
     ]);
 
     await tester.tap(find.byTooltip(english.text('reader.single_page')));

@@ -32,6 +32,10 @@ class ProgressSaver {
   /// The book was finished and opened at its start: its first move reads it again, and unmarks it.
   bool _restarting;
 
+  /// The unmarking of a book started again isn't known to have reached the server: the finish that
+  /// follows says so itself.
+  var _startedAgain = false;
+
   var _ended = false;
   Place? _waiting;
 
@@ -88,6 +92,7 @@ class ProgressSaver {
     _waiting = null;
     final unmark = _restarting;
     _restarting = false;
+    _startedAgain = _startedAgain || unmark;
     unawaited(_send(place, reached, finished: unmark ? false : null));
   }
 
@@ -95,14 +100,25 @@ class ProgressSaver {
   /// running behind never loses a place read just now.
   Future<void> _send(Place place, DateTime at, {bool? finished}) async {
     final local = this.local;
-    final mark = local == null
-        ? finished
-        : local.reached(bookId, place, finished: finished, at: at);
+    final (finished: mark, restarted: keptRestart) =
+        local?.reached(bookId, place, finished: finished, at: at) ??
+        (finished: finished, restarted: false);
+    final finishes = mark == true;
+    final restarted = finishes && (_startedAgain || keptRestart);
     try {
       await session.authorized(
-        (api, sessionToken) => BrowseApi(api)
-            .saveProgress(bookId, sessionToken, place: place, finished: mark),
+        (api, sessionToken) => BrowseApi(api).saveProgress(
+          bookId,
+          sessionToken,
+          place: place,
+          finished: mark,
+          utcOffset: finishes ? at.timeZoneOffset.inMinutes : null,
+          restarted: restarted,
+        ),
       );
+      if (mark != null) {
+        _startedAgain = false;
+      }
     } on ConnectionException {
       // It waits in [local] for the server to answer again.
       return;

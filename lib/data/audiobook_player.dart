@@ -9,6 +9,7 @@ import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -128,8 +129,10 @@ class AudiobookPlayer extends ChangeNotifier {
     required this._focus,
     required this._preferences,
     this.downloads,
+    TimeLog? timeLog,
     math.Random? random,
-  }) : _random = random ?? math.Random() {
+  }) : _random = random ?? math.Random(),
+       _time = timeLog == null ? null : ListeningTime(timeLog) {
     _engine.status.addListener(_engineChanged);
     _lost = _focus.lost.listen((_) => unawaited(pause()));
     _preferences.addListener(_preferencesChanged);
@@ -156,6 +159,9 @@ class AudiobookPlayer extends ChangeNotifier {
   final AudioFocus _focus;
   final PreferencesController _preferences;
   late final StreamSubscription<void> _lost;
+
+  /// Measures how long what is loaded plays; null where the app measures no time.
+  final ListeningTime? _time;
 
   /// What a queue shuffles with.
   final math.Random _random;
@@ -301,6 +307,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _measure();
     _loading = true;
     _failed = false;
+    _measureTime();
     _applyRate();
     notifyListeners();
     try {
@@ -394,6 +401,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _measure();
     _loading = false;
     _failed = false;
+    _measureTime();
     _clearSleep();
     _setVolume(1);
     notifyListeners();
@@ -657,9 +665,24 @@ class AudiobookPlayer extends ChangeNotifier {
     ];
   }
 
+  /// Hands [_time] what plays now.
+  void _measureTime() {
+    final status = _status;
+    _time?.playing(
+      !status.playing || status.completed || _loading
+          ? null
+          : switch ((_queue?.current.track.id, _book?.id)) {
+              (final track?, _) => (kind: TimedKind.track, id: track),
+              (_, final book?) => (kind: TimedKind.book, id: book),
+              _ => null,
+            },
+    );
+  }
+
   void _engineChanged() {
     if (_queue != null) {
       _followQueue();
+      _measureTime();
       _followChapterEnd();
       if (_sleepLeft != null && _status.playing != (_sleepTicks != null)) {
         _countSleep();
@@ -679,6 +702,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _followChapterEnd();
     _lastPosition = position;
     _savePlace();
+    _measureTime();
     notifyListeners();
   }
 
@@ -711,6 +735,7 @@ class AudiobookPlayer extends ChangeNotifier {
     final opens = ++_opens;
     _loading = true;
     _failed = false;
+    _measureTime();
     _applyRate();
     notifyListeners();
     try {
@@ -814,6 +839,7 @@ class AudiobookPlayer extends ChangeNotifier {
     }
     final ended = _status.completed;
     queue.moveTo(index);
+    _measureTime();
     notifyListeners();
     await _engine.seek(index, Duration.zero);
     if (ended || !playing) {
@@ -933,6 +959,7 @@ class AudiobookPlayer extends ChangeNotifier {
   @override
   void dispose() {
     _stopSaving();
+    _time?.playing(null);
     _disposed = true;
     _clearSleep();
     _preferences.removeListener(_preferencesChanged);

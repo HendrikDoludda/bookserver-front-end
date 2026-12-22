@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/home_screen.dart';
@@ -12,6 +13,8 @@ import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +26,7 @@ import '../../support/epubs.dart';
 import '../../support/fake_path_provider.dart';
 import '../../support/fake_pdf_engine.dart';
 import '../../support/fake_server.dart';
+import '../../support/recording_time_log.dart';
 import '../../support/screens.dart';
 
 void main() {
@@ -133,6 +137,7 @@ void main() {
   Future<(SessionController, FakeServer)> startSeries(
     WidgetTester tester, {
     String nextFormat = 'cbz',
+    TimeLog? timeLog,
   }) async {
     Map<String, Object?> details(int? position) => {
       'series': 3,
@@ -166,6 +171,7 @@ void main() {
       catalog: english,
       store: signedInStore(),
       server: server,
+      timeLog: timeLog,
     );
     await tester.pumpAndSettle();
     return (session, server);
@@ -204,7 +210,12 @@ void main() {
       [
         [
           '/api/v1/books/7/progress',
-          {'position': 1, 'total': 2, 'finished': true},
+          {
+            'position': 1,
+            'total': 2,
+            'finished': true,
+            'utc_offset': utcOffsetNow,
+          },
         ],
       ],
       reason: 'the first book was finished on its last page',
@@ -217,6 +228,56 @@ void main() {
     expect(find.byType(PageReader), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(done, isTrue);
+  });
+
+  testWidgets('the time each book is read is measured: taps, keys and the wheel keep it going, a '
+      'hidden app stops it', (tester) async {
+    const minute = Duration(minutes: 1);
+    final log = RecordingTimeLog();
+    final (session, _) = await startSeries(tester, timeLog: log);
+    unawaited(openBook(home(tester), session, book(BookFormat.cbz)));
+    await finishTransition(tester);
+    await tester.pump();
+
+    final middle = tester.getCenter(find.byType(PageReader));
+    for (final move in <Future<void> Function()>[
+      () => tester.tapAt(middle),
+      () => tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft),
+      () => tester.sendEventToBinding(
+        PointerScrollEvent(position: middle, scrollDelta: const Offset(0, 1)),
+      ),
+    ]) {
+      log.pass(minute * 4);
+      await move();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    log.pass(minute * 60);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    log.pass(minute);
+    await tester.pump();
+    await tester.tap(nextVolume());
+    await finishTransition(tester);
+    await tester.pump();
+    log.pass(minute * 2);
+    await tester.pageBack();
+    await finishTransition(tester);
+
+    expect(log.added, [
+      ((kind: TimedKind.book, id: 7), minute * 12),
+      ((kind: TimedKind.book, id: 7), minute),
+      ((kind: TimedKind.book, id: 8), minute * 2),
+    ]);
   });
 
   testWidgets(

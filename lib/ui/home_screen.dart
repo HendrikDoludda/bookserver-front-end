@@ -25,6 +25,7 @@ import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/theme.dart';
+import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -344,11 +345,13 @@ class _HomeScreenState extends State<HomeScreen> {
       reloadOn: _reloads,
       load: () async {
         unawaited(widget.mediaServers.loadLibraries());
+        final timeLog = TimeLogScope.read(context);
         final libraries = await session.authorized(
           (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
         );
         _bookLibraries = libraries;
         unawaited(widget.downloads.sendWaiting());
+        unawaited(timeLog?.send());
         return libraries;
       },
       buildEmpty: true,

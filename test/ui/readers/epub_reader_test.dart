@@ -1254,7 +1254,7 @@ void main() {
       findsOneWidget,
     );
     expect(progressSaves(server), [
-      {'position': 1, 'total': 2, 'finished': true},
+      {'position': 1, 'total': 2, 'finished': true, 'utc_offset': utcOffsetNow},
     ], reason: 'its last page shows as it opens: the end');
   });
 
@@ -1430,7 +1430,12 @@ void main() {
         findsOneWidget,
       );
       expect(progressSaves(server), [
-        {'position': 4, 'total': 5, 'finished': true},
+        {
+          'position': 4,
+          'total': 5,
+          'finished': true,
+          'utc_offset': utcOffsetNow,
+        },
       ]);
     },
   );

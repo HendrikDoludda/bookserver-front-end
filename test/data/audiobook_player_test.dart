@@ -9,6 +9,7 @@ import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/time_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -16,6 +17,7 @@ import '../support/downloads_server.dart';
 import '../support/fake_audio_engine.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
+import '../support/recording_time_log.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -108,6 +110,7 @@ void main() {
     Map<int, Object?> known = const {},
     Future<void>? hold,
     Preferences? kept,
+    TimeLog? timeLog,
   }) async {
     engine = FakeAudioEngine();
     focus = FakeAudioFocus();
@@ -121,6 +124,7 @@ void main() {
       engine: engine,
       focus: focus,
       preferences: preferences,
+      timeLog: timeLog,
     );
     addTearDown(player.dispose);
     return (player, server);
@@ -442,6 +446,58 @@ void main() {
     expect(request.url.path, '/api/v1/books/5/tracks/2');
     expect(request.headers['authorization'], 'Bearer session-1');
     expect(request.headers['range'], 'bytes=100-');
+  });
+
+  test("a book's playing time is measured in real time, pauses and loading left out", () async {
+    final log = RecordingTimeLog();
+    final (player, _) = await start({
+      5: threeTracks,
+      6: twoMinutes,
+    }, timeLog: log);
+    await player.open(dune);
+    log.pass(const Duration(minutes: 1));
+
+    engine.report(playing: true);
+    log.pass(const Duration(minutes: 3));
+    engine.report(track: 1, position: second);
+    engine.report(playing: false);
+    log.pass(const Duration(hours: 1));
+    engine.report(playing: true);
+    log.pass(const Duration(minutes: 2));
+    await player.open(hyperion);
+    engine.report(playing: false);
+    log.pass(const Duration(minutes: 5));
+
+    expect(log.added, [
+      ((kind: TimedKind.book, id: 5), const Duration(minutes: 3)),
+      ((kind: TimedKind.book, id: 5), const Duration(minutes: 2)),
+    ]);
+  });
+
+  test("a queue's time is each track's own; closing ends it", () async {
+    MusicTrack song(int id) => MusicTrack(
+      id: id,
+      title: 'Song $id',
+      albumId: 1,
+      discNumber: null,
+      trackNumber: id,
+      durationMs: 60000,
+      artists: const [],
+    );
+    final log = RecordingTimeLog();
+    final (player, _) = await start({}, timeLog: log);
+    await player.playTracks([song(1), song(2)]);
+    engine.report(playing: true);
+    log.pass(const Duration(minutes: 1));
+    engine.report(track: 1);
+    log.pass(const Duration(seconds: 30));
+    await player.close();
+    log.pass(const Duration(minutes: 5));
+
+    expect(log.added, [
+      ((kind: TimedKind.track, id: 1), const Duration(minutes: 1)),
+      ((kind: TimedKind.track, id: 2), const Duration(seconds: 30)),
+    ]);
   });
 
   test('every change of the engine reaches the listeners', () async {
@@ -916,7 +972,12 @@ void main() {
       );
       await tester.pump();
       expect(saves(server), [
-        {'position': 119999, 'total': 120000, 'finished': true},
+        {
+          'position': 119999,
+          'total': 120000,
+          'finished': true,
+          'utc_offset': utcOffsetNow,
+        },
       ]);
       engine.report(position: second * 60);
       await tester.pump(const Duration(minutes: 1));

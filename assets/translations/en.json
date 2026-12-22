@@ -752,6 +752,7 @@
     "sign_out_media.one": "{count} media server is signed out and removed from this device.",
     "sign_out_media.other": "{count} media servers are signed out and removed from this device.",
     "sign_out_title": "Sign out?",
+    "statistics": "Statistics",
     "user": "Account"
   },
   "music": {
@@ -1013,6 +1014,22 @@
     "title": "Create an account",
     "username": "Username",
     "username_rule": "3 to 32 letters, digits, dots, dashes or underscores."
+  },
+  "statistics": {
+    "audiobook_time": "Time with audiobooks",
+    "books_finished": "Books finished",
+    "current_streak": "Current streak",
+    "days.one": "{count} day",
+    "days.other": "{count} days",
+    "empty": "There is nothing to count on this server.",
+    "longest_streak": "Longest streak",
+    "music_time": "Time with music",
+    "reading_time": "Time reading",
+    "reload": "Reload",
+    "series_completed": "Series completed",
+    "title": "Statistics",
+    "year_after": "Next year",
+    "year_before": "Previous year"
   },
   "two_factor": {
     "code": "Code from the app",
