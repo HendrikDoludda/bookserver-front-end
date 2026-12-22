@@ -503,6 +503,85 @@ void main() {
     expect(find.byType(AlbumScreen), findsOneWidget);
   });
 
+  testWidgets("an admin's album card among the results forgets its match, and the search runs "
+      'again', (tester) async {
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var matched = true;
+    final server = bookServer(
+      (request) async => switch ((request.method, request.url.path)) {
+        ('GET', '/api/v1/account') => jsonAnswer({
+          'id': 3,
+          'username': 'jo',
+          'email': 'jo@example.com',
+          'role': 'admin',
+        }),
+        ('GET', '/api/v1/libraries') => jsonAnswer([]),
+        ('GET', '/api/v1/search') => found(),
+        ('GET', '/api/v1/music/search') => jsonAnswer({
+          'artists': [],
+          'albums': [
+            {
+              ...musicAlbumJson(9, 'Homogenic'),
+              if (matched) ...{'matched': 'auto', 'score': 90},
+            },
+          ],
+          'tracks': [],
+        }),
+        ('DELETE', '/api/v1/music/albums/9/metadata_source') => () {
+          matched = false;
+          return jsonAnswer(musicAlbumJson(9, 'Homogenic'));
+        }(),
+        _ => notFound(),
+      },
+    );
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: server,
+      followAccount: true,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(english.text('browse.search')));
+    await tester.pumpAndSettle();
+    await search(tester, 'bjork');
+
+    await tester.longPress(cardNamed('Homogenic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('music.forget_details')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(
+        FilledButton,
+        english.text('music.forget_details_confirm'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      [
+        for (final request in server.requests)
+          if (request.url.path.startsWith('/api/v1/music/'))
+            '${request.method} ${request.url.path}',
+      ],
+      [
+        'GET /api/v1/music/search',
+        'DELETE /api/v1/music/albums/9/metadata_source',
+        'GET /api/v1/music/search',
+      ],
+    );
+    await tester.longPress(cardNamed('Homogenic'));
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('music.find_details')), findsOneWidget);
+    expect(
+      find.text(english.text('music.forget_details')),
+      findsNothing,
+      reason: 'the results found again know the match is gone',
+    );
+  });
+
   testWidgets("with music switched off only books are searched; with books off only music, under "
       "music's hint", (tester) async {
     Future<List<String>> searchedWith(Map<String, bool> modules) async {

@@ -241,6 +241,7 @@ class _SearchScreenState extends State<SearchScreen> {
           audiobooks: player,
           mediaServers: widget.mediaServers,
           album: music.albums[index],
+          onDetailsChanged: _searchAgain,
         ),
       ),
       CoverSection.rows(

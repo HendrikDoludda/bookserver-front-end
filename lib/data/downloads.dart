@@ -164,8 +164,8 @@ class MusicDownloadJob extends DownloadTask {
   final MusicListKey key;
 
   /// The album or the playlist as the server sent it, kept with the queue: the server answers no
-  /// album on its own.
-  final Map<String, Object?> _list;
+  /// album on its own. A match or a forget of the album replaces it.
+  Map<String, Object?> _list;
 }
 
 /// An album or a playlist kept on the device: its own answer and its tracks' as the server sent
@@ -298,6 +298,11 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   var _disposed = false;
   final _books = <int, StoredBook>{};
   final _series = <int, StoredSeries>{};
+
+  /// The latest refresh asked for of each downloaded album: an older one finishing after it keeps
+  /// nothing.
+  final _albumRefreshes = <int, int>{};
+  var _refreshTurns = 0;
   final _places = <int, _DevicePlace>{};
   final _music = <MusicListKey, StoredMusicList>{};
 
@@ -1144,18 +1149,19 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       await file.exists() && !await File('${file.path}.resume').exists();
 
   /// Fetches the cover at [path] into [file]: false when the server sends none, or none arrives.
-  Future<bool> _fetchCover(String path, File file, DownloadTask job) async {
+  /// A [job] stopped meanwhile throws [DownloadCancelled].
+  Future<bool> _fetchCover(String path, File file, [DownloadTask? job]) async {
     try {
       final bytes = await _session.authorized(
         (api, sessionToken) => api.getBytes(path, bearer: sessionToken),
       );
-      job._check();
+      job?._check();
       await file.writeAsBytes(bytes, flush: true);
       return true;
     } on DownloadCancelled {
       rethrow;
     } on Exception {
-      job._check();
+      job?._check();
       // A book without its cover still reads; its card shows the placeholder.
       return false;
     }
@@ -1223,6 +1229,84 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     kind: MusicListKind.album,
     id: album.id,
   ), MusicApi.albumJson(album));
+
+  /// Keeps [album] as the server answers it now in its download — its details and cover, the old
+  /// cover where the new one doesn't arrive — or in its download on its way; nothing when it is
+  /// neither.
+  Future<void> refreshAlbum(MusicAlbum album) async {
+    final key = (kind: MusicListKind.album, id: album.id);
+    if (_musicJobs[key] case final job?) {
+      job._list = MusicApi.albumJson(album);
+      _writeQueue();
+    }
+    final owner = _owner;
+    final before = _music[key];
+    if (owner == null || before == null) {
+      return;
+    }
+    final turn = ++_refreshTurns;
+    _albumRefreshes[album.id] = turn;
+    final staging = Directory(
+      '${_staging(owner).path}/refresh-album-${album.id}-$turn',
+    );
+    try {
+      await _onDisk(() => staging.create(recursive: true));
+      final cover = File('${staging.path}/cover');
+      var hasCover = false;
+      if (album.hasCover) {
+        hasCover = await _fetchCover(MusicApi.albumCoverPath(album.id), cover);
+        final old = before.cover;
+        if (!hasCover && old != null) {
+          hasCover = await _copyQuietly(old, cover);
+        }
+      }
+      final json = {
+        'album': MusicApi.albumJson(album),
+        'tracks': [
+          for (final track in before.tracks) MusicApi.trackJson(track),
+        ],
+      };
+      await File('${staging.path}/list.json')
+          .writeAsString(jsonEncode(json), flush: true);
+      await _onDisk(() async {
+        final now = _music[key];
+        if (owner != _owner ||
+            now == null ||
+            _albumRefreshes[album.id] != turn) {
+          await _deleteQuietly(staging);
+          return;
+        }
+        final moved = await staging.rename(
+          '${_musicLists(owner, key.kind).path}/${album.id}-'
+          '${_clock().microsecondsSinceEpoch}',
+        );
+        _music[key] = StoredMusicList._(
+          folder: moved,
+          key: key,
+          album: MusicApi.albumFrom(json['album']),
+          playlist: null,
+          tracks: now.tracks,
+          hasCover: hasCover,
+        );
+        _albumRefreshes.remove(album.id);
+        await _deleteQuietly(now.folder);
+        _notify();
+      });
+    } on Exception {
+      // The copy downloaded stays; the folder half written goes at the next start, with staging.
+      await _deleteQuietly(staging);
+    }
+  }
+
+  /// Copies [from] to [to]: false when it can't.
+  Future<bool> _copyQuietly(File from, File to) async {
+    try {
+      await from.copy(to.path);
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   /// Downloads [playlist]'s tracks, as [downloadAlbum] an album's.
   void downloadPlaylist(Playlist playlist) => _downloadMusic((

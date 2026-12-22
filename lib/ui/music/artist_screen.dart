@@ -18,7 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// The albums [artist] leads, oldest first: in [library] when browsed in one, with the
 /// [libraries] to switch to beside them; in every library from a search.
-class ArtistScreen extends StatelessWidget {
+class ArtistScreen extends StatefulWidget {
   const ArtistScreen({
     super.key,
     required this.session,
@@ -43,13 +43,36 @@ class ArtistScreen extends StatelessWidget {
   final List<Library>? libraries;
 
   @override
+  State<ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<ArtistScreen> {
+  /// Loads the albums again, keeping the ones on screen: an album's details changed.
+  final _reloads = ValueNotifier(0);
+
+  SessionController get session => widget.session;
+  CatalogController get catalogs => widget.catalogs;
+  AccountController get account => widget.account;
+  DownloadsController get downloads => widget.downloads;
+  AudiobookPlayer get audiobooks => widget.audiobooks;
+  MediaServersController get mediaServers => widget.mediaServers;
+  ArtistName get artist => widget.artist;
+
+  @override
+  void dispose() {
+    _reloads.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final library = this.library;
-    final libraries = this.libraries;
+    final library = widget.library;
+    final libraries = widget.libraries;
     return ListScreen<MusicAlbum>(
       title: artist.name,
       emptyKey: 'music.artist_albums_empty',
       reloadKey: 'browse.reload',
+      reloadOn: _reloads,
       load: () => session.authorized(
         (api, token) =>
             MusicApi(api)
@@ -90,6 +113,7 @@ class ArtistScreen extends StatelessWidget {
             audiobooks: audiobooks,
             mediaServers: mediaServers,
             album: albums[index],
+            onDetailsChanged: () => _reloads.value++,
             library: library,
             libraries: libraries,
           ),

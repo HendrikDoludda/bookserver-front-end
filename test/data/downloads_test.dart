@@ -1986,6 +1986,279 @@ void main() {
       );
       expect(engine.fetch, isNotNull);
     });
+
+    /// [album] as a match gives it: MusicBrainz's genres, and the year sent with them.
+    const matched = MusicAlbum(
+      id: 9,
+      title: 'Homogenic',
+      initial: 'H',
+      artist: ArtistName(id: 1, name: 'Björk'),
+      variousArtists: false,
+      year: 1998,
+      trackCount: 2,
+      durationMs: 3000,
+      hasCover: true,
+      genres: 'electronic',
+      matched: AlbumMatch.admin,
+      score: 100,
+    );
+
+    /// The folders `music/albums/` holds.
+    List<String> albumFolders() => [
+      for (final entry in Directory(
+        '${accountFolder().path}/music/albums',
+      ).listSync())
+        entry.uri.pathSegments.where((part) => part.isNotEmpty).last,
+    ];
+
+    test("a refresh keeps a downloaded album's new details and cover in a new folder, the old one "
+        'gone; a start reads it back', () async {
+      var art = 'art';
+      final server = musicServer(
+        answer: (request) async =>
+            request.url.path == '/api/v1/music/albums/9/cover'
+            ? http.Response(art, 200)
+            : null,
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null);
+      final before = downloads.storedMusic(albumKey)!;
+      final tracksFetched = trackFetches(server).length;
+      var notified = 0;
+      downloads.addListener(() => notified++);
+
+      art = 'new art';
+      await downloads.refreshAlbum(matched);
+
+      final after = downloads.storedMusic(albumKey)!;
+      expect(after.folder.path, isNot(before.folder.path));
+      expect(after.cover?.readAsStringSync(), 'new art');
+      expect(after.cover?.path, isNot(before.cover?.path));
+      expect((after.album?.year, after.album?.genres), (1998, 'electronic'));
+      expect([for (final track in after.tracks) track.id], [1, 2]);
+      expect(albumFolders(), [
+        after.folder.uri.pathSegments.where((p) => p.isNotEmpty).last,
+      ]);
+      expect(
+        trackFetches(server),
+        hasLength(tracksFetched),
+        reason: 'no track fetched again',
+      );
+      expect(notified, greaterThan(0));
+      await downloads.diskWork;
+      downloads.dispose();
+      controllers.remove(downloads);
+
+      final (_, again) = await start(musicServer());
+      await until(() => again.ready);
+      final read = again.storedMusic(albumKey)!;
+      expect((read.album?.year, read.album?.genres), (1998, 'electronic'));
+      expect(read.cover?.readAsStringSync(), 'new art');
+    });
+
+    test('a refresh whose cover fails keeps the old cover; an album now without one loses it', () async {
+      var coverStatus = 200;
+      final server = musicServer(
+        answer: (request) async =>
+            request.url.path == '/api/v1/music/albums/9/cover'
+            ? http.Response(coverStatus == 200 ? 'art' : '', coverStatus)
+            : null,
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null);
+
+      coverStatus = 503;
+      await downloads.refreshAlbum(matched);
+      final kept = downloads.storedMusic(albumKey)!;
+      expect(kept.album?.genres, 'electronic');
+      expect(kept.cover?.readAsStringSync(), 'art');
+
+      final covers = [
+        for (final request in server.requests)
+          if (request.url.path == '/api/v1/music/albums/9/cover') request,
+      ].length;
+      await downloads.refreshAlbum(
+        const MusicAlbum(
+          id: 9,
+          title: 'Homogenic',
+          initial: 'H',
+          artist: ArtistName(id: 1, name: 'Björk'),
+          variousArtists: false,
+          year: 1997,
+          trackCount: 2,
+          durationMs: 3000,
+          hasCover: false,
+        ),
+      );
+      final bare = downloads.storedMusic(albumKey)!;
+      expect(bare.cover, isNull);
+      expect(bare.album?.genres, isNull);
+      expect(
+        [
+          for (final request in server.requests)
+            if (request.url.path == '/api/v1/music/albums/9/cover') request,
+        ],
+        hasLength(covers),
+        reason: 'no cover asked for an album without one',
+      );
+      expect(albumFolders(), hasLength(1));
+      expect(File('${bare.folder.path}/cover').existsSync(), isFalse);
+    });
+
+    test(
+      'a refresh of an album not downloaded asks and keeps nothing',
+      () async {
+        final server = musicServer();
+        final (_, downloads) = await start(server);
+        await until(() => downloads.ready);
+        final asked = server.requests.length;
+
+        await downloads.refreshAlbum(matched);
+
+        expect(server.requests, hasLength(asked));
+        expect(downloads.storedMusic(albumKey), isNull);
+        expect(
+          Directory('${accountFolder().path}/music/albums').existsSync(),
+          isFalse,
+        );
+      },
+    );
+
+    test('a refresh of an album on its way keeps its new details with the queue and in its '
+        'download', () async {
+      final hold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) {
+          hold.complete();
+        }
+      });
+      final server = musicServer(
+        answer: (request) async {
+          if (request.url.path == '/api/v1/music/tracks/1/file') {
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(
+        () => downloads.musicJobOf(albumKey)?.phase == DownloadPhase.running,
+      );
+
+      await downloads.refreshAlbum(matched);
+      await downloads.diskWork;
+      expect(
+        jsonDecode(
+          File('${accountFolder().path}/queue.json').readAsStringSync(),
+        ),
+        [
+          {
+            'kind': 'album',
+            'id': 9,
+            'list': MusicApi.albumJson(matched),
+            'failed': false,
+          },
+        ],
+      );
+
+      hold.complete();
+      await until(() => downloads.storedMusic(albumKey) != null);
+      expect(downloads.storedMusic(albumKey)?.album?.genres, 'electronic');
+    });
+
+    test('a refresh of an album deleted meanwhile keeps nothing', () async {
+      final hold = Completer<void>();
+      var holding = false;
+      addTearDown(() {
+        if (!hold.isCompleted) {
+          hold.complete();
+        }
+      });
+      final server = musicServer(
+        answer: (request) async {
+          if (holding && request.url.path == '/api/v1/music/albums/9/cover') {
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null);
+
+      holding = true;
+      final refreshed = downloads.refreshAlbum(matched);
+      await until(
+        () =>
+            server.requests
+                .where(
+                  (request) =>
+                      request.url.path == '/api/v1/music/albums/9/cover',
+                )
+                .length ==
+            2,
+        'the refresh asking for the cover',
+      );
+      await downloads.deleteMusic(albumKey);
+      hold.complete();
+      await refreshed;
+      await downloads.diskWork;
+
+      expect(downloads.storedMusic(albumKey), isNull);
+      expect(albumFolders(), isEmpty);
+      expect(
+        Directory('${accountFolder().path}/staging')
+            .listSync()
+            .map((e) => e.path),
+        isNot(contains(contains('refresh-album'))),
+      );
+    });
+
+    test(
+      'of two refreshes, the one asked last is kept, whichever ends first',
+      () async {
+        final hold = Completer<void>();
+        var covers = 0;
+        addTearDown(() {
+          if (!hold.isCompleted) {
+            hold.complete();
+          }
+        });
+        final server = musicServer(
+          answer: (request) async {
+            if (request.url.path == '/api/v1/music/albums/9/cover' &&
+                ++covers == 2) {
+              await hold.future;
+            }
+            return null;
+          },
+        );
+        final (_, downloads) = await start(server);
+        await until(() => downloads.ready);
+        downloads.downloadAlbum(album);
+        await until(() => downloads.storedMusic(albumKey) != null);
+
+        final first = downloads.refreshAlbum(matched);
+        await until(
+          () => covers == 2,
+          'the first refresh asking for the cover',
+        );
+        await downloads.refreshAlbum(album);
+        hold.complete();
+        await first;
+        await downloads.diskWork;
+
+        expect(downloads.storedMusic(albumKey)?.album?.genres, isNull);
+        expect(albumFolders(), hasLength(1));
+      },
+    );
   });
 }
 

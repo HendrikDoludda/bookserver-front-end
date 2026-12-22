@@ -6,8 +6,9 @@ import 'package:bookserver/ui/server_image.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// An album's square cover — from the device while the album is downloaded in [downloads] — the
-/// placeholder while it loads, and in its place when the album has none ([hasCover] false).
+/// An album's square cover — from the device while the album is downloaded in [downloads], drawn
+/// again as its download changes — the placeholder while it loads, and in its place when the album
+/// has none ([hasCover] false).
 class AlbumCover extends StatelessWidget {
   const AlbumCover({
     super.key,
@@ -29,8 +30,21 @@ class AlbumCover extends StatelessWidget {
         width: Covers.decodeWidth,
       );
 
+  /// Drops album [albumId]'s cover from the image cache, so it loads again where it shows next: a
+  /// match or a forget changes the picture but not its path.
+  static Future<void> forget(SessionController session, int albumId) =>
+      imageOf(session, albumId).evict();
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => switch (downloads) {
+    final downloads? => ListenableBuilder(
+      listenable: downloads,
+      builder: (context, _) => _cover(downloads),
+    ),
+    null => _cover(null),
+  };
+
+  Widget _cover(DownloadsController? downloads) {
     final stored = downloads?.storedMusic((
       kind: MusicListKind.album,
       id: albumId,

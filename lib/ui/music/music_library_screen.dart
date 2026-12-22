@@ -58,7 +58,8 @@ class MusicLibraryScreen extends StatefulWidget {
 
 class _MusicLibraryScreenState extends State<MusicLibraryScreen>
     with SingleTickerProviderStateMixin {
-  /// Loads the list again, keeping the one on screen: another tab or order was chosen.
+  /// Loads the list again, keeping the one on screen: another tab or order was chosen, or an album's
+  /// details changed.
   final _reloads = ValueNotifier(0);
 
   /// The artists' tab, then the albums'.
@@ -274,6 +275,7 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
             audiobooks: widget.audiobooks,
             mediaServers: widget.mediaServers,
             album: albums[index],
+            onDetailsChanged: () => _reloads.value++,
             library: widget.library,
             libraries: widget.libraries,
           ),

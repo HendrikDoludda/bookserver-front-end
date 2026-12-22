@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -8,6 +9,8 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/card_menu.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/music/album_candidates_screen.dart';
+import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/playlist_dialogs.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -151,6 +154,90 @@ Future<void> _deleteDownload(
   )) {
     await downloads.deleteMusic(key);
   }
+}
+
+/// An admin's MusicBrainz choices for [album]: Find details on MusicBrainz, and Forget MusicBrainz
+/// details once it is matched; none for a member. [onChanged] gets the album as the server answers
+/// it after a match or a forget.
+List<MusicMenuItem> albumDetailsItems(
+  BuildContext context, {
+  required SessionController session,
+  required AccountController account,
+  required DownloadsController downloads,
+  required MusicAlbum album,
+  required ValueChanged<MusicAlbum> onChanged,
+}) => [
+  if (account.isAdmin) ...[
+    (
+      label: context.t('music.find_details'),
+      onChosen: () => unawaited(
+        _findDetails(context, session, downloads, album, onChanged),
+      ),
+    ),
+    if (album.matched != null)
+      (
+        label: context.t('music.forget_details'),
+        onChosen: () => unawaited(
+          _forgetDetails(context, session, downloads, album, onChanged),
+        ),
+      ),
+  ],
+];
+
+Future<void> _findDetails(
+  BuildContext context,
+  SessionController session,
+  DownloadsController downloads,
+  MusicAlbum album,
+  ValueChanged<MusicAlbum> onChanged,
+) async {
+  final matched = await Navigator.of(context).push<MusicAlbum>(
+    MaterialPageRoute(
+      builder: (_) => AlbumCandidatesScreen(session: session, album: album),
+    ),
+  );
+  if (matched != null) {
+    await AlbumCover.forget(session, album.id);
+    unawaited(downloads.refreshAlbum(matched));
+    onChanged(matched);
+  }
+}
+
+Future<void> _forgetDetails(
+  BuildContext context,
+  SessionController session,
+  DownloadsController downloads,
+  MusicAlbum album,
+  ValueChanged<MusicAlbum> onChanged,
+) async {
+  final confirmed = await confirmDelete(
+    context,
+    titleKey: 'music.forget_details_question',
+    explanationKey: 'music.forget_details_explanation',
+    confirmKey: 'music.forget_details_confirm',
+    values: {'title': album.title},
+  );
+  if (!confirmed || !context.mounted) {
+    return;
+  }
+  final messenger = ScaffoldMessenger.of(context);
+  final catalog = CatalogScope.of(context);
+  final MusicAlbum forgotten;
+  try {
+    forgotten = await session.authorized(
+      (api, token) => MusicApi(api).forgetRelease(token, album.id),
+    );
+  } on Exception catch (error) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
+      );
+    return;
+  }
+  await AlbumCover.forget(session, album.id);
+  unawaited(downloads.refreshAlbum(forgotten));
+  onChanged(forgotten);
 }
 
 /// The tracks of album [albumId], as [offerMusicMenu] loads them: the server's, else — while it

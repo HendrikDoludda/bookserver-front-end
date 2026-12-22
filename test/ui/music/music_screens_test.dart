@@ -15,6 +15,7 @@ import 'package:bookserver/ui/music/artist_screen.dart';
 import 'package:bookserver/ui/music/now_playing_screen.dart';
 import 'package:bookserver/ui/music/playlist_screen.dart';
 import 'package:bookserver/ui/music/playlists_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/downloads_server.dart';
 import '../../support/fake_audio_engine.dart';
 import '../../support/fake_server.dart';
+import '../../support/images.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/music_server.dart';
 import '../../support/screens.dart';
@@ -579,6 +581,260 @@ void main() {
         );
       },
     );
+
+    /// Whether the menu of the album card titled [title] offers [key]'s text; closed again.
+    Future<bool> cardOffers(
+      WidgetTester tester,
+      String title,
+      String key,
+    ) async {
+      await tester.longPress(cardNamed(title));
+      await tester.pumpAndSettle();
+      final offered = find.text(english.text(key)).evaluate().isNotEmpty;
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+      return offered;
+    }
+
+    int albumLoads(MusicServer music, String path) =>
+        requested(music).where((requested) => requested == path).length;
+
+    testWidgets(
+      "an album card's menu, by right-click or long press, finds an admin's album on "
+      'MusicBrainz and forgets it, and the albums load again after each',
+      (tester) async {
+        final music = MusicServer(role: 'admin');
+        await start(tester, music, followAccount: true);
+        await openLibrary(tester);
+        await tapAndSettle(tester, find.text(english.text('music.albums')));
+        const albums = '/api/v1/music/libraries/2/albums';
+        final loaded = albumLoads(music, albums);
+        expect(
+          await cardOffers(tester, 'Homogenic', 'music.forget_details'),
+          isFalse,
+        );
+
+        await tester.tap(cardNamed('Homogenic'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tapAndSettle(
+          tester,
+          find.text(english.text('music.find_details')),
+        );
+        expect(find.byType(AlbumCandidatesScreen), findsOneWidget);
+        await tapAndSettle(tester, find.text('Homogenic Remixes'));
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(
+            FilledButton,
+            english.text('manage.use_metadata'),
+          ),
+        );
+
+        expect(find.byType(AlbumCandidatesScreen), findsNothing);
+        expect(sourceChanges(music), [
+          'PUT /api/v1/music/albums/9/metadata_source {"release_id":"r-2"}',
+        ]);
+        expect(albumLoads(music, albums), loaded + 1);
+        expect(
+          await cardOffers(tester, 'Homogenic', 'music.forget_details'),
+          isTrue,
+          reason: 'the albums loaded again know the match',
+        );
+
+        await tester.longPress(cardNamed('Homogenic'));
+        await tester.pumpAndSettle();
+        await tapAndSettle(
+          tester,
+          find.text(english.text('music.forget_details')),
+        );
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(
+            FilledButton,
+            english.text('music.forget_details_confirm'),
+          ),
+        );
+
+        expect(
+          sourceChanges(music).last,
+          'DELETE /api/v1/music/albums/9/metadata_source',
+        );
+        expect(albumLoads(music, albums), loaded + 2);
+        expect(
+          await cardOffers(tester, 'Homogenic', 'music.forget_details'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      "Forget from a card asks first, and Cancel sends nothing and loads nothing again",
+      (tester) async {
+        final music = MusicServer(role: 'admin', albums: [matchedHomogenic]);
+        await start(tester, music, followAccount: true);
+        await openLibrary(tester);
+        await tapAndSettle(tester, find.text(english.text('music.albums')));
+        final loaded = albumLoads(music, '/api/v1/music/libraries/2/albums');
+
+        await tester.longPress(cardNamed('Homogenic'));
+        await tester.pumpAndSettle();
+        await tapAndSettle(
+          tester,
+          find.text(english.text('music.forget_details')),
+        );
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(TextButton, english.text('manage.cancel')),
+        );
+
+        expect(sourceChanges(music), isEmpty);
+        expect(albumLoads(music, '/api/v1/music/libraries/2/albums'), loaded);
+      },
+    );
+
+    testWidgets(
+      "an artist's album card forgets a match, and the artist's albums load again",
+      (tester) async {
+        final music = MusicServer(role: 'admin', albums: [matchedHomogenic]);
+        await start(tester, music, followAccount: true);
+        await openLibrary(tester);
+        await tapAndSettle(tester, cardNamed('Björk'));
+        expect(find.byType(ArtistScreen), findsOneWidget);
+        final albums = [
+          for (final path in requested(music))
+            if (path.startsWith('/api/v1/music/artists/')) path,
+        ];
+        expect(albums, hasLength(1));
+
+        await tester.longPress(cardNamed('Homogenic'));
+        await tester.pumpAndSettle();
+        await tapAndSettle(
+          tester,
+          find.text(english.text('music.forget_details')),
+        );
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(
+            FilledButton,
+            english.text('music.forget_details_confirm'),
+          ),
+        );
+
+        expect(sourceChanges(music), [
+          'DELETE /api/v1/music/albums/9/metadata_source',
+        ]);
+        expect(albumLoads(music, albums.single), 2);
+        expect(
+          await cardOffers(tester, 'Homogenic', 'music.forget_details'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets("a member's album card offers no MusicBrainz choices", (
+      tester,
+    ) async {
+      await start(
+        tester,
+        MusicServer(albums: [matchedHomogenic]),
+        followAccount: true,
+      );
+      await openLibrary(tester);
+      await tapAndSettle(tester, find.text(english.text('music.albums')));
+
+      expect(
+        await cardOffers(tester, 'Homogenic', 'music.play_next'),
+        isTrue,
+        reason: 'the menu opens',
+      );
+      expect(
+        await cardOffers(tester, 'Homogenic', 'music.find_details'),
+        isFalse,
+      );
+      expect(
+        await cardOffers(tester, 'Homogenic', 'music.forget_details'),
+        isFalse,
+      );
+    });
+
+    testWidgets("the album's cover loads again after a match, and in the albums after a forget: its "
+        'picture changed, its path not', (tester) async {
+      final music = MusicServer(
+        role: 'admin',
+        albums: [musicAlbumJson(9, 'Homogenic', hasCover: true)],
+        answer: (request) async =>
+            request.url.path == MusicApi.albumCoverPath(9)
+            ? http.Response.bytes(onePixelPng, 200)
+            : null,
+      );
+      int coverLoads() => music.server.requests
+          .where((request) => request.url.path == MusicApi.albumCoverPath(9))
+          .length;
+      await start(tester, music, followAccount: true);
+      await openAlbum(tester, 'Homogenic');
+      final shown = coverLoads();
+      expect(shown, greaterThan(0));
+
+      await chooseInMenu(tester, 'music.find_details');
+      await tapAndSettle(tester, find.text('Homogenic Remixes'));
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.use_metadata')),
+      );
+      expect(coverLoads(), shown + 1);
+
+      await chooseInMenu(tester, 'music.forget_details');
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(
+          FilledButton,
+          english.text('music.forget_details_confirm'),
+        ),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(cardNamed('Homogenic'), findsOneWidget);
+      expect(coverLoads(), shown + 2, reason: "the card's cover");
+    });
+
+    testWidgets('a forget the server refuses keeps the cover as it was', (
+      tester,
+    ) async {
+      final music = MusicServer(
+        role: 'admin',
+        albums: [
+          {...matchedHomogenic, 'has_cover': true},
+        ],
+        answer: (request) async => switch (request.method) {
+          'DELETE' => jsonAnswer({'error': 'sensitive_library'}, 409),
+          _ when request.url.path == MusicApi.albumCoverPath(9) =>
+            http.Response.bytes(onePixelPng, 200),
+          _ => null,
+        },
+      );
+      int coverLoads() => music.server.requests
+          .where((request) => request.url.path == MusicApi.albumCoverPath(9))
+          .length;
+      await start(tester, music, followAccount: true);
+      await openAlbum(tester, 'Homogenic');
+      final shown = coverLoads();
+
+      await chooseInMenu(tester, 'music.forget_details');
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(
+          FilledButton,
+          english.text('music.forget_details_confirm'),
+        ),
+      );
+
+      expect(
+        find.text(english.text('errors.sensitive_library')),
+        findsOneWidget,
+      );
+      expect(coverLoads(), shown);
+      expect(find.text('Album · electronic'), findsOneWidget);
+    });
   });
 
   group('the queue', () {
@@ -1003,6 +1259,68 @@ void main() {
         expect(downloads.storedMusic(homogenic), isNull);
       },
     );
+
+    testWidgets("a downloaded album's card shows the new cover kept on the device after a match "
+        'from its menu', (tester) async {
+      final music = MusicServer(
+        role: 'admin',
+        albums: [musicAlbumJson(9, 'Homogenic', hasCover: true)],
+        answer: (request) async =>
+            request.url.path == MusicApi.albumCoverPath(9)
+            ? http.Response.bytes(onePixelPng, 200)
+            : null,
+      );
+      await start(tester, music, downloadsRoot: downloadsFolder());
+      final downloads = downloadsOf(tester);
+      await openAlbum(tester, 'Homogenic');
+      await chooseInMenu(tester, 'music.download_album');
+      await runFilesUntil(
+        tester,
+        () => downloads.storedMusic(homogenic) != null,
+      );
+      final before = downloads.storedMusic(homogenic)!.cover!.path;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      /// The file the card's cover shows.
+      String? shownFile() {
+        final image = tester.widget<Image>(
+          find.descendant(
+            of: cardNamed('Homogenic'),
+            matching: find.byType(Image),
+          ),
+        );
+        return switch (image.image) {
+          ResizeImage(imageProvider: FileImage(:final file)) => file.path,
+          _ => null,
+        };
+      }
+
+      expect(shownFile(), before);
+
+      await tester.tap(cardNamed('Homogenic'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, find.text(english.text('music.find_details')));
+      await tapAndSettle(tester, find.text('Homogenic Remixes'));
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.use_metadata')),
+      );
+      await runFilesUntil(
+        tester,
+        () => downloads.storedMusic(homogenic)?.cover?.path != before,
+      );
+      await tester.pumpAndSettle();
+
+      final after = downloads.storedMusic(homogenic)!;
+      expect(after.album?.genres, 'electronic, trip hop');
+      expect(shownFile(), after.cover!.path);
+      expect(
+        File(before).existsSync(),
+        isFalse,
+        reason: 'the old copy is gone',
+      );
+    });
   });
 
   testWidgets(

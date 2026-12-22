@@ -64,7 +64,11 @@ void main() {
     engine = FakeAudioEngine();
     preferences = PreferencesController(store: MemoryPreferencesStore());
     folder = await Directory.systemTemp.createTemp('covers');
-    addTearDown(() => folder.delete(recursive: true));
+    addTearDown(() async {
+      // A cover still being saved into the folder makes its delete fail: the folder isn't empty.
+      await handler.coversSaved;
+      await folder.delete(recursive: true);
+    });
     now = DateTime.utc(2026, 12, 18, 20);
     final server = bookServer((request) async {
       switch (request.url.path) {

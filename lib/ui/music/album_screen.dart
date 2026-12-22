@@ -12,12 +12,9 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/duration_text.dart';
-import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
-import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/metadata_source.dart';
-import 'package:bookserver/ui/music/album_candidates_screen.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/artist_screen.dart';
 import 'package:bookserver/ui/music/music_menu.dart';
@@ -73,61 +70,6 @@ class _AlbumScreenState extends State<AlbumScreen> {
   AudiobookPlayer get audiobooks => widget.audiobooks;
   MediaServersController get mediaServers => widget.mediaServers;
 
-  Future<void> _findDetails() async {
-    final matched = await Navigator.of(context).push<MusicAlbum>(
-      MaterialPageRoute(
-        builder: (_) => AlbumCandidatesScreen(session: session, album: album),
-      ),
-    );
-    if (matched != null && mounted) {
-      setState(() => album = matched);
-    }
-  }
-
-  Future<void> _forgetDetails() async {
-    final confirmed = await confirmDelete(
-      context,
-      titleKey: 'music.forget_details_question',
-      explanationKey: 'music.forget_details_explanation',
-      confirmKey: 'music.forget_details_confirm',
-      values: {'title': album.title},
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
-    final messenger = ScaffoldMessenger.of(context);
-    final catalog = CatalogScope.of(context);
-    try {
-      final forgotten = await session.authorized(
-        (api, token) => MusicApi(api).forgetRelease(token, album.id),
-      );
-      if (mounted) {
-        setState(() => album = forgotten);
-      }
-    } on Exception catch (error) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
-        );
-    }
-  }
-
-  /// The admin's choices for the album: looking it up, and forgetting a match it has.
-  List<MusicMenuItem> _adminItems(BuildContext context) => [
-    if (account.isAdmin) ...[
-      (
-        label: context.t('music.find_details'),
-        onChosen: () => unawaited(_findDetails()),
-      ),
-      if (album.matched != null)
-        (
-          label: context.t('music.forget_details'),
-          onChosen: () => unawaited(_forgetDetails()),
-        ),
-    ],
-  ];
-
   @override
   Widget build(BuildContext context) {
     final library = widget.library;
@@ -157,7 +99,18 @@ class _AlbumScreenState extends State<AlbumScreen> {
                   name: album.title,
                   download: () => downloads.downloadAlbum(album),
                 ),
-                ..._adminItems(button),
+                ...albumDetailsItems(
+                  button,
+                  session: session,
+                  account: account,
+                  downloads: downloads,
+                  album: album,
+                  onChanged: (changed) {
+                    if (mounted) {
+                      setState(() => album = changed);
+                    }
+                  },
+                ),
               ],
             ),
           ),

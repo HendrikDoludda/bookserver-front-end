@@ -15,7 +15,8 @@ import 'package:bookserver/ui/music/music_names.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// An album's card: its cover, title and artist, and where its download stands. A tap opens its
-/// tracks; a long press offers to queue it, put it on a playlist, or download it.
+/// tracks; a long press or a right-click offers to queue it, put it on a playlist, or download it —
+/// and an admin to find its details on MusicBrainz, or forget them.
 class AlbumCard extends StatelessWidget {
   const AlbumCard({
     super.key,
@@ -26,6 +27,7 @@ class AlbumCard extends StatelessWidget {
     required this.audiobooks,
     required this.mediaServers,
     required this.album,
+    required this.onDetailsChanged,
     this.library,
     this.libraries,
   });
@@ -37,6 +39,9 @@ class AlbumCard extends StatelessWidget {
   final AudiobookPlayer audiobooks;
   final MediaServersController mediaServers;
   final MusicAlbum album;
+
+  /// The album was matched to a MusicBrainz release, or its match forgotten, from the card's menu.
+  final VoidCallback onDetailsChanged;
 
   /// The library it is browsed in, and every library, for the sidebar of its screen; none from a
   /// search.
@@ -78,13 +83,23 @@ class AlbumCard extends StatelessWidget {
         session: session,
         player: audiobooks,
         load: albumTracks(session, album.id, downloads: downloads),
-        more: musicDownloadItems(
-          cardContext,
-          downloads: downloads,
-          key: _key,
-          name: album.title,
-          download: () => downloads.downloadAlbum(album),
-        ),
+        more: [
+          ...musicDownloadItems(
+            cardContext,
+            downloads: downloads,
+            key: _key,
+            name: album.title,
+            download: () => downloads.downloadAlbum(album),
+          ),
+          ...albumDetailsItems(
+            cardContext,
+            session: session,
+            account: account,
+            downloads: downloads,
+            album: album,
+            onChanged: (_) => onDetailsChanged(),
+          ),
+        ],
       ),
     ),
   );
