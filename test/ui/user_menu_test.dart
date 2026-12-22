@@ -295,6 +295,43 @@ void main() {
       },
     );
 
+    testWidgets(
+      'with only an album downloaded it asks too, and Sign out deletes it',
+      (tester) async {
+        final root = downloadsFolder();
+        final downloads = await pumpAppWithDownloads(
+          tester,
+          catalog: english,
+          server: downloadsServer(),
+          root: root,
+        );
+        await downloadMusicNow(tester, downloads);
+
+        await chooseInUserMenu(tester, english, 'menu.sign_out');
+        await tester.pumpAndSettle();
+        expect(
+          inQuestion(english.plural('menu.sign_out_downloads', 1)),
+          findsOneWidget,
+        );
+        await tester.tap(inQuestion(english.text('menu.sign_out')));
+        await runFilesUntil(tester, () => downloadedMusicLists(root).isEmpty);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(english.text('login.username_or_email')),
+          findsOneWidget,
+        );
+        expect(downloadedMusicLists(root), isEmpty);
+        expect(
+          root
+              .listSync(recursive: true)
+              .where((entity) => entity.path.contains('/music/tracks/')),
+          isEmpty,
+          reason: 'its tracks go with it',
+        );
+      },
+    );
+
     testWidgets('with nothing downloaded it signs out at once', (tester) async {
       await pumpAppWithDownloads(
         tester,

@@ -95,52 +95,60 @@ void main() {
     ], reason: 'the server keeps no cover for a music library');
   });
 
-  testWidgets(
-    'Playlists is a shortcut while music is switched on, and gone while it is off',
-    (tester) async {
-      Future<List<String>> shortcutsWith({required bool music}) async {
-        final server = bookServer(
-          (request) async => switch (request.url.path) {
-            '/api/v1/libraries' => libraries(['Manga']),
-            '/api/v1/modules' => jsonAnswer([
-              {'name': 'books', 'enabled': true},
-              {'name': 'music', 'enabled': music},
-            ]),
-            _ => notFound(),
-          },
-        );
-        await start(tester, server, null, true);
-        await tester.pumpAndSettle();
-        return [
-          for (final card in tester.widgetList<CoverCard>(
-            find.byType(CoverCard),
-          ))
-            card.name,
-        ];
-      }
-
-      expect(await shortcutsWith(music: true), [
-        english.text('home.continue_reading'),
-        english.text('home.plan_to_read'),
-        english.text('home.downloads'),
-        english.text('music.playlists'),
-        'Manga',
-      ]);
-      expect(
-        find.descendant(
-          of: cardNamed(english.text('music.playlists')),
-          matching: find.byIcon(Icons.queue_music),
-        ),
-        findsOneWidget,
+  testWidgets('Playlists is a shortcut while music is switched on, Continue reading and Plan to read while '
+      'books is; Downloads always', (tester) async {
+    Future<List<String>> shortcutsWith({
+      bool books = true,
+      required bool music,
+    }) async {
+      final server = bookServer(
+        (request) async => switch (request.url.path) {
+          '/api/v1/libraries' => libraries(['Manga']),
+          '/api/v1/modules' => jsonAnswer([
+            {'name': 'books', 'enabled': books},
+            {'name': 'music', 'enabled': music},
+          ]),
+          _ => notFound(),
+        },
       );
-      expect(await shortcutsWith(music: false), [
-        english.text('home.continue_reading'),
-        english.text('home.plan_to_read'),
-        english.text('home.downloads'),
-        'Manga',
-      ]);
-    },
-  );
+      await start(tester, server, null, true);
+      await tester.pumpAndSettle();
+      return [
+        for (final card in tester.widgetList<CoverCard>(find.byType(CoverCard)))
+          card.name,
+      ];
+    }
+
+    expect(await shortcutsWith(music: true), [
+      english.text('home.continue_reading'),
+      english.text('home.plan_to_read'),
+      english.text('home.downloads'),
+      english.text('music.playlists'),
+      'Manga',
+    ]);
+    expect(
+      find.descendant(
+        of: cardNamed(english.text('music.playlists')),
+        matching: find.byIcon(Icons.queue_music),
+      ),
+      findsOneWidget,
+    );
+    expect(await shortcutsWith(music: false), [
+      english.text('home.continue_reading'),
+      english.text('home.plan_to_read'),
+      english.text('home.downloads'),
+      'Manga',
+    ]);
+    expect(await shortcutsWith(books: false, music: true), [
+      english.text('home.downloads'),
+      english.text('music.playlists'),
+      'Manga',
+    ]);
+    expect(await shortcutsWith(books: false, music: false), [
+      english.text('home.downloads'),
+      'Manga',
+    ]);
+  });
 
   testWidgets('lists the libraries by name', (tester) async {
     final server = bookServer(

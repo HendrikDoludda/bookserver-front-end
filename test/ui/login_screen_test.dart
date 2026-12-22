@@ -350,6 +350,57 @@ void main() {
     expect(downloadedBooks(root), isEmpty);
   });
 
+  testWidgets('Change server, with only a playlist from the server on the device, asks too, and '
+      'deletes it', (tester) async {
+    final root = downloadsFolder();
+    var refused = false;
+    final server = downloadsServer(
+      answer: (request) async =>
+          refused ? jsonAnswer({'error': 'unauthorized'}, 401) : null,
+    );
+    final downloads = await pumpAppWithDownloads(
+      tester,
+      catalog: english,
+      server: server,
+      root: root,
+    );
+    await downloadMusicNow(tester, downloads, playlist: true);
+    refused = true;
+    await expectLater(
+      sessionOf(tester)
+          .authorized((api, token) => BrowseApi(api).libraries(token)),
+      throwsA(isA<SessionEndedException>()),
+    );
+    await tester.pumpAndSettle();
+    expect(downloadedMusicLists(root), hasLength(1), reason: 'kept by the end');
+
+    Finder question() => find.byType(AlertDialog);
+    await tester.tap(find.text(english.text('login.change_server')));
+    await runFilesUntil(tester, () => question().evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: question(),
+        matching: find.text(english.plural('login.change_server_downloads', 1)),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: question(),
+        matching: find.text(english.text('login.change_server')),
+      ),
+    );
+    await runFilesUntil(
+      tester,
+      () => find.text(english.text('server.title')).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('server.title')), findsOneWidget);
+    expect(downloadedMusicLists(root), isEmpty);
+  });
+
   testWidgets(
     'Change server, while media servers added with an account on it are on the '
     'device, asks with how many go, then signs out of them and deletes them; '

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_server.dart';
+import '../support/music_server.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -318,6 +319,34 @@ void main() {
         reason: '$name sits one step further in than Libraries',
       );
     }
+  });
+
+  testWidgets("with books switched off, a music library's sidebar leaves out Continue reading and "
+      'Plan to read', (tester) async {
+    windowWidth(tester, 1000);
+    final music = MusicServer(
+      answer: (request) async => request.url.path == '/api/v1/modules'
+          ? jsonAnswer([
+              {'name': 'books', 'enabled': false},
+              {'name': 'music', 'enabled': true},
+            ])
+          : null,
+    );
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: music.server,
+      followModules: true,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(cardNamed('Records'));
+    await tester.pumpAndSettle();
+
+    expect(inSidebar(downloads()), findsOneWidget);
+    expect(inSidebar(entry(english.text('music.playlists'))), findsOneWidget);
+    expect(inSidebar(continueReading()), findsNothing);
+    expect(inSidebar(planToRead()), findsNothing);
   });
 
   testWidgets('over the series, the close button sits above Continue reading', (

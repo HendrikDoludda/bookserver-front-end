@@ -909,8 +909,8 @@ void main() {
       expect(adapters.signedOut, ['token-1']);
     });
 
-    testWidgets('with books downloaded, the public one says how many go, and '
-        'they go', (tester) async {
+    testWidgets('with a book, an album and a playlist downloaded, the public one says how many '
+        'go, and they go', (tester) async {
       final root = downloadsFolder();
       final routes = FakeRoutes()..usesLocal = true;
       final store = storeWithLocal();
@@ -932,6 +932,8 @@ void main() {
         routes: routes,
       );
       await downloadNow(tester, downloads, [berserkBooks.first]);
+      await downloadMusicNow(tester, downloads);
+      await downloadMusicNow(tester, downloads, playlist: true);
       await chooseInUserMenu(tester, english, 'menu.settings');
       await runFilesUntil(
         tester,
@@ -944,7 +946,7 @@ void main() {
       await runFilesUntil(tester, () => dialog().evaluate().isNotEmpty);
       await tester.pumpAndSettle();
       expect(
-        inDialog(english.plural('settings.change_public_downloads', 1)),
+        inDialog(english.plural('settings.change_public_downloads', 3)),
         findsOneWidget,
       );
       await tester.enterText(dialogField(), 'books.example.org');
@@ -960,6 +962,7 @@ void main() {
 
       expect(store.connection?.server, elsewhere);
       expect(downloadedBooks(root), isEmpty);
+      expect(downloadedMusicLists(root), isEmpty);
     });
   });
 

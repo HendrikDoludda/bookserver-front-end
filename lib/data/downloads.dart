@@ -324,8 +324,8 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   /// The account's downloaded books.
   Iterable<StoredBook> get books => _books.values;
 
-  /// How many books the account has downloaded.
-  int get count => _books.length;
+  /// How many books, albums and playlists the account has downloaded: what signing out deletes.
+  int get count => _books.length + _music.length;
 
   /// The downloaded book [bookId]; null for one not downloaded.
   StoredBook? stored(int bookId) => _books[bookId];
@@ -1426,7 +1426,8 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     }
   }
 
-  /// How many books are downloaded from [server] on this device, by every account.
+  /// How many books, albums and playlists are downloaded from [server] on this device, by every
+  /// account.
   Future<int> countOn(Uri server) async {
     if (_root == null) {
       return 0;
@@ -1437,18 +1438,37 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
         if (account is! Directory) {
           continue;
         }
-        try {
-          await for (final copy in Directory('${account.path}/books').list()) {
-            if (await File('${copy.path}/book.json').exists()) {
-              count++;
-            }
-          }
-        } on FileSystemException {
-          // An account without books.
-        }
+        count +=
+            await _countHolding(
+              Directory('${account.path}/books'),
+              'book.json',
+            ) +
+            await _countHolding(
+              Directory('${account.path}/music/albums'),
+              'list.json',
+            ) +
+            await _countHolding(
+              Directory('${account.path}/music/playlists'),
+              'list.json',
+            );
       }
     } on FileSystemException {
       // Nothing downloaded from it.
+    }
+    return count;
+  }
+
+  /// How many of [folder]'s folders hold [file]: the downloads stored whole in it.
+  Future<int> _countHolding(Directory folder, String file) async {
+    var count = 0;
+    try {
+      await for (final copy in folder.list()) {
+        if (await File('${copy.path}/$file').exists()) {
+          count++;
+        }
+      }
+    } on FileSystemException {
+      // None of this kind downloaded.
     }
     return count;
   }

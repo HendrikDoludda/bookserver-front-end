@@ -303,8 +303,8 @@
   },
   "login": {
     "change_server": "Change server",
-    "change_server_downloads.one": "{count} book downloaded from this server is deleted from this device.",
-    "change_server_downloads.other": "{count} books downloaded from this server are deleted from this device.",
+    "change_server_downloads.one": "{count} download from this server is deleted from this device.",
+    "change_server_downloads.other": "{count} downloads from this server are deleted from this device.",
     "change_server_explanation": "They belong to this server and its accounts, which the app forgets once you change it.",
     "change_server_media.one": "{count} media server added with an account on this server is signed out and removed from this device.",
     "change_server_media.other": "{count} media servers added with an account on this server are signed out and removed from this device.",
@@ -977,8 +977,8 @@
   "settings": {
     "address_changed": "The server address changed. Sign in at the new one.",
     "change_public": "Sign out and change",
-    "change_public_downloads.one": "Changing it signs you out and deletes the {count} book downloaded from this server, as the app can't read it at another address.",
-    "change_public_downloads.other": "Changing it signs you out and deletes the {count} books downloaded from this server, as the app can't read them at another address.",
+    "change_public_downloads.one": "Changing it signs you out and deletes the {count} download from this server, as the app can't read it at another address.",
+    "change_public_downloads.other": "Changing it signs you out and deletes the {count} downloads from this server, as the app can't read them at another address.",
     "change_public_explanation": "Changing it signs you out; then you sign in at the new address.",
     "change_public_media.one": "It also signs out of the {count} media server added with your account and removes it from this device.",
     "change_public_media.other": "It also signs out of the {count} media servers added with your account and removes them from this device.",

@@ -1652,6 +1652,35 @@ void main() {
     bool kept(String path) =>
         File('${accountFolder().path}/$path').existsSync();
 
+    test('an album and a playlist count as one download each, for the account and for every '
+        'account on the server, and go with the server', () async {
+      final server = musicServer();
+      final (session, downloads) = await start(server);
+      await until(() => downloads.ready);
+
+      downloads.downloadAlbum(album);
+      downloads.downloadPlaylist(playlist);
+      await until(
+        () => downloads.musicLists.length == 2,
+        'the album and the playlist',
+      );
+      File('${accountFolder(4).path}/music/playlists/6-1/list.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{}');
+      Directory('${accountFolder(4).path}/music/albums/7-1')
+          .createSync(recursive: true);
+
+      expect(downloads.count, 2, reason: 'no book: the album and the playlist');
+      await session.logOut();
+      expect(
+        await downloads.countOn(testOrigin),
+        3,
+        reason: "another account's playlist counts, its album without a list doesn't",
+      );
+      await downloads.deleteServer(testOrigin);
+      expect(await downloads.countOn(testOrigin), 0);
+    });
+
     test('an album keeps its tracks, its list and its cover; a playlist keeps each of its tracks '
         'once, sharing those already kept, with its counts from the tracks it got', () async {
       final server = musicServer();
@@ -1811,7 +1840,12 @@ void main() {
           '/api/v1/music/albums/9/tracks',
         ],
       );
-      expect(downloads.count, 1);
+      expect(downloads.books, hasLength(1));
+      expect(
+        downloads.count,
+        3,
+        reason: 'the book, the playlist and the album',
+      );
     });
 
     test(

@@ -21,14 +21,26 @@ enum Shortcut {
   downloads,
   playlists;
 
-  /// The shortcuts shown, in their order: Playlists only while music is switched on.
+  /// The shortcuts shown, in their order: Continue reading and Plan to read only while books is
+  /// switched on, Playlists only while music is.
   static List<Shortcut> shownIn(BuildContext context) {
     final modules = ModulesScope.of(context);
     return [
       for (final shortcut in values)
-        if (shortcut != playlists || modules.isOn('music')) shortcut,
+        if (switch (shortcut.module) {
+          final module? => modules.isOn(module),
+          null => true,
+        })
+          shortcut,
     ];
   }
+
+  /// The module whose routes its screen asks; none for Downloads, which holds every module's.
+  String? get module => switch (this) {
+    Shortcut.continueReading || Shortcut.planToRead => 'books',
+    Shortcut.downloads => null,
+    Shortcut.playlists => 'music',
+  };
 
   /// What its card and its entry in the sidebar show.
   IconData get icon => switch (this) {

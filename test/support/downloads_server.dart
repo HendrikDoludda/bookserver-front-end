@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bookserver/data/address_routes.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -74,10 +75,32 @@ const berserkBooks = [
   ServedBook(8, 'Berserk 2', series: 2, volume: 2),
 ];
 
+/// Album 9, Homogenic, as [downloadsServer] serves it: tracks 1 and 2.
+const servedAlbum = MusicAlbum(
+  id: 9,
+  title: 'Homogenic',
+  initial: 'H',
+  artist: ArtistName(id: 1, name: 'Björk'),
+  variousArtists: false,
+  year: 1997,
+  trackCount: 2,
+  durationMs: 2000,
+  hasCover: true,
+);
+
+/// Playlist 4, Morning, as [downloadsServer] serves it: track 2.
+const servedPlaylist = Playlist(
+  id: 4,
+  name: 'Morning',
+  trackCount: 1,
+  durationMs: 1000,
+);
+
 /// A server for the member 3, with the library "Manga" (1) holding [series] — each name by its
 /// id — and their [books]: each file `file <id>`, each page of a CBZ or an image folder — two of
 /// them — `page <n>`, each track of an audio book — one in a single file, two in a folder —
-/// `track <n>`, and every cover `cover`. Nothing is started or planned, no series has
+/// `track <n>`, and every cover `cover`. Music's [servedAlbum] and [servedPlaylist] answer their
+/// tracks, each file `song <id>`, the album's cover `art`. Nothing is started or planned, no series has
 /// checkpoints, and every progress save is taken. [filed] gives a series the letter and the folded name the server files it by: its
 /// own answer sends both, the library's list the letter. [answer] answers first, where it answers.
 FakeServer downloadsServer({
@@ -104,6 +127,29 @@ FakeServer downloadsServer({
   final path = request.url.path;
   if (path.startsWith('/api/v1/covers/')) {
     return http.Response('cover', 200);
+  }
+  Map<String, Object?> song(int id) => {
+    'id': id,
+    'title': 'Song $id',
+    'album_id': servedAlbum.id,
+    'disc_number': null,
+    'track_number': id,
+    'duration_ms': 1000,
+    'artists': const [
+      {'id': 1, 'name': 'Björk'},
+    ],
+  };
+  if (RegExp(r'^/api/v1/music/tracks/(\d+)/file$').firstMatch(path)
+      case final track?) {
+    return http.Response('song ${track[1]}', 200);
+  }
+  switch (path) {
+    case '/api/v1/music/albums/9/tracks':
+      return jsonAnswer([song(1), song(2)]);
+    case '/api/v1/music/albums/9/cover':
+      return http.Response('art', 200);
+    case '/api/v1/music/playlists/4/tracks':
+      return jsonAnswer([song(2)]);
   }
   switch (path) {
     case '/api/v1/account':
@@ -220,6 +266,32 @@ Future<DownloadsController> pumpAppWithDownloads(
   await runFilesUntil(tester, () => downloads.ready);
   expect(downloads.ready, isTrue, reason: "the account's downloads are known");
   return downloads;
+}
+
+/// The `list.json` of every album and playlist downloaded under [root], by every account.
+List<File> downloadedMusicLists(Directory root) => [
+  if (root.existsSync())
+    for (final entity in root.listSync(recursive: true))
+      if (entity is File && entity.path.endsWith('/list.json')) entity,
+];
+
+/// Downloads [servedAlbum] or [servedPlaylist] — the album unless [playlist] — as a menu would, and
+/// waits until it is on the device.
+Future<void> downloadMusicNow(
+  WidgetTester tester,
+  DownloadsController downloads, {
+  bool playlist = false,
+}) async {
+  final MusicListKey key;
+  if (playlist) {
+    key = (kind: MusicListKind.playlist, id: servedPlaylist.id);
+    downloads.downloadPlaylist(servedPlaylist);
+  } else {
+    key = (kind: MusicListKind.album, id: servedAlbum.id);
+    downloads.downloadAlbum(servedAlbum);
+  }
+  await runFilesUntil(tester, () => downloads.storedMusic(key) != null);
+  expect(downloads.storedMusic(key), isNotNull, reason: 'downloaded');
 }
 
 /// Downloads [books] as a menu would, and waits until they are on the device.
