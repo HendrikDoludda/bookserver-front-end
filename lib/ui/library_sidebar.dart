@@ -2,6 +2,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -11,6 +12,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
+import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
@@ -86,7 +88,7 @@ class LibrarySidebar extends StatelessWidget {
                   ),
                 ),
               ),
-            for (final shortcut in Shortcut.values)
+            for (final shortcut in Shortcut.shownIn(context))
               ListTile(
                 leading: Icon(shortcut.icon),
                 title: Text(shortcut.title(context)),
@@ -224,16 +226,27 @@ class LibrarySidebar extends StatelessWidget {
     }
     _show(
       context,
-      SeriesScreen(
-        session: session,
-        catalogs: catalogs,
-        account: account,
-        downloads: downloads,
-        audiobooks: audiobooks,
-        mediaServers: mediaServers,
-        library: library,
-        libraries: libraries,
-      ),
+      library.type == LibraryType.music
+          ? MusicLibraryScreen(
+              session: session,
+              catalogs: catalogs,
+              account: account,
+              downloads: downloads,
+              audiobooks: audiobooks,
+              mediaServers: mediaServers,
+              library: library,
+              libraries: libraries,
+            )
+          : SeriesScreen(
+              session: session,
+              catalogs: catalogs,
+              account: account,
+              downloads: downloads,
+              audiobooks: audiobooks,
+              mediaServers: mediaServers,
+              library: library,
+              libraries: libraries,
+            ),
     );
   }
 

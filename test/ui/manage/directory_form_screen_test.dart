@@ -23,14 +23,16 @@ void main() {
   Future<void> newFolder(
     WidgetTester tester,
     ManageServer server,
-    String path,
-  ) async {
+    String path, {
+    bool followModules = false,
+  }) async {
     await pumpApp(
       tester,
       catalog: english,
       store: signedInStore(),
       server: server.fake,
       followAccount: true,
+      followModules: followModules,
     );
     await tester.pumpAndSettle();
     await chooseInUserMenu(tester, english, 'menu.manage');
@@ -80,6 +82,44 @@ void main() {
       );
     },
   );
+
+  testWidgets('a folder can get a music library of its own while music is on', (
+    tester,
+  ) async {
+    final server = ManageServer();
+    await newFolder(tester, server, '/music/Records');
+
+    await tester.tap(find.text(english.text('manage.type_books')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(english.text('manage.type_music')).last);
+    await tester.pumpAndSettle();
+    await add(tester);
+
+    expect(server.changes, [
+      'POST /api/v1/directories '
+          '{"path":"/music/Records","scanned":true,"create_library":true,"library_type":"music",'
+          '"library_name":"Records"}',
+    ]);
+  });
+
+  testWidgets("a module switched off has none of its types on offer, and the first type on offer is the "
+      "first of one that is on", (tester) async {
+    final server = ManageServer(
+      modules: const {'books': false, 'music': true, 'video': true},
+    );
+    await newFolder(tester, server, '/music/Records', followModules: true);
+
+    expect(find.text(english.text('manage.type_music')), findsOneWidget);
+    await tester.tap(find.text(english.text('manage.type_music')));
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('manage.type_books')), findsNothing);
+    expect(find.text(english.text('manage.type_manga')), findsNothing);
+    await tester.tap(find.text(english.text('manage.type_music')).last);
+    await tester.pumpAndSettle();
+    await add(tester);
+
+    expect(server.changes.single, contains('"library_type":"music"'));
+  });
 
   testWidgets(
     'the library name follows the folder until another is typed, and again once it is cleared',

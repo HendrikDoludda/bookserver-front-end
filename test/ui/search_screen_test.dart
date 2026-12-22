@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/music/album_screen.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
+import '../support/music_server.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -67,12 +69,28 @@ void main() {
     List<Map<String, Object?>> books = const [],
   }) => jsonAnswer({'series': series, 'books': books});
 
+  /// A music search that finds nothing.
+  http.Response noMusic() =>
+      jsonAnswer({'artists': [], 'albums': [], 'tracks': []});
+
   /// A server whose library "Manga" (id 3) holds Berserk (id 4), at volume 2 for the user, and
-  /// whose searches [answer] answers by their query.
+  /// whose searches [answer] answers by their query — music's [music], nothing found without it.
+  /// Its modules are [modules], every one on without them.
   FakeServer searchServer(
-    Future<http.Response> Function(String query) answer,
-  ) => bookServer(
+    Future<http.Response> Function(String query) answer, {
+    Future<http.Response> Function(String query)? music,
+    Map<String, bool>? modules,
+  }) => bookServer(
     (request) => switch (request.url.path) {
+      '/api/v1/modules' when modules != null => Future.value(
+        jsonAnswer([
+          for (final MapEntry(key: name, value: enabled) in modules.entries)
+            {'name': name, 'enabled': enabled},
+        ]),
+      ),
+      '/api/v1/music/search' =>
+        music?.call(request.url.queryParameters['query']!) ??
+            Future.value(noMusic()),
       '/api/v1/libraries' => Future.value(
         jsonAnswer([
           {'id': 3, 'name': 'Manga', 'series_count': 1},
@@ -119,13 +137,19 @@ void main() {
         request.url.queryParameters['query']!,
   ];
 
-  /// Starts the app signed in and opens Search from the libraries' top bar.
-  Future<void> openSearch(WidgetTester tester, FakeServer server) async {
+  /// Starts the app signed in and opens Search from the libraries' top bar; the server's modules
+  /// count with [followModules].
+  Future<void> openSearch(
+    WidgetTester tester,
+    FakeServer server, {
+    bool followModules = false,
+  }) async {
     await pumpApp(
       tester,
       catalog: english,
       store: signedInStore(),
       server: server,
+      followModules: followModules,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip(english.text('browse.search')));
@@ -401,6 +425,7 @@ void main() {
             ],
           ),
           ('PUT', '/api/v1/series/4/planned') => http.Response('', 204),
+          ('GET', '/api/v1/music/search') => noMusic(),
           _ => notFound(),
         },
       );
@@ -425,6 +450,85 @@ void main() {
     },
   );
 
+  testWidgets("music's artists, albums and tracks show under their headings after books'; a track "
+      'plays and an album opens its tracks', (tester) async {
+    // Tall enough for every section to be built at once.
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = searchServer(
+      (_) async => found(series: [seriesJson(4, 'Berserk')]),
+      music: (_) async => jsonAnswer({
+        'artists': [artistJson(bjork)],
+        'albums': [musicAlbumJson(9, 'Homogenic')],
+        'tracks': [musicTrackJson(2, 'Jóga')],
+      }),
+    );
+    await openSearch(tester, server);
+
+    await search(tester, 'bjork');
+
+    double top(String key) =>
+        tester.getTopLeft(find.text(english.text(key))).dy;
+    expect(top('browse.search_series'), lessThan(top('music.artists')));
+    expect(top('music.artists'), lessThan(top('music.albums')));
+    expect(top('music.albums'), lessThan(top('music.tracks')));
+    // The album's card names its artist too.
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is CoverCard && widget.name == 'Björk',
+      ),
+      findsOneWidget,
+    );
+    expect(cardNamed('Homogenic'), findsOneWidget);
+    expect(
+      [
+        for (final request in server.requests)
+          if (request.url.path == '/api/v1/music/search')
+            request.url.queryParameters['query'],
+      ],
+      ['bjork'],
+    );
+
+    await tester.ensureVisible(find.text('Jóga'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jóga'));
+    await tester.pumpAndSettle();
+    expect(audiobooksOf(tester).track?.title, 'Jóga');
+
+    await tester.ensureVisible(cardNamed('Homogenic'));
+    await tester.pumpAndSettle();
+    await tester.tap(cardNamed('Homogenic'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlbumScreen), findsOneWidget);
+  });
+
+  testWidgets("with music switched off only books are searched; with books off only music, under "
+      "music's hint", (tester) async {
+    Future<List<String>> searchedWith(Map<String, bool> modules) async {
+      final server = searchServer((_) async => found(), modules: modules);
+      await openSearch(tester, server, followModules: true);
+      await search(tester, 'air');
+      return [
+        for (final request in server.requests)
+          if (request.url.path.endsWith('/search')) request.url.path,
+      ];
+    }
+
+    expect(await searchedWith({'books': true, 'music': false}), [
+      '/api/v1/search',
+    ]);
+    expect(find.text(english.text('browse.search_field')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(await searchedWith({'books': false, 'music': true}), [
+      '/api/v1/music/search',
+    ]);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('music.search')), findsOneWidget);
+  });
+
   testWidgets(
     'a downloaded book and its series show their marks among the results',
     (tester) async {
@@ -432,17 +536,19 @@ void main() {
         tester,
         catalog: english,
         server: downloadsServer(
-          answer: (request) async => request.url.path == '/api/v1/search'
-              ? found(
-                  series: [
-                    seriesJson(2, 'Berserk', libraryIds: [1]),
-                  ],
-                  books: [
-                    for (final book in berserkBooks)
-                      {...book.listed, 'series_name': 'Berserk'},
-                  ],
-                )
-              : null,
+          answer: (request) async => switch (request.url.path) {
+            '/api/v1/search' => found(
+              series: [
+                seriesJson(2, 'Berserk', libraryIds: [1]),
+              ],
+              books: [
+                for (final book in berserkBooks)
+                  {...book.listed, 'series_name': 'Berserk'},
+              ],
+            ),
+            '/api/v1/music/search' => noMusic(),
+            _ => null,
+          },
         ),
         root: downloadsFolder(),
       );

@@ -53,30 +53,92 @@ void main() {
     WidgetTester tester,
     FakeServer server, [
     MemorySessionStore? store,
+    bool followModules = false,
   ]) => pumpApp(
     tester,
     catalog: english,
     store: store ?? signedInStore(),
     server: server,
+    followModules: followModules,
   );
 
-  testWidgets(
-    "a library of another module than books is left out, and the others listed",
-    (tester) async {
-      final server = bookServer(
-        (request) async => switch (request.url.path) {
-          '/api/v1/libraries' => jsonAnswer([
-            {'id': 1, 'name': 'Manga', 'series_count': 3},
-            {'id': 2, 'name': 'Albums', 'library_type': 'music'},
-          ]),
-          _ => notFound(),
-        },
-      );
-      await start(tester, server);
-      await tester.pumpAndSettle();
+  testWidgets("a music library shows with its icon in place of a cover and no series count; another module's "
+      'is left out', (tester) async {
+    final server = bookServer(
+      (request) async => switch (request.url.path) {
+        '/api/v1/libraries' => jsonAnswer([
+          {'id': 1, 'name': 'Manga', 'series_count': 3},
+          {'id': 2, 'name': 'Albums', 'library_type': 'music'},
+          {'id': 3, 'name': 'Clips', 'library_type': 'video'},
+        ]),
+        _ => notFound(),
+      },
+    );
+    await start(tester, server);
+    await tester.pumpAndSettle();
 
-      expect(find.text('Manga'), findsOneWidget);
-      expect(find.text('Albums'), findsNothing);
+    expect(find.text('Manga'), findsOneWidget);
+    expect(find.text('Clips'), findsNothing);
+    final albums = cardNamed('Albums');
+    expect(albums, findsOneWidget);
+    expect(
+      find.descendant(of: albums, matching: find.byIcon(Icons.library_music)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: albums, matching: find.byType(Cover)),
+      findsNothing,
+    );
+    expect(tester.widget<CoverCard>(albums).detail, isNull);
+    expect(requestedCovers(server), [
+      '/api/v1/covers/library/1',
+    ], reason: 'the server keeps no cover for a music library');
+  });
+
+  testWidgets(
+    'Playlists is a shortcut while music is switched on, and gone while it is off',
+    (tester) async {
+      Future<List<String>> shortcutsWith({required bool music}) async {
+        final server = bookServer(
+          (request) async => switch (request.url.path) {
+            '/api/v1/libraries' => libraries(['Manga']),
+            '/api/v1/modules' => jsonAnswer([
+              {'name': 'books', 'enabled': true},
+              {'name': 'music', 'enabled': music},
+            ]),
+            _ => notFound(),
+          },
+        );
+        await start(tester, server, null, true);
+        await tester.pumpAndSettle();
+        return [
+          for (final card in tester.widgetList<CoverCard>(
+            find.byType(CoverCard),
+          ))
+            card.name,
+        ];
+      }
+
+      expect(await shortcutsWith(music: true), [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.downloads'),
+        english.text('music.playlists'),
+        'Manga',
+      ]);
+      expect(
+        find.descendant(
+          of: cardNamed(english.text('music.playlists')),
+          matching: find.byIcon(Icons.queue_music),
+        ),
+        findsOneWidget,
+      );
+      expect(await shortcutsWith(music: false), [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.downloads'),
+        'Manga',
+      ]);
     },
   );
 
@@ -411,14 +473,16 @@ void main() {
     expect(planToRead, findsOneWidget);
     final first = tester.getTopLeft(continueReading);
     final second = tester.getTopLeft(planToRead);
-    final manga = tester.getTopLeft(cardNamed('Manga'));
-    expect(
-      [first.dy, second.dy],
-      [manga.dy, manga.dy],
-      reason: 'in the libraries\' first row',
-    );
+    expect(first.dy, second.dy, reason: 'in the first row');
     expect(first.dx, lessThan(second.dx));
-    expect(second.dx, lessThan(manga.dx), reason: 'before the libraries');
+    expect(
+      [
+        for (final card in tester.widgetList<CoverCard>(find.byType(CoverCard)))
+          card.name,
+      ].indexOf('Manga'),
+      greaterThan(1),
+      reason: 'before the libraries',
+    );
     expect(
       find.descendant(of: planToRead, matching: find.byIcon(Icons.bookmark)),
       findsOneWidget,
@@ -474,6 +538,7 @@ void main() {
         english.text('home.continue_reading'),
         english.text('home.plan_to_read'),
         english.text('home.downloads'),
+        english.text('music.playlists'),
         'Manga',
       ],
     );
@@ -673,6 +738,9 @@ void main() {
 
   /// Long-presses the card [name], so its menu opens.
   Future<void> openMenu(WidgetTester tester, String name) async {
+    // The shortcuts push the libraries down, where a snack bar can lie over them.
+    await tester.ensureVisible(cardNamed(name));
+    await tester.pumpAndSettle();
     await tester.longPress(cardNamed(name));
     await tester.pumpAndSettle();
   }

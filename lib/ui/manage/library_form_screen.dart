@@ -9,6 +9,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/cover_choice_screen.dart';
 import 'package:bookserver/ui/metadata_source.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,15 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   late final _description = TextEditingController(
     text: widget.library?.description,
   );
-  late var _type = widget.library?.type ?? LibraryType.books;
+
+  /// A new library's starts as books' first type while books is on, else the first of a module
+  /// that is.
+  late var _type =
+      widget.library?.type ??
+      LibraryType.values.firstWhere(
+        (type) => ModulesScope.read(context).isOn(type.module),
+        orElse: () => LibraryType.books,
+      );
   late var _sensitive = widget.library?.sensitive ?? false;
   late var _adult = widget.library?.adultMetadata ?? false;
 
@@ -90,10 +99,13 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   }
 
   Future<void> _load() async {
+    final booksOn = ModulesScope.read(context).isOn('books');
     try {
-      final series = await widget.session.authorized(
-        (api, token) => ManageApi(api).allSeries(token),
-      );
+      final series = booksOn
+          ? await widget.session.authorized(
+              (api, token) => ManageApi(api).allSeries(token),
+            )
+          : const <ManagedSeries>[];
       final sources = await _loadSources();
       final libraryId = widget.library?.id;
       final held = {
@@ -138,6 +150,10 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
       rethrow;
     }
   }
+
+  /// Whether books reads a library of [_type]: only then has it series, a cover from them and
+  /// online passes.
+  bool get _readByBooks => _type.module == 'books';
 
   /// The online sources a library of [_type] may use, its default first.
   List<MetadataProvider> get _sourcesOfType => [
@@ -238,6 +254,12 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
         }
       }
       final libraryId = library.id;
+      if (!_readByBooks) {
+        if (mounted) {
+          Navigator.of(context).pop(true);
+        }
+        return;
+      }
       try {
         for (final seriesId in _chosen.difference(_held)) {
           await widget.session.authorized(
@@ -431,6 +453,7 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
     if (_loading) {
       return const SizedBox.shrink();
     }
+    final modules = ModulesScope.of(context);
     final shown = [
       for (final one in _series)
         if (one.nameContains(_seriesFilter.text)) one,
@@ -461,10 +484,11 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               decoration: InputDecoration(labelText: context.t('manage.type')),
               items: [
                 for (final type in LibraryType.values)
-                  DropdownMenuItem(
-                    value: type,
-                    child: Text(context.t(typeTextKey(type))),
-                  ),
+                  if (type == _type || modules.isOn(type.module))
+                    DropdownMenuItem(
+                      value: type,
+                      child: Text(context.t(typeTextKey(type))),
+                    ),
               ],
               onChanged: _busy
                   ? null
@@ -509,6 +533,8 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
                       : (on) => setState(() => _sensitive = on),
                 ),
               ],
+            ],
+            if (_saved != null && _readByBooks) ...[
               const SizedBox(height: Spacing.medium),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -538,59 +564,61 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ],
-            const SizedBox(height: Spacing.medium),
-            CoverField(
-              session: widget.session,
-              current: switch (_saved) {
-                final saved? => (kind: CoverKind.library, id: saved.id),
-                null => null,
-              },
-              candidates: CoverKind.series,
-              choice: _cover,
-              onTap: _busy ? null : _chooseCover,
-            ),
-            const SizedBox(height: Spacing.large),
-            Text(
-              context.t('manage.library_series'),
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: Spacing.small),
-            TextField(
-              controller: _seriesFilter,
-              enabled: !_busy,
-              decoration: InputDecoration(
-                hintText: context.t('manage.series_filter'),
-                prefixIcon: const Icon(Icons.search),
+            if (_readByBooks) ...[
+              const SizedBox(height: Spacing.medium),
+              CoverField(
+                session: widget.session,
+                current: switch (_saved) {
+                  final saved? => (kind: CoverKind.library, id: saved.id),
+                  null => null,
+                },
+                candidates: CoverKind.series,
+                choice: _cover,
+                onTap: _busy ? null : _chooseCover,
               ),
-              onChanged: (_) => setState(() {}),
-            ),
-            if (shown.isEmpty && _series.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
-                child: Text(context.t('manage.series_filter_none')),
+              const SizedBox(height: Spacing.large),
+              Text(
+                context.t('manage.library_series'),
+                style: theme.textTheme.titleMedium,
               ),
-            for (final one in shown)
-              CheckboxListTile(
-                value: _chosen.contains(one.id),
-                title: Text(one.name),
-                subtitle: one.libraryIds.isEmpty
-                    ? Text(context.t('manage.no_library'))
-                    : null,
-                onChanged: _busy
-                    ? null
-                    : (ticked) => setState(() {
-                        if (ticked ?? false) {
-                          _chosen.add(one.id);
-                        } else {
-                          _chosen.remove(one.id);
-                          // The server refuses the cover of a series the library doesn't hold.
-                          if (_cover case PickedCover(:final id)
-                              when id == one.id) {
-                            _cover = null;
+              const SizedBox(height: Spacing.small),
+              TextField(
+                controller: _seriesFilter,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  hintText: context.t('manage.series_filter'),
+                  prefixIcon: const Icon(Icons.search),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (shown.isEmpty && _series.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
+                  child: Text(context.t('manage.series_filter_none')),
+                ),
+              for (final one in shown)
+                CheckboxListTile(
+                  value: _chosen.contains(one.id),
+                  title: Text(one.name),
+                  subtitle: one.libraryIds.isEmpty
+                      ? Text(context.t('manage.no_library'))
+                      : null,
+                  onChanged: _busy
+                      ? null
+                      : (ticked) => setState(() {
+                          if (ticked ?? false) {
+                            _chosen.add(one.id);
+                          } else {
+                            _chosen.remove(one.id);
+                            // The server refuses the cover of a series the library doesn't hold.
+                            if (_cover case PickedCover(:final id)
+                                when id == one.id) {
+                              _cover = null;
+                            }
                           }
-                        }
-                      }),
-              ),
+                        }),
+                ),
+            ],
             if (_saved != null) ...[
               const SizedBox(height: Spacing.large),
               OutlinedButton(
@@ -665,4 +693,5 @@ String typeTextKey(LibraryType type) => switch (type) {
   LibraryType.magazines => 'manage.type_magazines',
   LibraryType.documents => 'manage.type_documents',
   LibraryType.others => 'manage.type_others',
+  LibraryType.music => 'manage.type_music',
 };

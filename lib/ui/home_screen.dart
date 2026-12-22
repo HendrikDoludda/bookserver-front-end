@@ -4,6 +4,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
@@ -18,6 +19,7 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
+import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
@@ -93,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: Listenable.merge([widget.downloads, widget.mediaServers]),
         builder: (context, _) {
           final color = Theme.of(context).colorScheme.error;
-          final downloaded = widget.downloads.count > 0;
+          final downloaded = !widget.downloads.isEmpty;
           final withMedia = widget.mediaServers.servers.isNotEmpty;
           if (!downloaded && !withMedia) {
             return Notice(text: text, color: color, action: reload);
@@ -158,7 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final withMedia = widget.mediaServers.servers.isNotEmpty;
           final count = libraries.isEmpty
               ? 0
-              : Shortcut.values.length + libraries.length;
+              : Shortcut.shownIn(context).length + libraries.length;
           Widget card(BuildContext context, int index) =>
               _card(context, libraries, index);
           if (!withMedia) {
@@ -193,8 +195,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The card at [index] of the book server's grid: a shortcut, then each of [libraries].
   Widget _card(BuildContext context, List<Library> libraries, int index) {
-    if (index < Shortcut.values.length) {
-      final shortcut = Shortcut.values[index];
+    final shortcuts = Shortcut.shownIn(context);
+    if (index < shortcuts.length) {
+      final shortcut = shortcuts[index];
       return CoverCard(
         cover: ShortcutCover(icon: shortcut.icon),
         name: shortcut.title(context),
@@ -211,7 +214,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    final library = libraries[index - Shortcut.values.length];
+    final library = libraries[index - shortcuts.length];
+    if (library.type == LibraryType.music) {
+      return _musicCard(context, library, libraries);
+    }
     final read = finishedShare(library.finishedCount, library.bookCount);
     // The grid builds every card in its own context: the menu needs the card's.
     return Builder(
@@ -249,6 +255,40 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  /// Music [library]'s card: the server keeps no cover for one, and it has no series to count.
+  Widget _musicCard(
+    BuildContext context,
+    Library library,
+    List<Library> libraries,
+  ) => Builder(
+    builder: (cardContext) => CoverCard(
+      cover: const ShortcutCover(icon: Icons.library_music),
+      name: library.name,
+      onTap: () => _open(
+        MusicLibraryScreen(
+          session: widget.session,
+          catalogs: widget.catalogs,
+          account: widget.account,
+          downloads: widget.downloads,
+          audiobooks: widget.audiobooks,
+          mediaServers: widget.mediaServers,
+          library: library,
+          libraries: libraries,
+        ),
+      ),
+      // Its menu holds Edit alone, an admin's.
+      onLongPress: widget.account.isAdmin
+          ? () => offerLibraryMenu(
+              cardContext,
+              widget.session,
+              library,
+              isAdmin: true,
+              onModeChanged: () => _reloads.value++,
+            )
+          : null,
+    ),
+  );
 
   /// [book], the book server's part of the page, then the media servers' sections.
   Widget _withMediaSections(BuildContext context, List<Widget> book) =>

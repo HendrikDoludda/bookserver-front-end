@@ -7,7 +7,6 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What an online source finds for [series]: its own source at first, then the one the admin picks
@@ -252,7 +251,7 @@ class _CandidateCard extends StatelessWidget {
                 width: Covers.candidateWidth,
                 child: AspectRatio(
                   aspectRatio: Covers.aspectRatio,
-                  child: _ProviderCover(address: candidate.coverUrl),
+                  child: ProviderCover(address: candidate.coverUrl),
                 ),
               ),
               Expanded(
@@ -287,37 +286,6 @@ class _CandidateCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// A found entry's cover, loaded from its source's image host — not from the server, so without
-/// the session — and only over https; a placeholder for none, and in a browser.
-class _ProviderCover extends StatelessWidget {
-  const _ProviderCover({required this.address});
-
-  final String? address;
-
-  @override
-  Widget build(BuildContext context) {
-    final address = this.address;
-    // The web page's Content-Security-Policy lets it load nothing but its own server's files.
-    if (kIsWeb ||
-        address == null ||
-        Uri.tryParse(address)?.isScheme('https') != true) {
-      return const CoverPlaceholder();
-    }
-    return Image.network(
-      address,
-      fit: BoxFit.cover,
-      cacheWidth: Covers.candidateDecodeWidth,
-      // The title next to the cover says what it shows.
-      excludeFromSemantics: true,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-          wasSynchronouslyLoaded || frame != null
-          ? child
-          : const CoverPlaceholder(),
-      errorBuilder: (context, error, stackTrace) => const CoverPlaceholder(),
     );
   }
 }

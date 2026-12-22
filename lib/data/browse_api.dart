@@ -921,7 +921,7 @@ class BrowseApi {
 
   final ApiClient _client;
 
-  /// The libraries books reads; one of another module's is left out.
+  /// The libraries books and music read; one of another module's is left out.
   Future<List<Library>> libraries(String sessionToken) async => [
     ...(await _list('/api/v1/libraries', sessionToken, _bookLibrary)).nonNulls,
   ];
@@ -947,6 +947,13 @@ class BrowseApi {
         {'reading_mode': String mode} => ReadingMode.fromServer(mode),
         _ => null,
       },
+    ),
+    // Music adds no fields of its own to its libraries; its routes are its own.
+    {'id': int id, 'name': String name, 'library_type': 'music'} => Library(
+      id: id,
+      name: name,
+      seriesCount: 0,
+      type: LibraryType.music,
     ),
     // Only books adds `series_count` to a library, and its routes answer 404 for any other.
     {'id': int _, 'name': String _} && final Map<Object?, Object?> other

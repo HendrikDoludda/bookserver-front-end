@@ -23,6 +23,7 @@ void main() {
         LibraryType.magazines: 'manage.type_magazines',
         LibraryType.documents: 'manage.type_documents',
         LibraryType.others: 'manage.type_others',
+        LibraryType.music: 'manage.type_music',
       },
     );
   });
@@ -36,13 +37,18 @@ void main() {
   setUp(() => PaintingBinding.instance.imageCache.clear());
 
   /// Starts the app signed in as an admin and opens Manage's list of libraries.
-  Future<void> openLibraries(WidgetTester tester, ManageServer server) async {
+  Future<void> openLibraries(
+    WidgetTester tester,
+    ManageServer server, {
+    bool followModules = false,
+  }) async {
     await pumpApp(
       tester,
       catalog: english,
       store: signedInStore(),
       server: server.fake,
       followAccount: true,
+      followModules: followModules,
     );
     await tester.pumpAndSettle();
     await chooseInUserMenu(tester, english, 'menu.manage');
@@ -527,6 +533,111 @@ void main() {
       expect(rematchButton(), findsNothing);
     },
   );
+
+  /// A music library as the server answers it: books adds none of its fields.
+  Map<String, Object?> musicLibrary() => {
+    'id': 2,
+    'name': 'Records',
+    'library_type': 'music',
+    'description': null,
+    'is_sensitive': false,
+  };
+
+  testWidgets(
+    "a music library's form has none of books' parts, and saving sends only what changed",
+    (tester) async {
+      final server = ManageServer(
+        libraries: [musicLibrary()],
+        series: [seriesJson(4, 'Berserk')],
+      );
+      await openLibraries(tester, server);
+      await tester.tap(find.text('Records'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(english.text('manage.type_music')), findsOneWidget);
+      expect(sensitiveSwitch(), findsOneWidget);
+      expect(adultSwitch(), findsNothing);
+      expect(fetchButton(), findsNothing);
+      expect(rematchButton(), findsNothing);
+      expect(find.byType(CoverField), findsNothing);
+      expect(find.text(english.text('manage.library_series')), findsNothing);
+      expect(seriesBox('Berserk'), findsNothing);
+
+      await tester.enterText(field('manage.name'), 'Vinyl');
+      await save(tester);
+
+      expect(server.changes, ['PATCH /api/v1/libraries/2 {"name":"Vinyl"}']);
+    },
+  );
+
+  testWidgets(
+    'a new library turned to music before saving takes none of the series ticked for it',
+    (tester) async {
+      final server = ManageServer(series: [seriesJson(4, 'Berserk')]);
+      await openLibraries(tester, server);
+      await newLibrary(tester, 'Records');
+      await tapInForm(tester, seriesBox('Berserk'));
+      await tester.pump();
+
+      await tester.scrollUntilVisible(
+        find.text(english.text('manage.type_books')),
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text(english.text('manage.type_books')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(english.text('manage.type_music')).last);
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      expect(server.changes, [
+        'POST /api/v1/libraries {"name":"Records","library_type":"music","description":null}',
+      ]);
+    },
+  );
+
+  testWidgets(
+    "with books switched off, only music is on offer and books' series aren't asked for",
+    (tester) async {
+      final server = ManageServer(
+        modules: const {'books': false, 'music': true, 'video': true},
+      );
+      await openLibraries(tester, server, followModules: true);
+      await newLibrary(tester, 'Records');
+
+      expect(find.text(english.text('manage.type_music')), findsOneWidget);
+      await tester.tap(find.text(english.text('manage.type_music')));
+      await tester.pumpAndSettle();
+      expect(find.text(english.text('manage.type_books')), findsNothing);
+      await tester.tap(find.text(english.text('manage.type_music')).last);
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      expect(
+        server.fake.requests.where((r) => r.url.path == '/api/v1/series'),
+        isEmpty,
+      );
+      expect(server.changes, [
+        'POST /api/v1/libraries {"name":"Records","library_type":"music","description":null}',
+      ]);
+    },
+  );
+
+  testWidgets('music is left out of the types while it is switched off', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      modules: const {'books': true, 'music': false, 'video': true},
+    );
+    await openLibraries(tester, server, followModules: true);
+    await newLibrary(tester, 'Comics');
+
+    await tester.tap(find.text(english.text('manage.type_books')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('manage.type_manga')), findsWidgets);
+    expect(find.text(english.text('manage.type_music')), findsNothing);
+  });
 
   testWidgets('manga can be picked as a new library\'s type', (tester) async {
     final server = mangaServer();

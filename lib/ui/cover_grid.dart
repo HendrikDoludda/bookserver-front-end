@@ -17,6 +17,7 @@ class CoverGrid extends StatelessWidget {
     this.header,
     this.controller,
     this.instead,
+    this.aspectRatio = Covers.aspectRatio,
   }) : assert(
          header == null || controller == null,
          "a grid with a header can't jump to a card",
@@ -41,6 +42,9 @@ class CoverGrid extends StatelessWidget {
   /// scroll view, which keeps its offset.
   final Widget? instead;
 
+  /// The shape of the cards' covers, width over height: each row has room for it.
+  final double aspectRatio;
+
   @override
   Widget build(BuildContext context) {
     final padding =
@@ -48,7 +52,12 @@ class CoverGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = math.max(0.0, constraints.maxWidth - padding.horizontal);
-        final (:columns, :rowHeight) = _gridShape(context, width, withDetail);
+        final (:columns, :rowHeight) = _gridShape(
+          context,
+          width,
+          withDetail,
+          aspectRatio,
+        );
         controller
           ?.._columns = columns
           .._rowStride = rowHeight + Spacing.medium;
@@ -88,7 +97,11 @@ class SliverCoverGrid extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.withDetail = false,
+    this.aspectRatio = Covers.aspectRatio,
   });
+
+  /// The shape of the cards' covers, width over height.
+  final double aspectRatio;
 
   final int itemCount;
 
@@ -105,6 +118,7 @@ class SliverCoverGrid extends StatelessWidget {
         context,
         constraints.crossAxisExtent,
         withDetail,
+        aspectRatio,
       );
       return SliverGrid.builder(
         gridDelegate: _gridDelegate(columns, rowHeight),
@@ -172,10 +186,17 @@ class CoverSections extends StatelessWidget {
     double width,
     CoverSection section,
   ) {
+    if (section.rows) {
+      return SliverList.builder(
+        itemCount: section.itemCount,
+        itemBuilder: section.itemBuilder,
+      );
+    }
     final (:columns, :rowHeight) = _gridShape(
       context,
       width,
       section.withDetail,
+      section.aspectRatio,
     );
     return SliverGrid.builder(
       gridDelegate: _gridDelegate(columns, rowHeight),
@@ -185,17 +206,33 @@ class CoverSections extends StatelessWidget {
   }
 }
 
-/// A heading and the cover cards under it, for [CoverSections].
+/// A heading and the cover cards under it, for [CoverSections] — or rows, one under the other.
 class CoverSection {
   const CoverSection({
     required this.title,
     required this.itemCount,
     required this.itemBuilder,
     this.withDetail = false,
-  });
+    this.aspectRatio = Covers.aspectRatio,
+  }) : rows = false;
+
+  /// A heading and the rows [itemBuilder] builds under it, such as tracks.
+  const CoverSection.rows({
+    required this.title,
+    required this.itemCount,
+    required this.itemBuilder,
+  }) : withDetail = false,
+       aspectRatio = Covers.aspectRatio,
+       rows = true;
+
+  /// Whether the section holds rows, not cards.
+  final bool rows;
 
   final String title;
   final int itemCount;
+
+  /// The shape of the cards' covers, width over height.
+  final double aspectRatio;
 
   /// Builds the card at an index: a [CoverCard].
   final IndexedWidgetBuilder itemBuilder;
@@ -205,11 +242,12 @@ class CoverSection {
 }
 
 /// How many columns cards get in [width], none wider than [Covers.maxTileWidth], and how tall a row
-/// of them is — with room for a detail line when [withDetail].
+/// of them is, their covers of [aspectRatio] — with room for a detail line when [withDetail].
 ({int columns, double rowHeight}) _gridShape(
   BuildContext context,
   double width,
   bool withDetail,
+  double aspectRatio,
 ) {
   final columns = math.max(
     1,
@@ -223,6 +261,7 @@ class CoverSection {
     rowHeight: coverCardHeight(
       context,
       width: cardWidth,
+      aspectRatio: aspectRatio,
       withDetail: withDetail,
     ),
   );

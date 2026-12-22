@@ -130,6 +130,9 @@ void main() {
       followAccount: followAccount,
     );
     await tester.pumpAndSettle();
+    // In a small window the shortcuts push the library below the fold.
+    await tester.ensureVisible(cardNamed('Manga'));
+    await tester.pumpAndSettle();
     await tester.tap(cardNamed('Manga'));
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('alpha'));
@@ -1302,6 +1305,7 @@ void main() {
         LibraryType.magazines: 'browse.issues',
         LibraryType.documents: 'browse.volumes',
         LibraryType.others: 'browse.volumes',
+        LibraryType.music: 'browse.volumes',
       },
     );
   });

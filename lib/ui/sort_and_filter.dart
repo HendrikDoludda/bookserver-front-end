@@ -105,6 +105,88 @@ Future<void> showMediaOptions(
   ),
 );
 
+/// Shows a sheet of a list's orders alone, [values] each named by [labelOf]: [order] chosen,
+/// running [direction]'s way. Each choice goes to [onOrder] or [onDirection] as it is made; a new
+/// order runs the way [startOf] says it starts.
+Future<void> showOrderOptions<T>(
+  BuildContext context, {
+  required List<T> values,
+  required String Function(T order) labelOf,
+  required SortDirection Function(T order) startOf,
+  required T order,
+  required SortDirection direction,
+  required ValueChanged<T> onOrder,
+  required ValueChanged<SortDirection> onDirection,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  builder: (_) => _OrderOptions<T>(
+    values: values,
+    labelOf: labelOf,
+    startOf: startOf,
+    order: order,
+    direction: direction,
+    onOrder: onOrder,
+    onDirection: onDirection,
+  ),
+);
+
+class _OrderOptions<T> extends StatefulWidget {
+  const _OrderOptions({
+    required this.values,
+    required this.labelOf,
+    required this.startOf,
+    required this.order,
+    required this.direction,
+    required this.onOrder,
+    required this.onDirection,
+  });
+
+  final List<T> values;
+  final String Function(T order) labelOf;
+  final SortDirection Function(T order) startOf;
+  final T order;
+  final SortDirection direction;
+  final ValueChanged<T> onOrder;
+  final ValueChanged<SortDirection> onDirection;
+
+  @override
+  State<_OrderOptions<T>> createState() => _OrderOptionsState<T>();
+}
+
+class _OrderOptionsState<T> extends State<_OrderOptions<T>> {
+  late var _order = widget.order;
+  late var _direction = widget.direction;
+
+  @override
+  Widget build(BuildContext context) => _Sheet(
+    children: [
+      _Ordering(
+        orders: _Choices<T>(
+          titleKey: 'browse.sort_by',
+          values: widget.values,
+          labelOf: widget.labelOf,
+          chosen: _order,
+          onChosen: (order) {
+            if (order != null) {
+              setState(() {
+                _order = order;
+                _direction = widget.startOf(order);
+              });
+              widget.onOrder(order);
+            }
+          },
+        ),
+        direction: _direction,
+        onDirection: (direction) {
+          setState(() => _direction = direction);
+          widget.onDirection(direction);
+        },
+      ),
+    ],
+  );
+}
+
 class _SeriesOptions extends StatefulWidget {
   const _SeriesOptions({
     required this.session,

@@ -14,6 +14,12 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/music/album_cover.dart';
+import 'package:bookserver/ui/music/album_screen.dart';
+import 'package:bookserver/ui/music/music_names.dart';
+import 'package:bookserver/ui/music/playlist_screen.dart';
+import 'package:bookserver/ui/music/playlists_screen.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -21,9 +27,10 @@ import 'package:material_ui/material_ui.dart';
 
 /// The books downloaded to this device: the series with a downloaded book — by the letter the
 /// server lists each under, then by name — then the books in no series, each with its stored
-/// cover and the user's progress as the device knows it. A series opens its downloaded books, a
-/// book its reader; a long press deletes the download. The sidebar beside them, with the
-/// [libraries], shows only while they are known.
+/// cover and the user's progress as the device knows it; then the albums and the playlists, each
+/// by name. A series opens its downloaded books, a book its reader, an album or a playlist its
+/// tracks; a long press deletes the download. The sidebar beside them, with the [libraries], shows
+/// only while they are known.
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({
     super.key,
@@ -74,6 +81,18 @@ class DownloadsScreen extends StatelessWidget {
           for (final entry in entries)
             if (entry case _BookEntry(:final book)) book,
         ];
+        final music = [
+          for (final entry in entries)
+            if (entry case _MusicEntry(:final list)) list,
+        ];
+        final albums = [
+          for (final list in music)
+            if (list.album != null) list,
+        ];
+        final playlists = [
+          for (final list in music)
+            if (list.playlist != null) list,
+        ];
         return CoverSections(
           sections: [
             CoverSection(
@@ -94,6 +113,20 @@ class DownloadsScreen extends StatelessWidget {
                 book: books[index],
               ),
             ),
+            CoverSection(
+              title: context.t('music.albums'),
+              itemCount: albums.length,
+              withDetail: true,
+              aspectRatio: Covers.albumAspectRatio,
+              itemBuilder: (context, index) =>
+                  _albumCard(context, albums[index]),
+            ),
+            CoverSection.rows(
+              title: context.t('music.playlists'),
+              itemCount: playlists.length,
+              itemBuilder: (context, index) =>
+                  _playlistRow(context, playlists[index]),
+            ),
           ],
         );
       },
@@ -113,6 +146,85 @@ class DownloadsScreen extends StatelessWidget {
       currentShortcut: current,
     ),
   };
+
+  Widget _albumCard(BuildContext context, StoredMusicList list) {
+    final album = list.album!;
+    return Builder(
+      builder: (cardContext) => CoverCard(
+        cover: AlbumCover(
+          session: session,
+          albumId: album.id,
+          hasCover: list.hasCover,
+          downloads: downloads,
+        ),
+        name: album.title,
+        detail: albumArtistName(context, album),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AlbumScreen(
+              session: session,
+              catalogs: catalogs,
+              account: account,
+              downloads: downloads,
+              audiobooks: audiobooks,
+              mediaServers: mediaServers,
+              album: album,
+            ),
+          ),
+        ),
+        onLongPress: () => _offerMusicDelete(cardContext, list),
+      ),
+    );
+  }
+
+  Widget _playlistRow(BuildContext context, StoredMusicList list) {
+    final playlist = list.playlist!;
+    return Builder(
+      builder: (rowContext) => ListTile(
+        leading: const Icon(Icons.queue_music),
+        title: Text(playlist.name),
+        subtitle: Text(playlistDetail(context, playlist)),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PlaylistScreen(
+              session: session,
+              catalogs: catalogs,
+              account: account,
+              downloads: downloads,
+              audiobooks: audiobooks,
+              mediaServers: mediaServers,
+              playlist: playlist,
+            ),
+          ),
+        ),
+        onLongPress: () => _offerMusicDelete(rowContext, list),
+      ),
+    );
+  }
+
+  /// Offers deleting [list]'s download, after a question.
+  Future<void> _offerMusicDelete(
+    BuildContext cardContext,
+    StoredMusicList list,
+  ) async {
+    final chosen = await showCardMenu(cardContext, [
+      PopupMenuItem(
+        value: true,
+        child: Text(cardContext.t('browse.download_delete')),
+      ),
+    ]);
+    if (chosen == null || !cardContext.mounted) {
+      return;
+    }
+    if (await confirmDelete(
+      cardContext,
+      titleKey: 'music.download_delete_question',
+      explanationKey: 'music.download_delete_explanation',
+      values: {'name': list.name},
+    )) {
+      await downloads.deleteMusic(list.key);
+    }
+  }
 
   Widget _seriesCard(BuildContext context, StoredSeries series) {
     final books = downloads.booksOf(series.series.id).toList();
@@ -279,8 +391,14 @@ final class _BookEntry extends _Entry {
   final StoredBook book;
 }
 
+final class _MusicEntry extends _Entry {
+  const _MusicEntry(this.list);
+
+  final StoredMusicList list;
+}
+
 /// The series with a downloaded book — a book whose series isn't kept counts as in none — then
-/// the books in no series, each group in its order.
+/// the books in no series, each group in its order; then the albums and playlists by name.
 List<_Entry> _entries(DownloadsController downloads) {
   final series = <StoredSeries>[];
   final alone = <StoredBook>[];
@@ -297,9 +415,15 @@ List<_Entry> _entries(DownloadsController downloads) {
   }
   series.sort((a, b) => _byName(a.series, b.series));
   alone.sort(_byTitle);
+  final music = [...downloads.musicLists]
+    ..sort((a, b) {
+      final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return byName != 0 ? byName : a.id.compareTo(b.id);
+    });
   return [
     for (final one in series) _SeriesEntry(one),
     for (final one in alone) _BookEntry(one),
+    for (final one in music) _MusicEntry(one),
   ];
 }
 

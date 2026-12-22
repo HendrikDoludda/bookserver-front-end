@@ -25,6 +25,7 @@ class ListScreen<T> extends StatefulWidget {
     this.sidebar,
     this.reloadOn,
     this.failureBuilder,
+    this.bottom,
   });
 
   final String title;
@@ -69,6 +70,9 @@ class ListScreen<T> extends StatefulWidget {
   /// place of the two alone in the middle of the screen.
   final Widget Function(BuildContext context, String text, Widget reload)?
   failureBuilder;
+
+  /// What the app bar shows under its title, such as the tabs of a screen of several lists.
+  final PreferredSizeWidget? bottom;
 
   @override
   State<ListScreen<T>> createState() => _ListScreenState<T>();
@@ -146,6 +150,7 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
       ...widget.actions,
     ],
     sidebar: widget.sidebar,
+    bottom: widget.bottom,
     body: Stack(
       fit: StackFit.expand,
       children: [

@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// The system's controls for the audio book loaded — the lock screen, the notification, media
-/// keys — through audio_service: their commands go to the [AudiobookPlayer], and what it plays
-/// shows in them.
+/// The system's controls for the audio book or the music queue loaded — the lock screen, the
+/// notification, media keys — through audio_service: their commands go to the [AudiobookPlayer],
+/// and what it plays shows in them.
 class AudiobookHandler extends BaseAudioHandler {
   AudiobookHandler({
     required this._player,
@@ -31,9 +33,9 @@ class AudiobookHandler extends BaseAudioHandler {
   final Future<Directory> Function() _folder;
   final DateTime Function() _clock;
 
-  /// The book whose cover was saved or is on its way, the file it is in once saved, and the
-  /// files saved so far, which name each one.
-  int? _coverOf;
+  /// The book or album whose cover was saved or is on its way, the file it is in once saved, and
+  /// the files saved so far, which name each one.
+  String? _coverOf;
   File? _cover;
   var _saved = 0;
   var _saving = Future<void>.value();
@@ -61,9 +63,12 @@ class AudiobookHandler extends BaseAudioHandler {
   @override
   Future<void> fastForward() => _player.skip(forwardStep);
 
-  /// Goes to the next chapter's start; from the last, nowhere.
+  /// Goes to the next chapter's start, or the queue's next track; from the last, nowhere.
   @override
   Future<void> skipToNext() async {
+    if (_player.queue != null) {
+      return _player.next();
+    }
     final at = _player.position;
     final next = _player.chapters.where((chapter) => chapter.start > at);
     if (next.firstOrNull case final chapter?) {
@@ -72,9 +77,12 @@ class AudiobookHandler extends BaseAudioHandler {
   }
 
   /// Goes to the start of the chapter playing, or within [restartAfter] of it to the start of the
-  /// one before; without one, to the book's start.
+  /// one before; without one, to the book's start. In a queue, as [AudiobookPlayer.previous].
   @override
   Future<void> skipToPrevious() {
+    if (_player.queue != null) {
+      return _player.previous();
+    }
     final before = _player.position - restartAfter;
     final chapter = _player.chapters
         .where((chapter) => chapter.start <= before)
@@ -98,10 +106,12 @@ class AudiobookHandler extends BaseAudioHandler {
 
   PlaybackState _state() {
     final player = _player;
-    final shown = player.book != null;
+    final shown = player.loaded;
+    final queued = player.queue != null;
     final chapters = player.chapters.isNotEmpty;
-    // The compact notification keeps back, play and forward, after Previous where it shows.
-    final first = chapters ? 1 : 0;
+    // The compact notification keeps back, play and forward, after Previous where it shows; a
+    // queue's are Previous, play and Next.
+    final first = chapters && !queued ? 1 : 0;
     return PlaybackState(
       processingState: switch (player) {
         _ when !shown => AudioProcessingState.idle,
@@ -113,7 +123,11 @@ class AudiobookHandler extends BaseAudioHandler {
       },
       playing: player.playing,
       controls: [
-        if (shown) ...[
+        if (queued) ...[
+          MediaControl.skipToPrevious,
+          if (player.playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ] else if (shown) ...[
           if (chapters) MediaControl.skipToPrevious,
           MediaControl.rewind,
           if (player.playing) MediaControl.pause else MediaControl.play,
@@ -148,23 +162,51 @@ class AudiobookHandler extends BaseAudioHandler {
 
   void _publishItem() {
     final book = _player.book;
-    if (book == null) {
+    final track = _player.track;
+    final String coverOf;
+    final Future<List<int>> Function() coverBytes;
+    if (book != null) {
+      coverOf = 'book ${book.id}';
+      coverBytes = () => _bookCover(book);
+    } else if (track != null) {
+      coverOf = 'album ${track.albumId}';
+      coverBytes = () => _albumCover(track.albumId);
+    } else {
       return;
     }
-    if (book.id != _coverOf) {
-      _coverOf = book.id;
+    if (coverOf != _coverOf) {
+      _coverOf = coverOf;
       final before = _cover;
       _cover = null;
-      _saving = Future.wait([_saving, _saveCover(book), _delete(before)]);
+      _saving = Future.wait([
+        _saving,
+        _saveCover(coverOf, coverBytes),
+        _delete(before),
+      ]);
     }
-    final item = MediaItem(
-      id: '${book.id}',
-      title: book.shownTitle,
-      artist: book.author,
-      album: book.seriesName,
-      duration: _player.length,
-      artUri: _cover?.uri,
-    );
+    final item = switch ((book, track)) {
+      (final book?, _) => MediaItem(
+        id: '${book.id}',
+        title: book.shownTitle,
+        artist: book.author,
+        album: book.seriesName,
+        duration: _player.length,
+        artUri: _cover?.uri,
+      ),
+      (_, final track?) => MediaItem(
+        id: 'track ${track.id}',
+        title: track.title,
+        artist: track.artists.isEmpty
+            ? null
+            : track.artists.map((artist) => artist.name).join(', '),
+        duration: _player.length,
+        artUri: _cover?.uri,
+      ),
+      _ => null,
+    };
+    if (item == null) {
+      return;
+    }
     // A media item equals any other with its id.
     if (mediaItem.value case final last?
         when last.id == item.id &&
@@ -178,29 +220,48 @@ class AudiobookHandler extends BaseAudioHandler {
     mediaItem.add(item);
   }
 
-  /// Saves [book]'s cover — a downloaded book's from the device — to a file of its own for the
-  /// system's controls, which can't send the sign-in for it; a book without one shows none.
-  Future<void> _saveCover(Book book) async {
+  /// [book]'s cover: a downloaded book's from the device.
+  Future<List<int>> _bookCover(Book book) async =>
+      await _player.downloads?.stored(book.id)?.cover?.readAsBytes() ??
+      await _player.session.authorized(
+        (api, sessionToken) => api.getBytes(
+          coverPath(CoverKind.book, book.id),
+          bearer: sessionToken,
+        ),
+      );
+
+  /// Album [albumId]'s cover: a downloaded album's from the device.
+  Future<List<int>> _albumCover(int albumId) async =>
+      await _player.downloads
+          ?.storedMusic((kind: MusicListKind.album, id: albumId))
+          ?.cover
+          ?.readAsBytes() ??
+      await _player.session.authorized(
+        (api, sessionToken) => api.getBytes(
+          MusicApi.albumCoverPath(albumId),
+          bearer: sessionToken,
+        ),
+      );
+
+  /// Saves the cover [bytes] gives, of [coverOf], to a file of its own for the system's controls,
+  /// which can't send the sign-in for it; one without a cover shows none.
+  Future<void> _saveCover(
+    String coverOf,
+    Future<List<int>> Function() bytes,
+  ) async {
     final File file;
     try {
-      final List<int> bytes =
-          await _player.downloads?.stored(book.id)?.cover?.readAsBytes() ??
-          await _player.session.authorized(
-            (api, sessionToken) => api.getBytes(
-              coverPath(CoverKind.book, book.id),
-              bearer: sessionToken,
-            ),
-          );
+      final cover = await bytes();
       final folder = await _folder();
       // A new name each time: Android keeps the picture it read from a path.
       file = File(
         '${folder.path}${Platform.pathSeparator}audiobook-cover-${++_saved}',
       );
-      await file.writeAsBytes(bytes, flush: true);
+      await file.writeAsBytes(cover, flush: true);
     } on Exception {
       return;
     }
-    if (_coverOf == book.id) {
+    if (_coverOf == coverOf) {
       _cover = file;
       _publishItem();
     } else {

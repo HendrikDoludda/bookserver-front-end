@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/json_file.dart';
 import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -10,7 +11,8 @@ import 'package:path_provider/path_provider.dart';
 enum Handedness { left, right }
 
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
-/// book's text, the order its lists come in and which way — a media library's too — the player's
+/// book's text, the order its lists come in and which way — a media library's and a music
+/// library's too — the player's
 /// sound level, an audio book's speed, whether pages show two side by side, whose libraries are
 /// hidden — outside the session record, so it outlasts signing out and changing servers.
 @immutable
@@ -24,6 +26,10 @@ class Preferences {
     this._bookDirection,
     this.mediaOrder = MediaOrder.name,
     this._mediaDescending,
+    this.artistOrder = ArtistOrder.name,
+    this._artistDirection,
+    this.albumOrder = AlbumOrder.title,
+    this._albumDirection,
     this.videoVolume = 1,
     this.audiobookSpeed = 100,
     this.doublePages = false,
@@ -54,6 +60,10 @@ class Preferences {
         BookOrder.readingOrder;
     final mediaOrder =
         MediaOrder.values.asNameMap()[json['mediaOrder']] ?? MediaOrder.name;
+    final artistOrder =
+        ArtistOrder.values.asNameMap()[json['artistOrder']] ?? ArtistOrder.name;
+    final albumOrder =
+        AlbumOrder.values.asNameMap()[json['albumOrder']] ?? AlbumOrder.title;
     return Preferences(
       handedness: switch (json['handedness']) {
         'left' => Handedness.left,
@@ -76,6 +86,10 @@ class Preferences {
         final bool descending => descending,
         _ => mediaOrder.startsDescending,
       },
+      artistOrder: artistOrder,
+      artistDirection: directions[json['artistDirection']] ?? artistOrder.start,
+      albumOrder: albumOrder,
+      albumDirection: directions[json['albumDirection']] ?? albumOrder.start,
       videoVolume: switch (json['videoVolume']) {
         final num volume when volume >= 0 && volume <= 1 => volume.toDouble(),
         _ => 1,
@@ -143,6 +157,22 @@ class Preferences {
   /// Whether [mediaOrder] runs from the end: the way it starts, unless set.
   bool get mediaDescending => _mediaDescending ?? mediaOrder.startsDescending;
 
+  /// The order every music library's artists come in.
+  final ArtistOrder artistOrder;
+
+  final SortDirection? _artistDirection;
+
+  /// Which way [artistOrder] runs: the way it starts, unless set.
+  SortDirection get artistDirection => _artistDirection ?? artistOrder.start;
+
+  /// The order every music library's albums come in.
+  final AlbumOrder albumOrder;
+
+  final SortDirection? _albumDirection;
+
+  /// Which way [albumOrder] runs: the way it starts, unless set.
+  SortDirection get albumDirection => _albumDirection ?? albumOrder.start;
+
   /// The player's sound level, from 0 to 1.
   final double videoVolume;
 
@@ -169,6 +199,10 @@ class Preferences {
     SortDirection? bookDirection,
     MediaOrder? mediaOrder,
     bool? mediaDescending,
+    ArtistOrder? artistOrder,
+    SortDirection? artistDirection,
+    AlbumOrder? albumOrder,
+    SortDirection? albumDirection,
     double? videoVolume,
     int? audiobookSpeed,
     bool? doublePages,
@@ -183,6 +217,10 @@ class Preferences {
     bookDirection: bookDirection ?? _bookDirection,
     mediaOrder: mediaOrder ?? this.mediaOrder,
     mediaDescending: mediaDescending ?? _mediaDescending,
+    artistOrder: artistOrder ?? this.artistOrder,
+    artistDirection: artistDirection ?? _artistDirection,
+    albumOrder: albumOrder ?? this.albumOrder,
+    albumDirection: albumDirection ?? _albumDirection,
     videoVolume: videoVolume ?? this.videoVolume,
     audiobookSpeed: audiobookSpeed ?? this.audiobookSpeed,
     doublePages: doublePages ?? this.doublePages,
@@ -199,6 +237,10 @@ class Preferences {
     'bookDirection': bookDirection.name,
     'mediaOrder': mediaOrder.name,
     'mediaDescending': mediaDescending,
+    'artistOrder': artistOrder.name,
+    'artistDirection': artistDirection.name,
+    'albumOrder': albumOrder.name,
+    'albumDirection': albumDirection.name,
     'videoVolume': videoVolume,
     'audiobookSpeed': audiobookSpeed,
     'doublePages': doublePages,
@@ -217,6 +259,10 @@ class Preferences {
       other.bookDirection == bookDirection &&
       other.mediaOrder == mediaOrder &&
       other.mediaDescending == mediaDescending &&
+      other.artistOrder == artistOrder &&
+      other.artistDirection == artistDirection &&
+      other.albumOrder == albumOrder &&
+      other.albumDirection == albumDirection &&
       other.videoVolume == videoVolume &&
       other.audiobookSpeed == audiobookSpeed &&
       other.doublePages == doublePages &&
@@ -233,6 +279,10 @@ class Preferences {
     bookDirection,
     mediaOrder,
     mediaDescending,
+    artistOrder,
+    artistDirection,
+    albumOrder,
+    albumDirection,
     videoVolume,
     audiobookSpeed,
     doublePages,
@@ -327,6 +377,22 @@ class PreferencesController extends ChangeNotifier {
 
   Future<void> setMediaDescending(bool descending) =>
       _change(_preferences.copyWith(mediaDescending: descending));
+
+  /// Sets the music libraries' artists' order, running the way it starts.
+  Future<void> setArtistOrder(ArtistOrder order) => _change(
+    _preferences.copyWith(artistOrder: order, artistDirection: order.start),
+  );
+
+  Future<void> setArtistDirection(SortDirection direction) =>
+      _change(_preferences.copyWith(artistDirection: direction));
+
+  /// Sets the music libraries' albums' order, running the way it starts.
+  Future<void> setAlbumOrder(AlbumOrder order) => _change(
+    _preferences.copyWith(albumOrder: order, albumDirection: order.start),
+  );
+
+  Future<void> setAlbumDirection(SortDirection direction) =>
+      _change(_preferences.copyWith(albumDirection: direction));
 
   /// Sets the player's sound level, from 0 to 1.
   Future<void> setVideoVolume(double volume) =>

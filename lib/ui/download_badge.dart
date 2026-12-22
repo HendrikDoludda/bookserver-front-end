@@ -3,27 +3,39 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Where a book's download stands, as a mark for its cover: downloaded, waiting, running with how
-/// much has arrived, or failed; nothing for a book not downloaded. A series' mark stands for its
-/// books: the one running or waiting, else downloaded while one is, else a failure.
+/// Where a book's, an album's or a playlist's download stands, as a mark for its cover:
+/// downloaded, waiting, running with how much has arrived, or failed; nothing for one not
+/// downloaded. A series' mark stands for its books: the one running or waiting, else downloaded
+/// while one is, else a failure.
 class DownloadBadge extends StatelessWidget {
   /// The mark of the book [bookId].
   const DownloadBadge.book({
     super.key,
     required this.downloads,
     required int this._bookId,
-  }) : _seriesId = null;
+  }) : _seriesId = null,
+       _music = null;
 
   /// The mark of the series [seriesId].
   const DownloadBadge.series({
     super.key,
     required this.downloads,
     required int this._seriesId,
-  }) : _bookId = null;
+  }) : _bookId = null,
+       _music = null;
+
+  /// The mark of the album or playlist [music].
+  const DownloadBadge.music({
+    super.key,
+    required this.downloads,
+    required MusicListKey this._music,
+  }) : _bookId = null,
+       _seriesId = null;
 
   final DownloadsController downloads;
   final int? _bookId;
   final int? _seriesId;
+  final MusicListKey? _music;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -35,6 +47,15 @@ class DownloadBadge extends StatelessWidget {
   );
 
   _State? _state() {
+    if (_music case final music?) {
+      if (downloads.storedMusic(music) != null) {
+        return const _State.downloaded();
+      }
+      return switch (downloads.musicJobOf(music)) {
+        null => null,
+        final job => _State.of(job),
+      };
+    }
     if (_bookId case final bookId?) {
       if (downloads.stored(bookId) != null) {
         return const _State.downloaded();
@@ -71,7 +92,7 @@ class _State {
 
   const _State.downloaded() : phase = null, percent = null;
 
-  _State.of(DownloadJob job) : phase = job.phase, percent = job.percent;
+  _State.of(DownloadTask job) : phase = job.phase, percent = job.percent;
 
   final DownloadPhase? phase;
   final int? percent;

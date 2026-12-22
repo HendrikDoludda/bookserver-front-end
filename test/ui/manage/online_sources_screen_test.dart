@@ -17,7 +17,8 @@ void main() {
     english = await Catalog.loadBuiltInEnglish();
   });
 
-  /// Starts the app signed in as an admin and opens Manage's list of online sources.
+  /// Starts the app signed in as an admin, knowing the server's modules, and opens Manage's list
+  /// of online sources.
   Future<void> openSources(WidgetTester tester, ManageServer server) async {
     await pumpApp(
       tester,
@@ -25,6 +26,7 @@ void main() {
       store: signedInStore(),
       server: server.fake,
       followAccount: true,
+      followModules: true,
     );
     await tester.pumpAndSettle();
     await chooseInUserMenu(tester, english, 'menu.manage');
@@ -415,4 +417,136 @@ void main() {
       expect(opened, [Uri.parse('https://comicvine.gamespot.com/api/')]);
     },
   );
+
+  group('MusicBrainz', () {
+    const booksOff = {'books': false, 'music': true, 'video': true};
+
+    Finder musicBrainzSays(String text) => rowSays('MusicBrainz', text);
+
+    Finder fetchTile() =>
+        find.widgetWithText(ListTile, english.text('music.fetch_details'));
+
+    testWidgets('with books off, Manage lists the contact and MusicBrainz alone; its pass starts, shows how '
+        'far it got, and how it ended', (tester) async {
+      final server = ManageServer(
+        modules: booksOff,
+        appContact: 'admin@example.com',
+      );
+      await openSources(tester, server);
+
+      expect(
+        find.text(english.text('manage.contact')),
+        findsOneWidget,
+        reason: 'the contact is reachable without books',
+      );
+      expect(row('AniList'), findsNothing);
+      expect(
+        server.fake.requests.where(
+          (request) => request.url.path == '/api/v1/metadata/providers',
+        ),
+        isEmpty,
+      );
+      expect(
+        musicBrainzSays(
+          english.text('manage.source_types', {
+            'types': english.text('manage.type_music'),
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(musicBrainzSays(english.text('music.pass_idle')), findsOneWidget);
+
+      await tester.tap(fetchTile());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('music.fetch_details_started')),
+        findsOneWidget,
+      );
+      expect(
+        musicBrainzSays(
+          english.text('music.pass_progress', {'done': '0', 'albums': '3'}),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<ListTile>(fetchTile()).enabled, isFalse);
+
+      server.albumPass = {
+        'current': null,
+        'last': finishedAlbumPassJson('completed', matched: 2, unmatched: 1),
+      };
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(
+        musicBrainzSays(english.text('music.pass_completed')),
+        findsOneWidget,
+      );
+      expect(
+        musicBrainzSays(
+          english.text('music.pass_counts', {
+            'matched': '2',
+            'unmatched': '1',
+            'failed': '0',
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<ListTile>(fetchTile()).enabled, isTrue);
+    });
+
+    testWidgets('a pass stopped by MusicBrainz says so', (tester) async {
+      await openSources(
+        tester,
+        ManageServer(
+          albumPass: {
+            'current': null,
+            'last': finishedAlbumPassJson(
+              'provider_unavailable',
+              matched: 1,
+              failed: 6,
+            ),
+          },
+        ),
+      );
+
+      expect(row('AniList'), findsOneWidget, reason: 'books is on');
+      await tester.scrollUntilVisible(fetchTile(), 200);
+      expect(
+        musicBrainzSays(english.text('music.pass_provider_unavailable')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('without a contact, starting the pass says one is needed', (
+      tester,
+    ) async {
+      await openSources(tester, ManageServer(modules: booksOff));
+
+      await tester.tap(fetchTile());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(english.text('errors.metadata_contact_missing')),
+        findsOneWidget,
+      );
+      expect(musicBrainzSays(english.text('music.pass_idle')), findsOneWidget);
+    });
+
+    testWidgets('with music off, MusicBrainz is not listed', (tester) async {
+      final server = ManageServer(
+        modules: const {'books': true, 'music': false, 'video': true},
+      );
+      await openSources(tester, server);
+
+      expect(row('AniList'), findsOneWidget);
+      expect(row('MusicBrainz'), findsNothing);
+      expect(
+        server.fake.requests.where(
+          (request) => request.url.path.startsWith('/api/v1/music/'),
+        ),
+        isEmpty,
+      );
+    });
+  });
 }

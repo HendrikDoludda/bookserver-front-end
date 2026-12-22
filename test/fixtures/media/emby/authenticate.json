@@ -15,7 +15,7 @@
       "IsMuted": false,
       "IsPaused": false,
       "PlaybackRate": 1,
-      "RepeatMode": "RepeatNone",
+      "QueueRepeat": "RepeatNone",
       "Shuffle": false,
       "SleepTimerMode": "None",
       "SubtitleOffset": 0

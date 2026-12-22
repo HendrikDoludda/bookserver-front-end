@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/loopback_proxy.dart';
+import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -113,10 +115,12 @@ const forwardStep = Duration(seconds: 30);
 /// [name]; null for one its file leaves unnamed.
 typedef BookChapter = ({int number, Duration start, String? name});
 
-/// The audio book loaded, one for the whole app: its tracks as one timeline, from the first track's
-/// start to the last one's end, with its chapters on it. It plays at the speed the preferences
-/// keep, its sleep timer pauses it, and the user's place in it is saved on the server. A book kept
-/// on the device plays from its files, its place kept there as well.
+/// The audio book or the music queue loaded, one for the whole app; opening one unloads the other.
+/// A book's tracks are one timeline, from the first track's start to the last one's end, with its
+/// chapters on it: it plays at the speed the preferences keep, and the user's place in it is saved
+/// on the server. A book kept on the device plays from its files, its place kept there as well. A
+/// queue's tracks each have their own timeline: it plays at the normal speed, shuffled or repeated
+/// as chosen, and saves no place. The sleep timer pauses either.
 class AudiobookPlayer extends ChangeNotifier {
   AudiobookPlayer({
     required this.session,
@@ -124,7 +128,8 @@ class AudiobookPlayer extends ChangeNotifier {
     required this._focus,
     required this._preferences,
     this.downloads,
-  }) {
+    math.Random? random,
+  }) : _random = random ?? math.Random() {
     _engine.status.addListener(_engineChanged);
     _lost = _focus.lost.listen((_) => unawaited(pause()));
     _preferences.addListener(_preferencesChanged);
@@ -137,6 +142,9 @@ class AudiobookPlayer extends ChangeNotifier {
   // Short enough that the fade's steps aren't heard.
   static const _sleepTick = Duration(milliseconds: 250);
 
+  /// How far into a track Previous goes back to its start, not to the track before.
+  static const restartAfter = Duration(seconds: 3);
+
   /// How often the place is saved while the book plays.
   static const saveEvery = Duration(seconds: 15);
 
@@ -148,6 +156,18 @@ class AudiobookPlayer extends ChangeNotifier {
   final AudioFocus _focus;
   final PreferencesController _preferences;
   late final StreamSubscription<void> _lost;
+
+  /// What a queue shuffles with.
+  final math.Random _random;
+
+  /// The music queue loaded; null while a book is, or nothing.
+  MusicQueue? _queue;
+
+  /// The entry of the queue whose end the sleep timer waits for.
+  QueueEntry? _sleepEntry;
+
+  /// The queue's list is opened in the engine again: its reports until then are the list before.
+  var _reopening = false;
 
   /// The speed and the sound level the engine was last given.
   var _rate = 1.0;
@@ -190,8 +210,17 @@ class AudiobookPlayer extends ChangeNotifier {
   var _opens = 0;
   var _disposed = false;
 
-  /// The book loaded; null before the first.
+  /// The book loaded; null before the first, and while a queue is.
   Book? get book => _book;
+
+  /// The music queue loaded; null while a book is, or nothing.
+  MusicQueue? get queue => _queue;
+
+  /// The queue's track playing; null without a queue.
+  MusicTrack? get track => _queue?.current.track;
+
+  /// Whether a book or a queue is loaded.
+  bool get loaded => _book != null || _queue != null;
 
   /// Its tracks are on their way.
   bool get loading => _loading;
@@ -211,6 +240,9 @@ class AudiobookPlayer extends ChangeNotifier {
 
   /// Where it is: the tracks' before the one playing added up, then the place in that one.
   Duration get position {
+    if (_queue != null) {
+      return _status.position;
+    }
     if (_tracks == null) {
       return Duration.zero;
     }
@@ -218,8 +250,17 @@ class AudiobookPlayer extends ChangeNotifier {
     return _starts[status.track.clamp(0, _starts.length - 1)] + status.position;
   }
 
-  /// Its tracks' lengths added up — those known — and null while none is.
-  Duration? get length => _starts.last > Duration.zero ? _starts.last : null;
+  /// Its tracks' lengths added up — those known — and null while none is; a queue's track's own.
+  Duration? get length {
+    if (_queue case final queue?) {
+      return _status.length ??
+          switch (queue.current.track.durationMs) {
+            final ms? => Duration(milliseconds: ms),
+            null => null,
+          };
+    }
+    return _starts.last > Duration.zero ? _starts.last : null;
+  }
 
   /// Its chapters, in its order.
   List<BookChapter> get chapters => _chapters;
@@ -227,8 +268,9 @@ class AudiobookPlayer extends ChangeNotifier {
   /// How long the sleep timer lets the book play on; null unless it counts time.
   Duration? get sleepLeft => _sleepLeft;
 
-  /// The sleep timer pauses the book at the end of the chapter playing.
-  bool get sleepsAtChapterEnd => _sleepChapter != null;
+  /// The sleep timer pauses the book at the end of the chapter playing, or the queue at the end
+  /// of the track playing.
+  bool get sleepsAtChapterEnd => _sleepChapter != null || _sleepEntry != null;
 
   /// The chapter it is in: the last to start at or before [position]; null before the first.
   BookChapter? get chapter {
@@ -246,6 +288,7 @@ class AudiobookPlayer extends ChangeNotifier {
     if (_book?.id == book.id && !failed) {
       return;
     }
+    _leaveQueue();
     _stopSaving();
     if (_sleepChapter != null) {
       _sleepChapter = null;
@@ -258,6 +301,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _measure();
     _loading = true;
     _failed = false;
+    _applyRate();
     notifyListeners();
     try {
       final stored = switch (downloads?.stored(book.id)) {
@@ -326,7 +370,7 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   Future<void> play() async {
-    if (_tracks == null) {
+    if (_tracks == null && _queue == null) {
       return;
     }
     await _focus.take();
@@ -335,11 +379,13 @@ class AudiobookPlayer extends ChangeNotifier {
 
   Future<void> pause() => _engine.pause();
 
-  /// Saves the place, stops the book and unloads it, its sleep timer off: no book is loaded after.
+  /// Saves the place, stops the book or the queue and unloads it, its sleep timer off: nothing is
+  /// loaded after.
   Future<void> close() async {
-    if (_book == null) {
+    if (!loaded) {
       return;
     }
+    _queue = null;
     _stopSaving();
     _opens++;
     _book = null;
@@ -354,8 +400,16 @@ class AudiobookPlayer extends ChangeNotifier {
     await _engine.stop();
   }
 
-  /// Goes to [to] in the whole book, held within it.
+  /// Goes to [to] in the whole book, held within it; in a queue, in the track playing.
   Future<void> seek(Duration to) async {
+    if (_queue case final queue?) {
+      final end = length;
+      final at = to < Duration.zero
+          ? Duration.zero
+          : (end != null && to > end ? end : to);
+      await _engine.seek(queue.index, at);
+      return;
+    }
     if (_tracks == null) {
       return;
     }
@@ -434,6 +488,13 @@ class AudiobookPlayer extends ChangeNotifier {
   /// sound fading out over the [sleepFade] before; in place of a sleep timer set before. A seek
   /// makes it wait for the end of the chapter it lands in. Does nothing before the tracks load.
   void sleepAtChapterEnd() {
+    if (_queue case final queue?) {
+      _clearSleep();
+      _setVolume(1);
+      _sleepEntry = queue.current;
+      notifyListeners();
+      return;
+    }
     if (_tracks == null) {
       return;
     }
@@ -489,6 +550,14 @@ class AudiobookPlayer extends ChangeNotifier {
   /// Fades the sound toward the end of the chapter the sleep timer waits for, and pauses once
   /// the place crosses it.
   void _followChapterEnd() {
+    if (_queue case final queue? when _sleepEntry != null) {
+      if (identical(queue.current, _sleepEntry)) {
+        if (length case final end?) {
+          _fadeFor(end - position);
+        }
+      }
+      return;
+    }
     final end = _sleepEnd;
     if (end == null) {
       return;
@@ -522,6 +591,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _sleepTicks = null;
     _sleepLeft = null;
     _sleepChapter = null;
+    _sleepEntry = null;
   }
 
   void _setVolume(double volume) {
@@ -532,12 +602,23 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   void _preferencesChanged() {
-    final rate = _preferences.preferences.audiobookSpeed / 100;
-    if (rate != _rate) {
-      _rate = rate;
-      unawaited(_engine.setRate(rate));
+    if (_applyRate()) {
       notifyListeners();
     }
+  }
+
+  /// Gives the engine the speed of what is loaded: a book's from the preferences, a queue's the
+  /// normal one. Answers whether it changed.
+  bool _applyRate() {
+    final rate = _queue != null
+        ? 1.0
+        : _preferences.preferences.audiobookSpeed / 100;
+    if (rate == _rate) {
+      return false;
+    }
+    _rate = rate;
+    unawaited(_engine.setRate(rate));
+    return true;
   }
 
   /// Goes [by] forward, or back when negative, held within the book.
@@ -577,6 +658,15 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   void _engineChanged() {
+    if (_queue != null) {
+      _followQueue();
+      _followChapterEnd();
+      if (_sleepLeft != null && _status.playing != (_sleepTicks != null)) {
+        _countSleep();
+      }
+      notifyListeners();
+      return;
+    }
     final status = _status;
     if (status.length case final length?
         when status.track < _lengths.length && _lengths[status.track] == null) {
@@ -590,6 +680,244 @@ class AudiobookPlayer extends ChangeNotifier {
     _lastPosition = position;
     _savePlace();
     notifyListeners();
+  }
+
+  /// Loads [tracks] as the queue, in place of the book or queue loaded, and plays it from the one
+  /// at [start] — shuffled, that one first, with [shuffle]. Without a [start], from the first, or
+  /// shuffled from any.
+  Future<void> playTracks(
+    List<MusicTrack> tracks, {
+    int? start,
+    bool shuffle = false,
+  }) async {
+    if (tracks.isEmpty) {
+      return;
+    }
+    final first = start ?? (shuffle ? _random.nextInt(tracks.length) : 0);
+    final queue = MusicQueue(tracks, start: first, random: _random)
+      ..shuffle(on: shuffle);
+    _stopSaving();
+    // A sleep timer waiting for an end ends with what it was set in; one counting time counts on.
+    if (_sleepChapter != null || _sleepEntry != null) {
+      _sleepChapter = null;
+      _sleepEntry = null;
+      _setVolume(1);
+    }
+    _book = null;
+    _tracks = null;
+    _lengths = [];
+    _measure();
+    _queue = queue;
+    final opens = ++_opens;
+    _loading = true;
+    _failed = false;
+    _applyRate();
+    notifyListeners();
+    try {
+      await _openQueue(queue, Duration.zero);
+      if (opens == _opens && !_disposed) {
+        _loading = false;
+        await play();
+      }
+    } on Exception {
+      if (opens == _opens && !_disposed) {
+        _failed = true;
+      }
+    } finally {
+      if (opens == _opens && !_disposed) {
+        _loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Puts [tracks] right after the queue's track playing; without a queue, plays them as one.
+  Future<void> playNext(List<MusicTrack> tracks) =>
+      _changeQueue(tracks, (queue) => queue.playNext(tracks));
+
+  /// Puts [tracks] at the queue's end; without a queue, plays them as one.
+  Future<void> addToQueue(List<MusicTrack> tracks) =>
+      _changeQueue(tracks, (queue) => queue.add(tracks));
+
+  /// Takes [entry], one coming up, out of the queue.
+  Future<void> removeFromQueue(QueueEntry entry) async {
+    final queue = _queue;
+    if (queue == null) {
+      return;
+    }
+    queue.remove(entry);
+    await _reopen(queue);
+  }
+
+  Future<void> _changeQueue(
+    List<MusicTrack> tracks,
+    void Function(MusicQueue queue) change,
+  ) async {
+    final queue = _queue;
+    if (queue == null) {
+      await playTracks(tracks);
+      return;
+    }
+    if (tracks.isEmpty) {
+      return;
+    }
+    change(queue);
+    await _reopen(queue);
+  }
+
+  /// Shuffles the queue's tracks but the one playing, or puts their order back; the track plays on.
+  Future<void> setShuffle({required bool on}) async {
+    final queue = _queue;
+    if (queue == null || queue.shuffled == on) {
+      return;
+    }
+    queue.shuffle(on: on);
+    await _reopen(queue);
+  }
+
+  void setRepeat(QueueRepeat repeat) {
+    final queue = _queue;
+    if (queue == null || queue.repeat == repeat) {
+      return;
+    }
+    queue.repeat = repeat;
+    notifyListeners();
+  }
+
+  /// Goes to the queue's next track; after the last, to the first while it repeats all.
+  Future<void> next() async {
+    if (_queue?.nextIndex case final next?) {
+      await playEntry(next);
+    }
+  }
+
+  /// Goes to the start of the track playing, or within [restartAfter] of it to the track before —
+  /// before the first, to the last while the queue repeats all, else to the first's start.
+  Future<void> previous() async {
+    final queue = _queue;
+    if (queue == null) {
+      return;
+    }
+    final before = queue.previousIndex;
+    if (position > restartAfter || before == null) {
+      await _engine.seek(queue.index, Duration.zero);
+      return;
+    }
+    await playEntry(before);
+  }
+
+  /// Plays the queue's entry at [index] of its entries from its start.
+  Future<void> playEntry(int index) async {
+    final queue = _queue;
+    if (queue == null) {
+      return;
+    }
+    final ended = _status.completed;
+    queue.moveTo(index);
+    notifyListeners();
+    await _engine.seek(index, Duration.zero);
+    if (ended || !playing) {
+      await play();
+    }
+  }
+
+  /// Opens [queue]'s entries in the engine as one list, at [start] into the one playing: from the
+  /// device while a downloaded album or playlist holds every one of them, else from the server.
+  Future<void> _openQueue(MusicQueue queue, Duration start) {
+    final files = [
+      for (final entry in queue.entries) downloads?.storedTrack(entry.track.id),
+    ];
+    // The engine takes one list from one place: a single track missing plays them all from the
+    // server.
+    final stored = files.every((file) => file != null);
+    return _engine.open(
+      stored
+          ? [for (final file in files) file!.path]
+          : [
+              for (final entry in queue.entries)
+                MusicApi.trackFilePath(entry.track.id),
+            ],
+      stored ? null : _fetch,
+      track: queue.index,
+      start: start,
+    );
+  }
+
+  /// Opens [queue]'s list again after a change to its order, at the place in the track playing,
+  /// playing on if it played.
+  Future<void> _reopen(MusicQueue queue) async {
+    final wasPlaying = playing;
+    final at = _status.position;
+    _reopening = true;
+    try {
+      await _openQueue(queue, at);
+    } finally {
+      _reopening = false;
+    }
+    if (wasPlaying && identical(queue, _queue)) {
+      await play();
+    }
+    notifyListeners();
+  }
+
+  /// Follows the engine through the queue: a track it went on to by itself becomes the one
+  /// playing — unless the queue repeats one, which plays the track that ended again — and at the
+  /// last track's end the queue starts over while it repeats. The sleep timer waiting for a
+  /// track's end pauses there.
+  void _followQueue() {
+    final queue = _queue;
+    if (queue == null || _loading || _reopening) {
+      return;
+    }
+    final status = _status;
+    final ended = queue.current;
+    final sleeps = identical(_sleepEntry, ended);
+    if (status.track != queue.index && status.track < queue.entries.length) {
+      if (queue.repeat == QueueRepeat.one && !sleeps) {
+        unawaited(_engine.seek(queue.index, Duration.zero));
+        return;
+      }
+      queue.moveTo(status.track);
+      if (sleeps) {
+        unawaited(_fallAsleep());
+      }
+      return;
+    }
+    if (!status.completed) {
+      return;
+    }
+    if (sleeps) {
+      _clearSleep();
+      _setVolume(1);
+      return;
+    }
+    switch (queue.repeat) {
+      case QueueRepeat.off:
+        return;
+      case QueueRepeat.one:
+        unawaited(_playAgain(queue.index));
+      case QueueRepeat.all:
+        queue.moveTo(0);
+        unawaited(_playAgain(0));
+    }
+  }
+
+  /// Plays the queue's entry at [index] from its start, after the list played to its end.
+  Future<void> _playAgain(int index) async {
+    await _engine.seek(index, Duration.zero);
+    await play();
+  }
+
+  /// Unloads the queue, for a book to take its place.
+  void _leaveQueue() {
+    if (_queue == null) {
+      return;
+    }
+    _queue = null;
+    if (_sleepEntry != null) {
+      _sleepEntry = null;
+      _setVolume(1);
+    }
   }
 
   Future<http.StreamedResponse> _fetch(

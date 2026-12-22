@@ -184,6 +184,11 @@ class _PlayedToEnd implements ValueListenable<bool> {
   void removeListener(VoidCallback listener) => player.removeListener(listener);
 }
 
+/// The text key of the sleep timer's choice that waits for an end: the track's in a queue, the
+/// chapter's in a book.
+String sleepAtEndKey(AudiobookPlayer player) =>
+    player.queue != null ? 'music.sleep_track_end' : 'player.sleep_chapter_end';
+
 /// [chapter]'s name, or its number for one its file leaves unnamed.
 String chapterName(BuildContext context, BookChapter chapter) =>
     chapter.name ??
@@ -333,7 +338,8 @@ class AudiobookSpeed extends StatelessWidget {
 }
 
 /// The sleep timer's choices — off, a time, or the end of the chapter playing in a book with
-/// chapters — the one set marked; choosing one sets it and closes the list.
+/// chapters, or of the track playing in a queue — the one set marked; choosing one sets it and
+/// closes the list.
 class AudiobookSleep extends StatelessWidget {
   const AudiobookSleep({super.key, required this.player});
 
@@ -368,9 +374,9 @@ class AudiobookSleep extends StatelessWidget {
             onTap: () =>
                 choose(() => player.sleepAfter(Duration(minutes: time))),
           ),
-        if (player.chapters.isNotEmpty)
+        if (player.chapters.isNotEmpty || player.queue != null)
           ListTile(
-            title: Text(context.t('player.sleep_chapter_end')),
+            title: Text(context.t(sleepAtEndKey(player))),
             selected: player.sleepsAtChapterEnd,
             onTap: () => choose(player.sleepAtChapterEnd),
           ),

@@ -7,6 +7,8 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/downloads_screen.dart';
+import 'package:bookserver/ui/modules_scope.dart';
+import 'package:bookserver/ui/music/playlists_screen.dart';
 import 'package:bookserver/ui/planned_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,13 +18,24 @@ import 'package:material_ui/material_ui.dart';
 enum Shortcut {
   continueReading,
   planToRead,
-  downloads;
+  downloads,
+  playlists;
+
+  /// The shortcuts shown, in their order: Playlists only while music is switched on.
+  static List<Shortcut> shownIn(BuildContext context) {
+    final modules = ModulesScope.of(context);
+    return [
+      for (final shortcut in values)
+        if (shortcut != playlists || modules.isOn('music')) shortcut,
+    ];
+  }
 
   /// What its card and its entry in the sidebar show.
   IconData get icon => switch (this) {
     Shortcut.continueReading => Icons.auto_stories,
     Shortcut.planToRead => Icons.bookmark,
     Shortcut.downloads => Icons.download_for_offline,
+    Shortcut.playlists => Icons.queue_music,
   };
 
   /// Its name, which its screen has as its title too.
@@ -30,6 +43,7 @@ enum Shortcut {
     Shortcut.continueReading => context.t('home.continue_reading'),
     Shortcut.planToRead => context.t('home.plan_to_read'),
     Shortcut.downloads => context.t('home.downloads'),
+    Shortcut.playlists => context.t('music.playlists'),
   };
 
   /// Its screen, with [libraries] in its sidebar.
@@ -61,6 +75,15 @@ enum Shortcut {
       libraries: libraries,
     ),
     Shortcut.downloads => DownloadsScreen(
+      session: session,
+      catalogs: catalogs,
+      account: account,
+      downloads: downloads,
+      audiobooks: audiobooks,
+      mediaServers: mediaServers,
+      libraries: libraries,
+    ),
+    Shortcut.playlists => PlaylistsScreen(
       session: session,
       catalogs: catalogs,
       account: account,

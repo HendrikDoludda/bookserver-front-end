@@ -120,18 +120,22 @@ void main() {
     },
   );
 
-  test("leaves out another module's library, which has no series count, but no entry without a name", () async {
+  test("keeps a music library, typed, and leaves out another module's, which has no series count, but no entry without a name", () async {
     final server = FakeServer(
       (_) async => jsonAnswer([
         {'id': 1, 'name': 'Manga', 'series_count': 2},
         {'id': 2, 'name': 'Albums', 'library_type': 'music'},
         {'id': 3, 'name': 'Comics', 'series_count': 0},
+        {'id': 4, 'name': 'Clips', 'library_type': 'video'},
       ]),
     );
 
     final libraries = await apiFor(server).libraries('session-1');
 
-    expect([for (final library in libraries) library.id], [1, 3]);
+    expect([for (final library in libraries) library.id], [1, 2, 3]);
+    expect(libraries[1].name, 'Albums');
+    expect(libraries[1].type, LibraryType.music);
+    expect(libraries[1].seriesCount, 0);
 
     final nameless = FakeServer(
       (_) async => jsonAnswer([

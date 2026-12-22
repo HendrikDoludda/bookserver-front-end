@@ -1,0 +1,183 @@
+import 'dart:async';
+
+import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/card_menu.dart';
+import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/music/playlist_dialogs.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A choice of a music menu after its own three, such as Download album: its text, and what it
+/// does.
+typedef MusicMenuItem = ({String label, VoidCallback onChosen});
+
+sealed class _Choice {
+  const _Choice();
+}
+
+final class _PlayNext extends _Choice {
+  const _PlayNext();
+}
+
+final class _AddToQueue extends _Choice {
+  const _AddToQueue();
+}
+
+final class _AddToPlaylist extends _Choice {
+  const _AddToPlaylist();
+}
+
+final class _More extends _Choice {
+  const _More(this.item);
+
+  final MusicMenuItem item;
+}
+
+/// Offers what can be done with some tracks — an album's, a playlist's or one — in a menu over
+/// [anchor], the card or the button that opened it: Play next, Add to queue and Add to playlist,
+/// each with the tracks [load] answers; then [more]. Tracks that don't load say why.
+Future<void> offerMusicMenu(
+  BuildContext anchor, {
+  required SessionController session,
+  required AudiobookPlayer player,
+  required Future<List<MusicTrack>> Function() load,
+  List<MusicMenuItem> more = const [],
+}) async {
+  final chosen = await showCardMenu<_Choice>(anchor, [
+    PopupMenuItem(
+      value: const _PlayNext(),
+      child: Text(anchor.t('music.play_next')),
+    ),
+    PopupMenuItem(
+      value: const _AddToQueue(),
+      child: Text(anchor.t('music.add_to_queue')),
+    ),
+    PopupMenuItem(
+      value: const _AddToPlaylist(),
+      child: Text(anchor.t('music.playlist_add_to')),
+    ),
+    for (final item in more)
+      PopupMenuItem(value: _More(item), child: Text(item.label)),
+  ]);
+  if (chosen == null || !anchor.mounted) {
+    return;
+  }
+  if (chosen case _More(:final item)) {
+    item.onChosen();
+    return;
+  }
+  // Taken before the wait: the card may be gone by the time the tracks fail to load.
+  final messenger = ScaffoldMessenger.of(anchor);
+  final catalog = CatalogScope.of(anchor);
+  final List<MusicTrack> tracks;
+  try {
+    tracks = await load();
+  } on Exception catch (error) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
+      );
+    return;
+  }
+  switch (chosen) {
+    case _PlayNext():
+      await player.playNext(tracks);
+    case _AddToQueue():
+      await player.addToQueue(tracks);
+    case _AddToPlaylist() when anchor.mounted:
+      await addToPlaylist(anchor, session, tracks);
+    case _AddToPlaylist() || _More():
+      return;
+  }
+}
+
+/// The download choices for the album or playlist [key] named [name]: Download — through
+/// [download] — while it is neither stored nor on its way, or its download failed; Cancel download
+/// while it is on its way; Delete download, after a question, once stored. None before the
+/// account's downloads are known.
+List<MusicMenuItem> musicDownloadItems(
+  BuildContext context, {
+  required DownloadsController downloads,
+  required MusicListKey key,
+  required String name,
+  required VoidCallback download,
+}) {
+  if (!downloads.ready) {
+    return const [];
+  }
+  final job = downloads.musicJobOf(key);
+  if (downloads.storedMusic(key) != null) {
+    return [
+      (
+        label: context.t('browse.download_delete'),
+        onChosen: () =>
+            unawaited(_deleteDownload(context, downloads, key, name)),
+      ),
+    ];
+  }
+  return [
+    if (job == null || job.phase == DownloadPhase.failed)
+      (
+        label: context.t(switch (key.kind) {
+          MusicListKind.album => 'music.download_album',
+          MusicListKind.playlist => 'music.download_playlist',
+        }),
+        onChosen: download,
+      )
+    else
+      (
+        label: context.t('browse.download_cancel'),
+        onChosen: () => downloads.cancelMusic(key),
+      ),
+  ];
+}
+
+Future<void> _deleteDownload(
+  BuildContext context,
+  DownloadsController downloads,
+  MusicListKey key,
+  String name,
+) async {
+  if (await confirmDelete(
+    context,
+    titleKey: 'music.download_delete_question',
+    explanationKey: 'music.download_delete_explanation',
+    values: {'name': name},
+  )) {
+    await downloads.deleteMusic(key);
+  }
+}
+
+/// The tracks of album [albumId], as [offerMusicMenu] loads them: the server's, else — while it
+/// doesn't answer — those of its download in [downloads].
+Future<List<MusicTrack>> Function() albumTracks(
+  SessionController session,
+  int albumId, {
+  DownloadsController? downloads,
+}) =>
+    () => tracksOrStored(
+      () => session.authorized(
+        (api, token) => MusicApi(api).tracksOf(albumId, token),
+      ),
+      downloads?.storedMusic((kind: MusicListKind.album, id: albumId)),
+    );
+
+/// The tracks [load] answers; when that fails, [stored]'s, if there is one.
+Future<List<MusicTrack>> tracksOrStored(
+  Future<List<MusicTrack>> Function() load,
+  StoredMusicList? stored,
+) async {
+  try {
+    return await load();
+  } on Exception {
+    if (stored == null) {
+      rethrow;
+    }
+    return stored.tracks;
+  }
+}

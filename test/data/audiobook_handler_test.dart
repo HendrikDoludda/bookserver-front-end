@@ -7,6 +7,7 @@ import 'package:bookserver/data/audiobook_handler.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,8 @@ void main() {
           return jsonAnswer(hyperionTracks);
         case '/api/v1/covers/book/5':
           return http.Response.bytes([1, 2, 3], 200);
+        case '/api/v1/music/albums/9/cover':
+          return http.Response.bytes([4, 5, 6], 200);
         case _:
           return notFound();
       }
@@ -413,5 +416,82 @@ void main() {
     await handler.coversSaved;
     expect(shown.existsSync(), isFalse);
     expect(cover.readAsStringSync(), 'cover');
+  });
+
+  group('a queue', () {
+    MusicTrack song(int id, int albumId, List<String> artists) => MusicTrack(
+      id: id,
+      title: 'Song $id',
+      albumId: albumId,
+      discNumber: null,
+      trackNumber: id,
+      durationMs: 180000,
+      artists: [
+        for (final (index, name) in artists.indexed)
+          ArtistName(id: index + 1, name: name),
+      ],
+    );
+    final songs = [
+      song(1, 9, ['Björk', 'Mark Bell']),
+      song(2, 9, ['Björk']),
+      song(3, 8, []),
+    ];
+
+    test("the media item carries the track's title, its artists and length, and its album's "
+        'cover; a track of the same album keeps the cover, one of an album without any shows '
+        'none', () async {
+      await start();
+      await player.playTracks(songs);
+      await handler.coversSaved;
+
+      final first = handler.mediaItem.value!;
+      expect(
+        (first.id, first.title, first.artist, first.album, first.duration),
+        (
+          'track 1',
+          'Song 1',
+          'Björk, Mark Bell',
+          null,
+          const Duration(minutes: 3),
+        ),
+      );
+      final cover = File.fromUri(first.artUri!);
+      expect(await cover.readAsBytes(), [4, 5, 6]);
+
+      await player.next();
+      engine.report(track: 1, position: Duration.zero);
+      await handler.coversSaved;
+      final second = handler.mediaItem.value!;
+      expect((second.id, second.artUri), ('track 2', first.artUri));
+      expect(folder.listSync(), hasLength(1));
+
+      await player.next();
+      engine.report(track: 2, position: Duration.zero);
+      await handler.coversSaved;
+      final third = handler.mediaItem.value!;
+      expect((third.id, third.artist, third.artUri), ('track 3', null, null));
+      expect(cover.existsSync(), isFalse);
+    });
+
+    test('the controls are Previous, play or pause and Next, all three in the compact '
+        'notification; Next and Previous go by tracks', () async {
+      await start();
+      await player.playTracks(songs);
+
+      expect(state().controls, [
+        MediaControl.skipToPrevious,
+        MediaControl.pause,
+        MediaControl.skipToNext,
+      ]);
+      expect(state().androidCompactActionIndices, [0, 1, 2]);
+      expect(state().processingState, AudioProcessingState.ready);
+
+      engine.calls.clear();
+      await handler.skipToNext();
+      expect(engine.calls, ['seek 1/0']);
+      await handler.skipToPrevious();
+      expect(engine.calls.last, 'seek 0/0');
+      expect(player.track?.id, 1);
+    });
   });
 }

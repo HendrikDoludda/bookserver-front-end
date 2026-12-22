@@ -5,14 +5,19 @@ import 'dart:io';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/api_version.dart';
+import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../support/fake_audio_engine.dart';
 import '../support/fake_server.dart';
+import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -1576,6 +1581,378 @@ void main() {
       expect(Directory('${root.path}/downloads').listSync(), isEmpty);
     },
   );
+  group('music', () {
+    Map<String, Object?> song(int id, {int albumId = 9}) => {
+      'id': id,
+      'title': 'Song $id',
+      'album_id': albumId,
+      'disc_number': null,
+      'track_number': id,
+      'duration_ms': 1000 * id,
+      'artists': [
+        {'id': 1, 'name': 'Björk'},
+      ],
+    };
+    const album = MusicAlbum(
+      id: 9,
+      title: 'Homogenic',
+      initial: 'H',
+      artist: ArtistName(id: 1, name: 'Björk'),
+      variousArtists: false,
+      year: 1997,
+      trackCount: 2,
+      durationMs: 3000,
+      hasCover: true,
+    );
+    const playlist = Playlist(
+      id: 4,
+      name: 'Morning',
+      trackCount: 1,
+      durationMs: 1,
+    );
+    const albumKey = (kind: MusicListKind.album, id: 9);
+    const playlistKey = (kind: MusicListKind.playlist, id: 4);
+
+    /// Album 9's tracks 1 and 2 and its cover; playlist 4 holding track 2, then 3, then 2 again;
+    /// each track's file `song <id>`. [answer] answers first, where it answers.
+    FakeServer musicServer({
+      Future<http.Response?> Function(http.Request request)? answer,
+    }) => serverFor(
+      {7: detailsJson(7, series: null)},
+      answer: (request) async {
+        final early = await answer?.call(request);
+        if (early != null) {
+          return early;
+        }
+        final path = request.url.path;
+        final track = RegExp(r'^/api/v1/music/tracks/(\d+)/file$')
+            .firstMatch(path);
+        return switch (path) {
+          '/api/v1/music/albums/9/tracks' => jsonAnswer([song(1), song(2)]),
+          '/api/v1/music/playlists/4/tracks' => jsonAnswer([
+            song(2),
+            song(3, albumId: 8),
+            song(2),
+          ]),
+          '/api/v1/music/albums/9/cover' => http.Response('art', 200),
+          _ when track != null => http.Response.bytes(
+            utf8.encode('song ${track[1]}'),
+            200,
+          ),
+          _ => null,
+        };
+      },
+    );
+
+    List<String> trackFetches(FakeServer server) => [
+      for (final path in paths(server))
+        if (path.startsWith('/api/v1/music/tracks/')) path,
+    ];
+
+    bool kept(String path) =>
+        File('${accountFolder().path}/$path').existsSync();
+
+    test('an album keeps its tracks, its list and its cover; a playlist keeps each of its tracks '
+        'once, sharing those already kept, with its counts from the tracks it got', () async {
+      final server = musicServer();
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null, 'the album');
+      downloads.downloadPlaylist(playlist);
+      await until(
+        () => downloads.storedMusic(playlistKey) != null,
+        'the playlist',
+      );
+
+      final files = await filesIn(downloads, accountFolder());
+      expect(unstamped(files.keys), {
+        'music/tracks/1',
+        'music/tracks/2',
+        'music/tracks/3',
+        'music/albums/9-*/list.json',
+        'music/albums/9-*/cover',
+        'music/playlists/4-*/list.json',
+        'queue.json',
+      });
+      expect(files['music/tracks/3'], 'song 3');
+      expect(trackFetches(server), [
+        '/api/v1/music/tracks/1/file',
+        '/api/v1/music/tracks/2/file',
+        '/api/v1/music/tracks/3/file',
+      ]);
+
+      final stored = downloads.storedMusic(albumKey)!;
+      expect(
+        (stored.album?.title, stored.playlist, stored.name),
+        ('Homogenic', null, 'Homogenic'),
+      );
+      expect([for (final track in stored.tracks) track.id], [1, 2]);
+      expect(stored.cover?.readAsStringSync(), 'art');
+      final list = downloads.storedMusic(playlistKey)!;
+      expect([for (final track in list.tracks) track.id], [2, 3, 2]);
+      expect(list.cover, isNull, reason: 'a playlist has no cover');
+      expect((list.playlist?.trackCount, list.playlist?.durationMs), (3, 7000));
+      expect(downloads.storedTrack(3)?.readAsStringSync(), 'song 3');
+      expect(downloads.storedTrack(5), isNull);
+      expect(downloads.musicLists, hasLength(2));
+      expect(downloads.isEmpty, isFalse);
+    });
+
+    test('a start reads the albums and playlists back', () async {
+      final (_, first) = await start(musicServer());
+      await until(() => first.ready);
+      first.downloadAlbum(album);
+      await until(() => first.storedMusic(albumKey) != null);
+      await first.diskWork;
+      first.dispose();
+      controllers.remove(first);
+
+      final (_, again) = await start(musicServer());
+      await until(() => again.ready);
+
+      final stored = again.storedMusic(albumKey);
+      expect([for (final track in stored?.tracks ?? []) track.id], [1, 2]);
+      expect(stored?.hasCover, isTrue);
+      expect(again.storedTrack(2)?.readAsStringSync(), 'song 2');
+    });
+
+    test(
+      "deleting a list deletes the tracks' files no other list holds",
+      () async {
+        final (_, downloads) = await start(musicServer());
+        await until(() => downloads.ready);
+        downloads
+          ..downloadAlbum(album)
+          ..downloadPlaylist(playlist);
+        await until(() => downloads.storedMusic(playlistKey) != null);
+
+        await downloads.deleteMusic(albumKey);
+        await until(() => !kept('music/tracks/1'), 'the sweep');
+        expect(downloads.storedMusic(albumKey), isNull);
+        expect(downloads.storedTrack(1), isNull);
+        expect(unstamped((await filesIn(downloads, accountFolder())).keys), {
+          'music/tracks/2',
+          'music/tracks/3',
+          'music/playlists/4-*/list.json',
+          'queue.json',
+        });
+
+        await downloads.deleteMusic(playlistKey);
+        await until(() => !kept('music/tracks/2'), 'the second sweep');
+        expect(downloads.isEmpty, isTrue);
+        expect((await filesIn(downloads, accountFolder())).keys, [
+          'queue.json',
+        ]);
+      },
+    );
+
+    test('books and music wait in one queue, in the order asked, and the queue file names each '
+        "download's kind", () async {
+      final hold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) {
+          hold.complete();
+        }
+      });
+      final server = musicServer(
+        answer: (request) async {
+          if (request.url.path == '/api/v1/books/7/file') {
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+
+      downloads
+        ..download([book(7)])
+        ..downloadPlaylist(playlist)
+        ..downloadAlbum(album);
+      await until(
+        () => downloads.musicJobOf(albumKey)?.phase == DownloadPhase.waiting,
+      );
+      await downloads.diskWork;
+      expect(
+        jsonDecode(
+          File('${accountFolder().path}/queue.json').readAsStringSync(),
+        ),
+        [
+          {'id': 7, 'series_id': null, 'failed': false},
+          {
+            'kind': 'playlist',
+            'id': 4,
+            'list': MusicApi.playlistJson(playlist),
+            'failed': false,
+          },
+          {
+            'kind': 'album',
+            'id': 9,
+            'list': MusicApi.albumJson(album),
+            'failed': false,
+          },
+        ],
+      );
+
+      hold.complete();
+      await until(() => downloads.storedMusic(albumKey) != null);
+      expect(
+        [
+          for (final path in paths(server))
+            if (path == '/api/v1/books/7/file' ||
+                path.startsWith('/api/v1/music/') && path.endsWith('/tracks'))
+              path,
+        ],
+        [
+          '/api/v1/books/7/file',
+          '/api/v1/music/playlists/4/tracks',
+          '/api/v1/music/albums/9/tracks',
+        ],
+      );
+      expect(downloads.count, 1);
+    });
+
+    test(
+      'a list still waiting when the app stops downloads at the next start',
+      () async {
+        final hold = Completer<void>();
+        addTearDown(() {
+          if (!hold.isCompleted) {
+            hold.complete();
+          }
+        });
+        final (_, first) = await start(
+          musicServer(
+            answer: (request) async {
+              if (request.url.path == '/api/v1/music/tracks/2/file') {
+                await hold.future;
+              }
+              return null;
+            },
+          ),
+        );
+        await until(() => first.ready);
+        first.downloadAlbum(album);
+        await until(() => kept('music/tracks/1'), 'the first track');
+        await first.diskWork;
+        first.dispose();
+        controllers.remove(first);
+
+        final server = musicServer();
+        final (_, again) = await start(server);
+        await until(() => again.storedMusic(albumKey) != null, 'the album');
+        expect(again.storedMusic(albumKey)!.album?.title, 'Homogenic');
+      },
+    );
+
+    test("a list the server no longer has leaves the queue; a track that doesn't come fails the "
+        'list, and asked again it goes on from the tracks it got', () async {
+      var failTrack = true;
+      final server = musicServer(
+        answer: (request) async => switch (request.url.path) {
+          '/api/v1/music/playlists/4/tracks' => notFound(),
+          '/api/v1/music/tracks/2/file' when failTrack => jsonAnswer({
+            'error': 'internal',
+          }, 500),
+          _ => null,
+        },
+      );
+      final (_, downloads) = await start(server);
+      await until(() => downloads.ready);
+
+      downloads.downloadPlaylist(playlist);
+      await until(
+        () => paths(server).contains('/api/v1/music/playlists/4/tracks'),
+      );
+      await until(() => downloads.musicJobOf(playlistKey) == null, 'the drop');
+      expect(downloads.storedMusic(playlistKey), isNull);
+
+      downloads.downloadAlbum(album);
+      await until(
+        () => downloads.musicJobOf(albumKey)?.phase == DownloadPhase.failed,
+        'the failure',
+      );
+      expect(downloads.storedMusic(albumKey), isNull);
+      expect(downloads.musicJobOf(albumKey)?.failure, isA<ApiException>());
+
+      failTrack = false;
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null, 'the retry');
+      expect(
+        trackFetches(server).where((path) => path.contains('/tracks/1/')),
+        hasLength(1),
+        reason: 'track 1 kept from the failed try',
+      );
+    });
+
+    test('cancelling takes the list off the queue and sweeps the tracks it fetched', () async {
+      final hold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) {
+          hold.complete();
+        }
+      });
+      final (_, downloads) = await start(
+        musicServer(
+          answer: (request) async {
+            if (request.url.path == '/api/v1/music/tracks/2/file') {
+              await hold.future;
+            }
+            return null;
+          },
+        ),
+      );
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(() => kept('music/tracks/1'), 'the first track');
+
+      downloads.cancelMusic(albumKey);
+      expect(downloads.musicJobOf(albumKey), isNull);
+      hold.complete();
+      await until(() => !kept('music/tracks/1'), 'the sweep');
+      expect(downloads.storedMusic(albumKey), isNull);
+    });
+
+    test('a queue plays from the device while the downloads hold every one of its tracks, else '
+        'every track from the server', () async {
+      final (session, downloads) = await start(musicServer());
+      await until(() => downloads.ready);
+      downloads.downloadAlbum(album);
+      await until(() => downloads.storedMusic(albumKey) != null);
+      final engine = FakeAudioEngine();
+      final preferences = PreferencesController(
+        store: MemoryPreferencesStore(),
+      );
+      await preferences.load();
+      final player = AudiobookPlayer(
+        session: session,
+        engine: engine,
+        focus: FakeAudioFocus(),
+        preferences: preferences,
+        downloads: downloads,
+      );
+      addTearDown(player.dispose);
+      final tracks = downloads.storedMusic(albumKey)!.tracks;
+
+      await player.playTracks(tracks);
+      final files = [
+        for (final track in tracks) downloads.storedTrack(track.id)!.path,
+      ];
+      expect(engine.calls, contains('open ${files.join(',')} at 0/0'));
+      expect(engine.fetch, isNull);
+
+      await player.addToQueue([MusicApi.trackFrom(song(3, albumId: 8))]);
+      expect(
+        engine.calls.lastWhere((call) => call.startsWith('open')),
+        startsWith(
+          'open ${[1, 2, 3].map(MusicApi.trackFilePath).join(',')} at 0/',
+        ),
+      );
+      expect(engine.fetch, isNotNull);
+    });
+  });
 }
 
 http.StreamedResponse _streamed(String body, [int status = 200]) =>

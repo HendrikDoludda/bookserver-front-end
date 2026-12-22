@@ -32,6 +32,8 @@ import 'screens.dart';
 /// each switched as it says; switching one changes it, and one not compiled in answers 404. The
 /// scan status is [scanStatus];
 /// asking for a scan while one runs or waits is refused, else it waits, as the server's would.
+/// Music's bulk pass over the albums stands as [albumPass]; starting one while one runs, or
+/// without a contact, is refused, else it runs. The online sources answer 404 while books is off.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -59,7 +61,9 @@ class ManageServer {
       'video': true,
     },
     Map<String, Object?>? scanStatus,
+    Map<String, Object?>? albumPass,
   }) : scanStatus = scanStatus ?? scanStatusJson(),
+       albumPass = albumPass ?? const {'current': null, 'last': null},
        modules = {...modules},
        users = [
          for (final one in users) {...one},
@@ -169,6 +173,9 @@ class ManageServer {
 
   /// What `GET /api/v1/scan/status` answers; a test changes it as a scan moves on.
   Map<String, Object?> scanStatus;
+
+  /// What `GET /api/v1/music/metadata/scan/status` answers; a test changes it as a pass moves on.
+  Map<String, Object?> albumPass;
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -306,7 +313,11 @@ class ManageServer {
         request.url.queryParameters['query'],
         request.url.queryParameters['provider'],
       ),
+      ('GET', ['metadata', 'providers']) when modules['books'] != true =>
+        notFound(),
       ('GET', ['metadata', 'providers']) => jsonAnswer(providers),
+      ('GET', ['music', 'metadata', 'scan', 'status']) => jsonAnswer(albumPass),
+      ('POST', ['music', 'metadata', 'scan']) => _startAlbumPass(),
       ('PUT', ['metadata', 'providers', final name, 'key']) => _setKey(
         name,
         body['key'],
@@ -441,6 +452,24 @@ class ManageServer {
     return invites.length < before
         ? http.Response('', 204)
         : jsonAnswer({'error': 'invite_not_found'}, 404);
+  }
+
+  http.Response _startAlbumPass() {
+    if (albumPass['current'] != null) {
+      return jsonAnswer({'error': 'metadata_scan_in_progress'}, 409);
+    }
+    if (appContact == null && serverContact == null) {
+      return jsonAnswer({'error': 'metadata_contact_missing'}, 409);
+    }
+    albumPass = {
+      ...albumPass,
+      'current': {
+        'scope': 'all',
+        'started_at': 1_766_400_000,
+        ...albumPassProgressJson(albums: 3),
+      },
+    };
+    return jsonAnswer(albumPass, 202);
   }
 
   http.Response _requestScan(Object scope) {
@@ -851,6 +880,38 @@ Map<String, Object?> libraryJson(
   'is_sensitive': sensitive,
   'adult_metadata': adultMetadata,
   'metadata_provider': metadataProvider,
+};
+
+/// How far a bulk pass over the albums got, as its status sends it.
+Map<String, Object?> albumPassProgressJson({
+  int albums = 0,
+  int matched = 0,
+  int unmatched = 0,
+  int failed = 0,
+}) => {
+  'albums': albums,
+  'matched': matched,
+  'unmatched': unmatched,
+  'failed': failed,
+};
+
+/// The last bulk pass over the albums, ended [outcome]-ly.
+Map<String, Object?> finishedAlbumPassJson(
+  String outcome, {
+  int matched = 0,
+  int unmatched = 0,
+  int failed = 0,
+}) => {
+  'scope': 'all',
+  'started_at': 1_766_400_000,
+  'finished_at': 1_766_400_100,
+  'outcome': outcome,
+  ...albumPassProgressJson(
+    albums: matched + unmatched + failed,
+    matched: matched,
+    unmatched: unmatched,
+    failed: failed,
+  ),
 };
 
 /// An online source as `GET /api/v1/metadata/providers` sends it.

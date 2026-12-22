@@ -56,6 +56,9 @@ abstract final class Covers {
   /// Width over height, the shape of most book covers.
   static const double aspectRatio = 2 / 3;
 
+  /// An album's cover, square as a record sleeve is.
+  static const double albumAspectRatio = 1;
+
   /// The widest a cover's tile gets.
   static const double maxTileWidth = 180;
 

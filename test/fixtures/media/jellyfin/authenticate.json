@@ -24,7 +24,7 @@
       "IsMuted": false,
       "IsPaused": false,
       "PlaybackOrder": "Default",
-      "RepeatMode": "RepeatNone"
+      "QueueRepeat": "RepeatNone"
     },
     "PlayableMediaTypes": [],
     "RemoteEndPoint": "media.example.net",

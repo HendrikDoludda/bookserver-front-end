@@ -5,6 +5,7 @@ import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -16,10 +17,18 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/modules_scope.dart';
+import 'package:bookserver/ui/music/album_card.dart';
+import 'package:bookserver/ui/music/album_cover.dart';
+import 'package:bookserver/ui/music/artist_screen.dart';
+import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/music/music_menu.dart';
+import 'package:bookserver/ui/music/track_row.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/open_series.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/series_menu.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,9 +40,11 @@ const _maxQueryChars = 200;
 const _pause = Duration(milliseconds: 300);
 
 /// A search across the server's libraries: what the field holds is searched once typing pauses,
-/// and the series and the books it finds show in sections of their own. A series opens in the
-/// first of its libraries the app knows, a book in its reader; the results load again when either
-/// closes. An answer that comes after a newer search started is dropped.
+/// and the series and the books it finds show in sections of their own, then the artists, albums
+/// and tracks — each module's while it is switched on. A series opens in the first of its
+/// libraries the app knows, a book in its reader, an artist or an album its screen, and a track
+/// plays; the results load again when a series or a book closes. An answer that comes after a
+/// newer search started is dropped.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -72,6 +83,9 @@ class _SearchScreenState extends State<SearchScreen> {
   /// The latest search's answer; null before the first, and while the field is empty.
   SearchResults? _results;
 
+  /// Music's part of it, while music is switched on.
+  MusicSearchResults? _music;
+
   /// What the latest search failed with, as a catalog key.
   String? _errorKey;
 
@@ -97,27 +111,47 @@ class _SearchScreenState extends State<SearchScreen> {
     if (query.isEmpty) {
       setState(() {
         _results = null;
+        _music = null;
         _errorKey = null;
         _busy = false;
       });
       return;
     }
     setState(() => _busy = true);
+    final modules = ModulesScope.read(context);
+    final session = widget.session;
     try {
-      final results = await widget.session.authorized(
-        (api, token) => BrowseApi(api).search(query, token),
-      );
+      final (results, music) = await (
+        modules.isOn('books')
+            ? session.authorized(
+                (api, token) => BrowseApi(api).search(query, token),
+              )
+            : Future.value(const SearchResults(series: [], books: [])),
+        modules.isOn('music')
+            ? session.authorized<MusicSearchResults?>(
+                (api, token) => MusicApi(api).search(query, token),
+              )
+            : Future<MusicSearchResults?>.value(),
+      ).wait;
       if (mounted && search == _searches) {
         setState(() {
           _results = results;
+          _music = music;
           _errorKey = null;
           _busy = false;
         });
       }
-    } on Exception catch (error) {
+    } on ParallelWaitError<Object?, (AsyncError?, AsyncError?)> catch (failed) {
+      final error = failed.errors.$1?.error ?? failed.errors.$2?.error;
       if (mounted && search == _searches) {
         setState(() {
-          _errorKey = errorTextKey(error, CatalogScope.of(context));
+          _errorKey = switch (error) {
+            final Exception error => errorTextKey(
+              error,
+              CatalogScope.of(context),
+            ),
+            _ => 'connection.unreachable',
+          };
           _busy = false;
         });
       }
@@ -160,11 +194,94 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  List<CoverSection> _musicSections(
+    BuildContext context,
+    MusicSearchResults music,
+  ) {
+    final session = widget.session;
+    final player = widget.audiobooks;
+    return [
+      CoverSection(
+        title: context.t('music.artists'),
+        itemCount: music.artists.length,
+        withDetail: true,
+        aspectRatio: Covers.albumAspectRatio,
+        itemBuilder: (context, index) {
+          final artist = music.artists[index];
+          return CoverCard(
+            cover: const ArtistPicture(),
+            name: artist.name,
+            detail: context.plural('music.album_count', artist.albumCount),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ArtistScreen(
+                  session: session,
+                  catalogs: widget.catalogs,
+                  account: widget.account,
+                  downloads: widget.downloads,
+                  audiobooks: player,
+                  mediaServers: widget.mediaServers,
+                  artist: ArtistName(id: artist.id, name: artist.name),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      CoverSection(
+        title: context.t('music.albums'),
+        itemCount: music.albums.length,
+        withDetail: true,
+        aspectRatio: Covers.albumAspectRatio,
+        itemBuilder: (context, index) => AlbumCard(
+          session: session,
+          catalogs: widget.catalogs,
+          account: widget.account,
+          downloads: widget.downloads,
+          audiobooks: player,
+          mediaServers: widget.mediaServers,
+          album: music.albums[index],
+        ),
+      ),
+      CoverSection.rows(
+        title: context.t('music.tracks'),
+        itemCount: music.tracks.length,
+        itemBuilder: (context, index) {
+          final track = music.tracks[index];
+          return ListenableBuilder(
+            listenable: player,
+            builder: (context, _) => TrackRow(
+              track: track,
+              leading: SizedBox(
+                width: 40,
+                child: AlbumCover(session: session, albumId: track.albumId),
+              ),
+              playing: player.track?.id == track.id,
+              onTap: () => unawaited(player.playTracks([track])),
+              onMore: (anchor) => offerMusicMenu(
+                anchor,
+                session: session,
+                player: player,
+                load: () async => [track],
+              ),
+            ),
+          );
+        },
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final errorKey = _errorKey;
     final results = _results;
+    final music = _music;
+    final nothing =
+        results != null &&
+        results.series.isEmpty &&
+        results.books.isEmpty &&
+        (music?.isEmpty ?? true);
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -173,7 +290,11 @@ class _SearchScreenState extends State<SearchScreen> {
           textInputAction: TextInputAction.search,
           inputFormatters: [LengthLimitingTextInputFormatter(_maxQueryChars)],
           decoration: InputDecoration(
-            hintText: context.t('browse.search_field'),
+            hintText: context.t(
+              ModulesScope.of(context).isOn('books')
+                  ? 'browse.search_field'
+                  : 'music.search',
+            ),
             border: InputBorder.none,
           ),
           onChanged: _typed,
@@ -197,9 +318,7 @@ class _SearchScreenState extends State<SearchScreen> {
               text: context.t(errorKey),
               color: Theme.of(context).colorScheme.error,
             )
-          else if (results != null &&
-              results.series.isEmpty &&
-              results.books.isEmpty)
+          else if (nothing)
             Notice(text: context.t('browse.search_none'))
           else if (results != null)
             CoverSections(
@@ -289,6 +408,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     );
                   },
                 ),
+                if (music != null) ..._musicSections(context, music),
               ],
             ),
           if (_busy)

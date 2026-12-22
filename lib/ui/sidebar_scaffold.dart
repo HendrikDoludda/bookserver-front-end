@@ -12,12 +12,16 @@ class SidebarScaffold extends StatefulWidget {
     required this.body,
     this.actions = const [],
     this.sidebar,
+    this.bottom,
   });
 
   final String title;
   final Widget body;
   final List<Widget> actions;
   final Widget? sidebar;
+
+  /// What the app bar shows under its title, such as a screen's tabs.
+  final PreferredSizeWidget? bottom;
 
   @override
   State<SidebarScaffold> createState() => _SidebarScaffoldState();
@@ -39,6 +43,7 @@ class _SidebarScaffoldState extends State<SidebarScaffold> {
             : 2 * kMinInteractiveDimension + Spacing.small,
         title: Text(widget.title),
         actions: widget.actions,
+        bottom: widget.bottom,
       ),
       drawer: sidebar != null && !beside ? Drawer(child: sidebar) : null,
       // Only the button opens the drawer: on iOS a drag from the left edge goes back.

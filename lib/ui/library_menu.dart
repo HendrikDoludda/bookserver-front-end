@@ -22,10 +22,10 @@ final class _Edit extends _LibraryChoice {
   const _Edit();
 }
 
-/// Offers what can be done with [library], in a menu over the card [cardContext] built: under the
-/// heading "Reading mode", the user's mode for its series — the three modes and Default, the
-/// library's own ticked — and for an admin Edit. Once the server has a new mode, [onModeChanged]
-/// runs; a mode it refuses says so.
+/// Offers what can be done with [library], in a menu over the card [cardContext] built: for a
+/// library books reads, under the heading "Reading mode", the user's mode for its series — the
+/// three modes and Default, the library's own ticked — and for an admin Edit. Once the server has a
+/// new mode, [onModeChanged] runs; a mode it refuses says so.
 Future<void> offerLibraryMenu(
   BuildContext cardContext,
   SessionController session,
@@ -34,32 +34,38 @@ Future<void> offerLibraryMenu(
   required VoidCallback onModeChanged,
 }) async {
   final theme = Theme.of(cardContext);
+  final withModes = library.type.module == 'books';
+  if (!withModes && !isAdmin) {
+    return;
+  }
   final chosen = await showCardMenu<_LibraryChoice>(cardContext, [
-    PopupMenuItem(
-      enabled: false,
-      child: Semantics(
-        header: true,
-        child: Text(
-          cardContext.t('reader.mode'),
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: theme.colorScheme.primary,
+    if (withModes) ...[
+      PopupMenuItem(
+        enabled: false,
+        child: Semantics(
+          header: true,
+          child: Text(
+            cardContext.t('reader.mode'),
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
           ),
         ),
       ),
-    ),
-    for (final mode in [...ReadingMode.values, null])
-      CheckedPopupMenuItem(
-        value: _Mode(mode),
-        checked: mode == library.mode,
-        child: Text(
-          cardContext.t(switch (mode) {
-            final mode? => modeLabelKey(mode),
-            null => 'reader.mode_default',
-          }),
+      for (final mode in [...ReadingMode.values, null])
+        CheckedPopupMenuItem(
+          value: _Mode(mode),
+          checked: mode == library.mode,
+          child: Text(
+            cardContext.t(switch (mode) {
+              final mode? => modeLabelKey(mode),
+              null => 'reader.mode_default',
+            }),
+          ),
         ),
-      ),
+    ],
     if (isAdmin) ...[
-      const PopupMenuDivider(),
+      if (withModes) const PopupMenuDivider(),
       PopupMenuItem(
         value: const _Edit(),
         child: Text(cardContext.t('manage.edit_library')),

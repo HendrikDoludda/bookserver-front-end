@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1187,5 +1190,363 @@ void main() {
     engine.calls.clear();
     await player.open(stored.book);
     expect(engine.calls.single, endsWith(' at 0/500'));
+  });
+
+  group('a queue', () {
+    MusicTrack song(int id, {int? ms = 4000}) => MusicTrack(
+      id: id,
+      title: 'Song $id',
+      albumId: 9,
+      discNumber: null,
+      trackNumber: id,
+      durationMs: ms,
+      artists: const [],
+    );
+    final songs = [song(1), song(2), song(3)];
+    String file(int id) => MusicApi.trackFilePath(id);
+    String listOf(List<int> ids) => ids.map(file).join(',');
+
+    /// A player like [start]'s, shuffling with [seed]; its book 5 is [threeTracks].
+    Future<AudiobookPlayer> startQueue({
+      int seed = 1,
+      Preferences? kept,
+    }) async {
+      engine = FakeAudioEngine();
+      focus = FakeAudioFocus();
+      preferences = PreferencesController(
+        store: MemoryPreferencesStore()..preferences = kept,
+      );
+      await preferences.load();
+      final player = AudiobookPlayer(
+        session: await signedInSession(audioServer({5: threeTracks})),
+        engine: engine,
+        focus: focus,
+        preferences: preferences,
+        random: math.Random(seed),
+      );
+      addTearDown(player.dispose);
+      return player;
+    }
+
+    List<int> order(AudiobookPlayer player) => [
+      for (final entry in player.queue!.entries) entry.track.id,
+    ];
+
+    test('plays its tracks as one list from the server, from the one chosen, at the normal speed '
+        'whatever the book speed', () async {
+      final player = await startQueue(
+        kept: const Preferences(audiobookSpeed: 150),
+      );
+
+      engine.calls.clear();
+
+      await player.playTracks(songs, start: 1);
+
+      expect(engine.calls, [
+        'rate 1.0',
+        'open ${listOf([1, 2, 3])} at 1/0',
+        'play',
+      ]);
+      expect(engine.fetch, isNotNull, reason: 'from the server');
+      expect(player.rate, 1.0);
+      expect(focus.taken, 1);
+      expect(player.loaded, isTrue);
+      expect(player.book, isNull);
+      expect(player.track?.id, 2);
+      expect(player.chapters, isEmpty);
+    });
+
+    test('no tracks loads nothing', () async {
+      final player = await startQueue();
+
+      await player.playTracks(const []);
+
+      expect(player.loaded, isFalse);
+      expect(engine.calls, isEmpty);
+    });
+
+    test('a track runs on its own timeline: its place, its length — the server\'s until the engine '
+        'knows it — and a seek held within it', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+
+      expect(player.length, const Duration(seconds: 4));
+      engine.report(
+        track: 1,
+        position: second,
+        length: const Duration(seconds: 5),
+      );
+      expect(player.position, second);
+      expect(player.length, const Duration(seconds: 5));
+
+      await player.seek(const Duration(seconds: 9));
+      expect(engine.calls.last, 'seek 1/5000');
+      await player.seek(-second);
+      expect(engine.calls.last, 'seek 1/0');
+    });
+
+    test('shuffled without a track chosen, it starts at any and plays every other once', () async {
+      final player = await startQueue(seed: 4);
+
+      await player.playTracks([
+        song(1),
+        song(2),
+        song(3),
+        song(4),
+        song(5),
+      ], shuffle: true);
+
+      final ids = order(player);
+      expect(player.queue!.shuffled, isTrue);
+      expect(player.queue!.index, 0);
+      expect(ids.toSet(), {1, 2, 3, 4, 5});
+      expect(engine.calls, contains('open ${listOf(ids)} at 0/0'));
+    });
+
+    test('follows the engine on to the next track', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+
+      engine.report(track: 1, position: Duration.zero);
+
+      expect(player.queue!.index, 1);
+      expect(player.track?.id, 2);
+    });
+
+    test(
+      'repeating one, the track that ended plays again in place of the next',
+      () async {
+        final player = await startQueue();
+        await player.playTracks(songs);
+        player.setRepeat(QueueRepeat.one);
+        engine.calls.clear();
+
+        engine.report(track: 1, position: Duration.zero);
+
+        expect(engine.calls, ['seek 0/0']);
+        expect(player.queue!.index, 0);
+      },
+    );
+
+    test('at the last track\'s end it stops; repeating all it starts over from the first, repeating '
+        'one the last plays again', () async {
+      final player = await startQueue();
+      await player.playTracks(songs, start: 2);
+      engine.calls.clear();
+
+      engine.report(completed: true, playing: false);
+      expect(engine.calls, isEmpty);
+
+      player.setRepeat(QueueRepeat.all);
+      engine.report(completed: false);
+      engine.report(completed: true);
+      await pumpEventQueue();
+      expect(engine.calls, ['seek 0/0', 'play']);
+      expect(player.queue!.index, 0);
+
+      await player.playEntry(2);
+      player.setRepeat(QueueRepeat.one);
+      engine.calls.clear();
+      engine.report(completed: true, playing: false);
+      await pumpEventQueue();
+      expect(engine.calls, ['seek 2/0', 'play']);
+      expect(player.queue!.index, 2);
+    });
+
+    test('next goes to the next track, and after the last only while it repeats all', () async {
+      final player = await startQueue();
+      await player.playTracks(songs, start: 2);
+      engine.calls.clear();
+
+      await player.next();
+      expect(engine.calls, isEmpty);
+
+      player.setRepeat(QueueRepeat.all);
+      await player.next();
+      expect(engine.calls, ['seek 0/0']);
+      expect(player.queue!.index, 0);
+    });
+
+    test('previous goes to the track before within its first seconds, else to the start of the one '
+        'playing — the first\'s too', () async {
+      final player = await startQueue();
+      await player.playTracks(songs, start: 1);
+      engine.calls.clear();
+
+      engine.report(position: AudiobookPlayer.restartAfter + second);
+      await player.previous();
+      expect(engine.calls, ['seek 1/0']);
+      expect(player.queue!.index, 1);
+
+      await player.previous();
+      expect(engine.calls.last, 'seek 0/0');
+      expect(player.queue!.index, 0);
+
+      await player.previous();
+      expect(engine.calls.last, 'seek 0/0', reason: 'nothing before the first');
+      expect(player.queue!.index, 0);
+    });
+
+    test(
+      'a chosen entry plays from its start, also once the list has ended',
+      () async {
+        final player = await startQueue();
+        await player.playTracks(songs);
+        engine.report(completed: true, playing: false);
+        engine.calls.clear();
+
+        await player.playEntry(1);
+
+        expect(engine.calls, ['seek 1/0', 'play']);
+        expect(player.track?.id, 2);
+      },
+    );
+
+    test('shuffling while it plays opens the new order at the same place in the same track and '
+        'plays on; off puts the order back', () async {
+      final player = await startQueue(seed: 2);
+      await player.playTracks([song(1), song(2), song(3), song(4)], start: 2);
+      engine.report(position: second);
+      engine.calls.clear();
+
+      await player.setShuffle(on: true);
+
+      final shuffled = order(player);
+      expect(shuffled.first, 3);
+      expect(engine.calls, ['open ${listOf(shuffled)} at 0/1000', 'play']);
+
+      engine.report(position: const Duration(seconds: 2));
+      engine.calls.clear();
+      await player.setShuffle(on: false);
+      expect(engine.calls, [
+        'open ${listOf([1, 2, 3, 4])} at 2/2000',
+        'play',
+      ]);
+    });
+
+    test('a paused queue reopened stays paused', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+      await player.pause();
+      engine.calls.clear();
+
+      await player.addToQueue([song(4)]);
+
+      expect(engine.calls, [
+        'open ${listOf([1, 2, 3, 4])} at 0/0',
+      ]);
+    });
+
+    test(
+      'play next, add to queue and remove change the list the engine plays',
+      () async {
+        final player = await startQueue();
+        await player.playTracks(songs);
+
+        await player.playNext([song(7)]);
+        expect(order(player), [1, 7, 2, 3]);
+        await player.addToQueue([song(8)]);
+        expect(order(player), [1, 7, 2, 3, 8]);
+        await player.removeFromQueue(player.queue!.entries[2]);
+        expect(order(player), [1, 7, 3, 8]);
+        expect(
+          engine.calls.where((call) => call.startsWith('open')).last,
+          'open ${listOf([1, 7, 3, 8])} at 0/0',
+        );
+      },
+    );
+
+    test('play next and add to queue without a queue play the tracks as one, in place of a book', () async {
+      final player = await startQueue();
+      await player.open(dune);
+
+      await player.playNext([song(7)]);
+
+      expect(player.book, isNull);
+      expect(order(player), [7]);
+      expect(engine.calls.last, 'play');
+    });
+
+    test('a book after a queue unloads the queue and plays at the book speed again; a queue after a '
+        'book unloads the book', () async {
+      final player = await startQueue(
+        kept: const Preferences(audiobookSpeed: 150),
+      );
+      await player.open(dune);
+      expect(player.rate, 1.5);
+
+      await player.playTracks(songs);
+      expect(player.book, isNull);
+      expect(player.rate, 1.0);
+      expect(engine.calls, contains('rate 1.0'));
+
+      await player.open(dune);
+      expect(player.queue, isNull);
+      expect(player.track, isNull);
+      expect(player.book, dune);
+      expect(player.rate, 1.5);
+      expect(engine.calls.last, startsWith('open /api/v1/books/5/'));
+    });
+
+    test('a book\'s speed changed while a queue plays leaves the queue at the normal speed', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+      engine.calls.clear();
+
+      await preferences.setAudiobookSpeed(200);
+
+      expect(player.rate, 1.0);
+      expect(engine.calls, isNot(contains('rate 2.0')));
+    });
+
+    test('closing unloads the queue', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+
+      await player.close();
+
+      expect(player.loaded, isFalse);
+      expect(player.queue, isNull);
+      expect(engine.calls.last, 'stop');
+    });
+
+    test('the sleep timer set for the end of a track pauses as the next one starts, and lets a '
+        'repeated track play no more', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+
+      player.sleepAtChapterEnd();
+      expect(player.sleepsAtChapterEnd, isTrue);
+      engine.report(track: 1, position: Duration.zero);
+      await pumpEventQueue();
+
+      expect(engine.calls.last, 'pause');
+      expect(player.sleepsAtChapterEnd, isFalse);
+      expect(player.track?.id, 2);
+
+      await player.play();
+      player
+        ..setRepeat(QueueRepeat.one)
+        ..sleepAtChapterEnd();
+      engine.calls.clear();
+      engine.report(track: 2, position: Duration.zero);
+      await pumpEventQueue();
+      expect(engine.calls, isNot(contains('seek 1/0')));
+      expect(engine.calls, contains('pause'));
+    });
+
+    test('a sleep timer waiting for a track\'s end ends with a new queue; one counting time counts '
+        'on', () async {
+      final player = await startQueue();
+      await player.playTracks(songs);
+      player.sleepAtChapterEnd();
+
+      await player.playTracks(songs);
+      expect(player.sleepsAtChapterEnd, isFalse);
+
+      player.sleepAfter(const Duration(minutes: 5));
+      await player.playTracks(songs);
+      expect(player.sleepLeft, const Duration(minutes: 5));
+    });
   });
 }

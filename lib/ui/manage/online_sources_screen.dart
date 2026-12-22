@@ -1,19 +1,26 @@
+import 'dart:async';
+
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/manage/metadata_contact_screen.dart';
 import 'package:bookserver/ui/manage/provider_key_screen.dart';
 import 'package:bookserver/ui/metadata_source.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The contact the sources that ask for one are told, opening the screen that sets it; then every
-/// online source the server looks series up through, with the library types it serves. One that
-/// answers only with the admin's own key says whether one is set, and opens the screen that sets
-/// or removes it.
+/// online source the server looks series up through, with the library types it serves — while
+/// books is on. One that answers only with the admin's own key says whether one is set, and opens
+/// the screen that sets or removes it. While music is on, MusicBrainz last: how its bulk pass over
+/// the albums goes, and starting one.
 class OnlineSourcesScreen extends StatefulWidget {
   const OnlineSourcesScreen({
     super.key,
@@ -33,15 +40,20 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
   var _generation = 0;
 
   Future<List<_Row>> _load() async {
-    final sources = await widget.session.authorized(
-      (api, token) => ManageApi(api).metadataProviders(token),
-    );
-    if (sources.isEmpty) {
+    final modules = ModulesScope.read(context);
+    final music = modules.isOn('music');
+    final sources = modules.isOn('books')
+        ? await widget.session.authorized(
+            (api, token) => ManageApi(api).metadataProviders(token),
+          )
+        : const <MetadataProvider>[];
+    if (sources.isEmpty && !music) {
       return const [];
     }
     return [
       ?await _loadContact(),
       for (final source in sources) _SourceRow(source),
+      if (music) const _MusicBrainzRow(),
     ];
   }
 
@@ -133,6 +145,10 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
                 const Divider(),
               ],
               _SourceRow(:final source) => [_sourceTile(context, source)],
+              _MusicBrainzRow() => [
+                const Divider(),
+                _AlbumPassTiles(session: widget.session),
+              ],
             },
         ],
       ),
@@ -156,4 +172,169 @@ final class _SourceRow extends _Row {
   const _SourceRow(this.source);
 
   final MetadataProvider source;
+}
+
+final class _MusicBrainzRow extends _Row {
+  const _MusicBrainzRow();
+}
+
+/// MusicBrainz, the source of music libraries, with how its bulk pass over the albums goes —
+/// asked again every few seconds while one runs —, then the choice that starts one.
+class _AlbumPassTiles extends StatefulWidget {
+  const _AlbumPassTiles({required this.session});
+
+  final SessionController session;
+
+  @override
+  State<_AlbumPassTiles> createState() => _AlbumPassTilesState();
+}
+
+class _AlbumPassTilesState extends State<_AlbumPassTiles> {
+  // A pass looks up about one album a second.
+  static const _refreshEvery = Duration(seconds: 3);
+
+  AlbumPassStatus? _status;
+  String? _errorKey;
+  var _starting = false;
+  Timer? _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final status = await widget.session.authorized(
+        (api, token) => MusicApi(api).albumPassStatus(token),
+      );
+      _show(status);
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(
+          () => _errorKey = errorTextKey(error, CatalogScope.of(context)),
+        );
+      }
+    }
+  }
+
+  void _show(AlbumPassStatus status) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _status = status;
+      _errorKey = null;
+    });
+    _refresh?.cancel();
+    if (status.running != null) {
+      _refresh = Timer(_refreshEvery, _load);
+    }
+  }
+
+  Future<void> _start() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    setState(() => _starting = true);
+    try {
+      final status = await widget.session.authorized(
+        (api, token) => MusicApi(api).startAlbumPass(token),
+      );
+      _show(status);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(catalog.text('music.fetch_details_started'))),
+        );
+    } on Exception catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _starting = false);
+      }
+    }
+  }
+
+  String _counts(BuildContext context, AlbumPassProgress progress) =>
+      context.t('music.pass_counts', {
+        'matched': context.number(progress.matched),
+        'unmatched': context.number(progress.unmatched),
+        'failed': context.number(progress.failed),
+      });
+
+  /// How the pass goes: the running one's progress, else how the last ended.
+  List<String> _statusLines(BuildContext context) {
+    if (_errorKey case final errorKey?) {
+      return [context.t(errorKey)];
+    }
+    final status = _status;
+    if (status == null) {
+      return const [];
+    }
+    if (status.running case final running?) {
+      return [
+        context.t('music.pass_progress', {
+          'done': context.number(running.done),
+          'albums': context.number(running.albums),
+        }),
+        _counts(context, running),
+      ];
+    }
+    if (status.last case final last?) {
+      return [
+        if (switch (status.outcome) {
+              AlbumPassOutcome.completed => 'music.pass_completed',
+              AlbumPassOutcome.providerUnavailable =>
+                'music.pass_provider_unavailable',
+              AlbumPassOutcome.failed => 'music.pass_failed',
+              null => null,
+            }
+            case final key?)
+          context.t(key),
+        _counts(context, last),
+      ];
+    }
+    return [context.t('music.pass_idle')];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    final canStart = status != null && status.running == null && !_starting;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.album),
+          title: Text(sourceName(context, 'musicbrainz')),
+          subtitle: Text(
+            [
+              context.t('manage.source_types', {
+                'types': context.t(typeTextKey(LibraryType.music)),
+              }),
+              ..._statusLines(context),
+            ].join('\n'),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.travel_explore),
+          title: Text(context.t('music.fetch_details')),
+          subtitle: Text(context.t('music.fetch_details_help')),
+          enabled: canStart,
+          onTap: canStart ? _start : null,
+        ),
+      ],
+    );
+  }
 }

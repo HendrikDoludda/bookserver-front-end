@@ -5,6 +5,11 @@ import 'package:material_ui/material_ui.dart';
 /// The licence Wikipedia's text and Metron's data come under.
 final _ccBySa = Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/');
 
+/// The licence MusicBrainz's genres come under.
+final _ccByNcSa = Uri.parse(
+  'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+);
+
 /// The online source the server calls [name], named as it writes its name itself; [name] as it is
 /// for one this version of the app doesn't know.
 String sourceName(BuildContext context, String name) {
@@ -14,6 +19,7 @@ String sourceName(BuildContext context, String name) {
     'mangadex' => 'browse.provider_mangadex',
     'mangaupdates' => 'browse.provider_mangaupdates',
     'metron' => 'browse.provider_metron',
+    'musicbrainz' => 'browse.provider_musicbrainz',
     'openlibrary' => 'browse.provider_openlibrary',
     'wikidata' => 'browse.provider_wikidata',
     _ => null,
@@ -29,6 +35,7 @@ Uri? sourceSite(String name) => switch (name) {
   'mangadex' => Uri.parse('https://mangadex.org'),
   'mangaupdates' => Uri.parse('https://www.mangaupdates.com'),
   'metron' => Uri.parse('https://metron.cloud'),
+  'musicbrainz' => Uri.parse('https://musicbrainz.org'),
   'openlibrary' => Uri.parse('https://openlibrary.org'),
   'wikidata' => Uri.parse('https://www.wikidata.org'),
   _ => null,
@@ -42,8 +49,9 @@ Uri? sourceKeyPage(String name) => switch (name) {
   _ => null,
 };
 
-/// Where a series' details came from, under them: "Details from {source}", opening the source's
-/// website, and for Wikidata's and Metron's the licence their texts come under, opening it.
+/// Where a series' or an album's details came from, under them: "Details from {source}", opening
+/// the source's website, and for Wikidata's, Metron's and MusicBrainz's the licence their texts
+/// come under, opening it.
 class SourceCredit extends StatelessWidget {
   const SourceCredit({
     super.key,
@@ -57,9 +65,10 @@ class SourceCredit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final licenceKey = switch (provider) {
-      'wikidata' => 'browse.wikipedia_licence',
-      'metron' => 'browse.metron_licence',
+    final licence = switch (provider) {
+      'wikidata' => (key: 'browse.wikipedia_licence', link: _ccBySa),
+      'metron' => (key: 'browse.metron_licence', link: _ccBySa),
+      'musicbrainz' => (key: 'browse.musicbrainz_licence', link: _ccByNcSa),
       _ => null,
     };
     return Column(
@@ -72,8 +81,12 @@ class SourceCredit extends StatelessWidget {
           link: sourceSite(provider),
           openLink: openLink,
         ),
-        if (licenceKey != null)
-          _Link(text: context.t(licenceKey), link: _ccBySa, openLink: openLink),
+        if (licence != null)
+          _Link(
+            text: context.t(licence.key),
+            link: licence.link,
+            openLink: openLink,
+          ),
       ],
     );
   }

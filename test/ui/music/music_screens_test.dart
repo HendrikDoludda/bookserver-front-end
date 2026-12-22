@@ -1,0 +1,1025 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_queue.dart';
+import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/a_to_z_bar.dart';
+import 'package:bookserver/ui/audiobook/mini_player.dart';
+import 'package:bookserver/ui/music/album_candidates_screen.dart';
+import 'package:bookserver/ui/music/album_screen.dart';
+import 'package:bookserver/ui/music/artist_screen.dart';
+import 'package:bookserver/ui/music/now_playing_screen.dart';
+import 'package:bookserver/ui/music/playlist_screen.dart';
+import 'package:bookserver/ui/music/playlists_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/downloads_server.dart';
+import '../../support/fake_audio_engine.dart';
+import '../../support/fake_server.dart';
+import '../../support/memory_preferences_store.dart';
+import '../../support/music_server.dart';
+import '../../support/screens.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Catalog english;
+  setUpAll(() async {
+    english = await Catalog.loadBuiltInEnglish();
+  });
+  setUp(() => PaintingBinding.instance.imageCache.clear());
+
+  late FakeAudioEngine engine;
+  late PreferencesController preferences;
+
+  /// Starts the app signed in to [music]'s server, on its home screen; with [downloadsRoot], its
+  /// downloads kept there, known once this returns. The account — and with it the role — is read
+  /// only with [downloadsRoot] or [followAccount].
+  Future<void> start(
+    WidgetTester tester,
+    MusicServer music, {
+    Directory? downloadsRoot,
+    bool followAccount = false,
+  }) async {
+    engine = FakeAudioEngine();
+    preferences = PreferencesController(store: MemoryPreferencesStore());
+    await preferences.load();
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: music.server,
+      preferences: preferences,
+      audioEngine: engine,
+      followAccount: followAccount || downloadsRoot != null,
+      downloadsRoot: downloadsRoot,
+    );
+    await tester.pumpAndSettle();
+    if (downloadsRoot != null) {
+      final downloads = downloadsOf(tester);
+      await runFilesUntil(tester, () => downloads.ready);
+    }
+  }
+
+  Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openLibrary(WidgetTester tester) =>
+      tapAndSettle(tester, cardNamed('Records'));
+
+  Future<void> openAlbum(WidgetTester tester, String title) async {
+    await openLibrary(tester);
+    await tapAndSettle(tester, find.text(english.text('music.albums')));
+    await tapAndSettle(tester, cardNamed(title));
+    expect(find.byType(AlbumScreen), findsOneWidget);
+  }
+
+  Future<void> openPlaylists(WidgetTester tester) async {
+    await tapAndSettle(tester, cardNamed(english.text('music.playlists')));
+    expect(find.byType(PlaylistsScreen), findsOneWidget);
+  }
+
+  /// Chooses [key]'s text in the More menu of the track row titled [row] — of the app bar without
+  /// one.
+  Future<void> chooseInMenu(
+    WidgetTester tester,
+    String key, {
+    String? row,
+  }) async {
+    await tapAndSettle(
+      tester,
+      find.descendant(
+        of: row == null
+            ? find.byType(AppBar)
+            : find.widgetWithText(ListTile, row),
+        matching: find.byTooltip(english.text('player.more')),
+      ),
+    );
+    await tapAndSettle(tester, find.text(english.text(key)).last);
+  }
+
+  List<String> requested(MusicServer music) => [
+    for (final request in music.server.requests)
+      if (request.url.path.startsWith('/api/v1/music/'))
+        '${request.url.path}${request.url.hasQuery ? '?${request.url.query}' : ''}',
+  ];
+
+  String files(List<int> ids) => ids.map(MusicApi.trackFilePath).join(',');
+
+  /// The titles of the track rows on screen, top to bottom.
+  List<String> rowTitles(WidgetTester tester) => [
+    for (final tile in tester.widgetList<ListTile>(find.byType(ListTile)))
+      if (tile.title case Text(:final data?)) data,
+  ];
+
+  group('a music library', () {
+    testWidgets('opens on its artists, by name with the A–Z bar; Albums shows its albums, with '
+        'how many albums and tracks', (tester) async {
+      final music = MusicServer();
+      await start(tester, music);
+
+      await openLibrary(tester);
+
+      expect(requested(music), ['/api/v1/music/libraries/2/artists']);
+      expect(cardNamed('Björk'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: cardNamed('Björk'),
+          matching: find.text(english.plural('music.album_count', 2)),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(english.plural('music.artist_count', 2)),
+        findsOneWidget,
+      );
+      expect(find.byType(AToZBar), findsOneWidget);
+
+      await tapAndSettle(tester, find.text(english.text('music.albums')));
+
+      expect(requested(music).last, '/api/v1/music/libraries/2/albums');
+      expect(cardNamed('Homogenic'), findsOneWidget);
+      expect(cardNamed('Moon Safari'), findsOneWidget);
+      expect(
+        find.text(
+          '${english.plural('music.album_count', 2)} · '
+          '${english.plural('music.track_count', 5)}',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an order chosen is asked for, kept on the device, and takes the A–Z bar away '
+        'while not by name', (tester) async {
+      final music = MusicServer();
+      await start(tester, music);
+      await openLibrary(tester);
+
+      await tapAndSettle(
+        tester,
+        find.byTooltip(english.text('browse.sort_by')),
+      );
+      await tapAndSettle(tester, find.text(english.text('music.sort_albums')));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(
+        requested(music).last,
+        '/api/v1/music/libraries/2/artists?sort=albums',
+      );
+      expect(preferences.preferences.artistOrder, ArtistOrder.albums);
+      expect(find.byType(AToZBar), findsNothing);
+      expect(
+        tester.getTopLeft(cardNamed('Air')).dx,
+        lessThan(tester.getTopLeft(cardNamed('Björk')).dx),
+        reason: "the server's order",
+      );
+    });
+
+    testWidgets("an artist opens their albums in this library, an album its tracks, and the "
+        "album's artist their albums again", (tester) async {
+      final music = MusicServer();
+      await start(tester, music);
+      await openLibrary(tester);
+
+      await tapAndSettle(tester, cardNamed('Björk'));
+
+      expect(find.byType(ArtistScreen), findsOneWidget);
+      expect(requested(music).last, '/api/v1/music/artists/1/albums?library=2');
+      expect(cardNamed('Homogenic'), findsOneWidget);
+      expect(cardNamed('Moon Safari'), findsNothing);
+
+      await tapAndSettle(tester, cardNamed('Homogenic'));
+
+      expect(requested(music).last, '/api/v1/music/albums/9/tracks');
+      expect(rowTitles(tester), ['Hunter', 'Jóga', 'Bachelorette']);
+      expect(
+        find.text(
+          '1997 · ${english.plural('music.track_count', 3)} · '
+          '${english.text('media.length_minutes', {'minutes': 10})}',
+        ),
+        findsOneWidget,
+      );
+
+      await tapAndSettle(tester, find.widgetWithText(TextButton, 'Björk'));
+      expect(find.byType(ArtistScreen), findsOneWidget);
+    });
+  });
+
+  group('an album', () {
+    testWidgets('with several discs shows a heading for each, and names the artists of a track '
+        "only where they aren't the album's", (tester) async {
+      final music = MusicServer(
+        tracks: {
+          9: [
+            musicTrackJson(1, 'Hunter', disc: 1, number: 1),
+            musicTrackJson(
+              2,
+              'Jóga',
+              disc: 2,
+              number: 1,
+              artists: [bjork, air],
+            ),
+          ],
+        },
+      );
+      await start(tester, music);
+      await openAlbum(tester, 'Homogenic');
+
+      expect(
+        find.text(english.text('music.disc', {'number': 1})),
+        findsOneWidget,
+      );
+      expect(
+        find.text(english.text('music.disc', {'number': 2})),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getTopLeft(find.text(english.text('music.disc', {'number': 2})))
+            .dy,
+        lessThan(tester.getTopLeft(find.text('Jóga')).dy),
+      );
+      expect(find.text('Björk, Air'), findsOneWidget);
+    });
+
+    testWidgets(
+      'one disc has no heading, and the same artist throughout is named once',
+      (tester) async {
+        await start(tester, MusicServer());
+        await openAlbum(tester, 'Homogenic');
+
+        expect(
+          find.text(english.text('music.disc', {'number': 1})),
+          findsNothing,
+        );
+        expect(
+          find.text('Björk'),
+          findsOneWidget,
+          reason: "the header's artist",
+        );
+      },
+    );
+
+    testWidgets('Play plays it from its first track, a track from itself, and Shuffle shuffled; '
+        'the track playing is marked', (tester) async {
+      await start(tester, MusicServer());
+      await openAlbum(tester, 'Homogenic');
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('player.play')),
+      );
+      expect(
+        engine.calls,
+        containsAllInOrder([
+          'open ${files([1, 2, 3])} at 0/0',
+          'play',
+        ]),
+      );
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, 'Hunter'))
+            .selected,
+        isTrue,
+      );
+
+      engine.calls.clear();
+      await tapAndSettle(tester, find.text('Bachelorette'));
+      expect(engine.calls.first, 'open ${files([1, 2, 3])} at 2/0');
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(OutlinedButton, english.text('music.shuffle')),
+      );
+      expect(audiobooksOf(tester).queue?.shuffled, isTrue);
+    });
+
+    testWidgets(
+      "a track's menu plays it next or adds it to the queue; the album's adds them all",
+      (tester) async {
+        final music = MusicServer();
+        await start(tester, music);
+        await openAlbum(tester, 'Moon Safari');
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(FilledButton, english.text('player.play')),
+        );
+
+        await chooseInMenu(tester, 'music.add_to_queue', row: 'Sexy Boy');
+        await chooseInMenu(tester, 'music.play_next', row: 'La Femme d’Argent');
+
+        final player = audiobooksOf(tester);
+        expect(
+          [for (final entry in player.queue!.upNext) entry.track.id],
+          [4, 5, 5],
+        );
+
+        await chooseInMenu(tester, 'music.add_to_queue');
+        expect(
+          [for (final entry in player.queue!.upNext) entry.track.id],
+          [4, 5, 5, 4, 5],
+        );
+      },
+    );
+
+    testWidgets("Add to playlist puts the album's tracks at the end of the playlist chosen, or "
+        'of a new one', (tester) async {
+      final music = MusicServer(
+        playlists: {
+          4: (name: 'Morning', tracks: [5]),
+        },
+      );
+      await start(tester, music);
+      await openAlbum(tester, 'Homogenic');
+
+      await chooseInMenu(tester, 'music.playlist_add_to');
+      await tapAndSettle(tester, find.text('Morning'));
+
+      expect(music.playlists[4]?.tracks, [5, 1, 2, 3]);
+      expect(
+        find.text(english.text('music.playlist_added', {'name': 'Morning'})),
+        findsOneWidget,
+      );
+
+      await chooseInMenu(tester, 'music.playlist_add_to');
+      await tapAndSettle(tester, find.text(english.text('music.playlist_new')));
+      await tester.enterText(find.byType(TextField), 'Evening');
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+
+      expect(music.playlists[5]?.name, 'Evening');
+      expect(music.playlists[5]?.tracks, [1, 2, 3]);
+      expect(
+        find.text(english.text('music.playlist_added', {'name': 'Evening'})),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('MusicBrainz', () {
+    /// Whether the app bar's More menu offers [key]'s text; the menu is closed again.
+    Future<bool> menuOffers(WidgetTester tester, String key) async {
+      await tapAndSettle(
+        tester,
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip(english.text('player.more')),
+        ),
+      );
+      final offered = find.text(english.text(key)).evaluate().isNotEmpty;
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+      return offered;
+    }
+
+    List<String> sourceChanges(MusicServer music) => [
+      for (final change in music.changes)
+        if (change.contains('metadata_source')) change,
+    ];
+
+    Future<void> search(WidgetTester tester, String words) async {
+      await tester.enterText(find.byType(TextField), words);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+    }
+
+    final matchedHomogenic = {
+      ...musicAlbumJson(9, 'Homogenic'),
+      'genres': 'electronic',
+      'release_type': 'Album',
+      'matched': 'auto',
+      'score': 90,
+    };
+
+    testWidgets(
+      "an admin's menu finds the album by its title and artist, then by the words "
+      'typed; the release chosen after asking shows its type and genres, credited',
+      (tester) async {
+        final music = MusicServer(role: 'admin');
+        await start(tester, music, followAccount: true);
+        await openAlbum(tester, 'Homogenic');
+        expect(await menuOffers(tester, 'music.forget_details'), isFalse);
+
+        await chooseInMenu(tester, 'music.find_details');
+
+        expect(find.byType(AlbumCandidatesScreen), findsOneWidget);
+        expect(
+          find.widgetWithText(TextField, 'Homogenic Björk'),
+          findsOneWidget,
+        );
+        expect(find.text('Homogenic Remixes'), findsOneWidget);
+        expect(
+          find.text(english.text('music.same_track_count')),
+          findsOneWidget,
+          reason: 'the release of as many tracks alone',
+        );
+        expect(
+          find.text(
+            '1997 · GB · CD · ${english.plural('music.track_count', 10)}',
+          ),
+          findsOneWidget,
+        );
+
+        await search(tester, 'bjork debut');
+        await search(tester, 'Homogenic Björk');
+        expect(
+          [
+            for (final path in requested(music))
+              if (path.contains('/metadata/candidates')) path,
+          ],
+          [
+            '/api/v1/music/albums/9/metadata/candidates',
+            '/api/v1/music/albums/9/metadata/candidates?query=bjork+debut',
+            '/api/v1/music/albums/9/metadata/candidates',
+          ],
+          reason: "the album's own search typed back asks as it did",
+        );
+
+        await tapAndSettle(tester, find.text('Homogenic Remixes'));
+        expect(
+          find.text(
+            english.text('manage.use_metadata_question', {
+              'title': 'Homogenic Remixes',
+            }),
+          ),
+          findsOneWidget,
+        );
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(
+            FilledButton,
+            english.text('manage.use_metadata'),
+          ),
+        );
+
+        expect(find.byType(AlbumCandidatesScreen), findsNothing);
+        expect(sourceChanges(music), [
+          'PUT /api/v1/music/albums/9/metadata_source {"release_id":"r-2"}',
+        ]);
+        expect(find.text('Album · electronic, trip hop'), findsOneWidget);
+        expect(
+          find.text(
+            english.text('browse.details_from', {'provider': 'MusicBrainz'}),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(english.text('browse.musicbrainz_licence')),
+          findsOneWidget,
+        );
+        expect(await menuOffers(tester, 'music.forget_details'), isTrue);
+      },
+    );
+
+    testWidgets('Forget asks, then the album shows what its files state', (
+      tester,
+    ) async {
+      final music = MusicServer(role: 'admin', albums: [matchedHomogenic]);
+      await start(tester, music, followAccount: true);
+      await openAlbum(tester, 'Homogenic');
+      expect(find.text('Album · electronic'), findsOneWidget);
+
+      await chooseInMenu(tester, 'music.forget_details');
+      expect(
+        find.text(
+          english.text('music.forget_details_question', {'title': 'Homogenic'}),
+        ),
+        findsOneWidget,
+      );
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(
+          FilledButton,
+          english.text('music.forget_details_confirm'),
+        ),
+      );
+
+      expect(sourceChanges(music), [
+        'DELETE /api/v1/music/albums/9/metadata_source',
+      ]);
+      expect(find.text('Album · electronic'), findsNothing);
+      expect(
+        find.text(english.text('browse.musicbrainz_licence')),
+        findsNothing,
+      );
+      expect(await menuOffers(tester, 'music.forget_details'), isFalse);
+      expect(await menuOffers(tester, 'music.find_details'), isTrue);
+    });
+
+    testWidgets(
+      "a member sees MusicBrainz's details, credited, but isn't offered a lookup",
+      (tester) async {
+        await start(
+          tester,
+          MusicServer(albums: [matchedHomogenic]),
+          followAccount: true,
+        );
+        await openAlbum(tester, 'Homogenic');
+
+        expect(find.text('Album · electronic'), findsOneWidget);
+        expect(
+          find.text(english.text('browse.musicbrainz_licence')),
+          findsOneWidget,
+        );
+        expect(await menuOffers(tester, 'music.find_details'), isFalse);
+        expect(await menuOffers(tester, 'music.forget_details'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'a lookup the server refuses says why, and a refused choice keeps the screen',
+      (tester) async {
+        var refusal = 'metadata_contact_missing';
+        final music = MusicServer(
+          role: 'admin',
+          answer: (request) async =>
+              request.url.path.endsWith('/candidates') && refusal.isNotEmpty ||
+                  request.method == 'PUT'
+              ? jsonAnswer({'error': refusal}, 409)
+              : null,
+        );
+        await start(tester, music, followAccount: true);
+        await openAlbum(tester, 'Homogenic');
+
+        await chooseInMenu(tester, 'music.find_details');
+        expect(
+          find.text(english.text('errors.metadata_contact_missing')),
+          findsOneWidget,
+        );
+
+        refusal = '';
+        await search(tester, 'homogenic');
+        refusal = 'sensitive_library';
+        await tapAndSettle(tester, find.text('Homogenic Remixes'));
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(
+            FilledButton,
+            english.text('manage.use_metadata'),
+          ),
+        );
+
+        expect(find.byType(AlbumCandidatesScreen), findsOneWidget);
+        expect(
+          find.text(english.text('errors.sensitive_library')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('the queue', () {
+    testWidgets(
+      'the mini player shows the track and goes to the next; it opens Now playing, '
+      'with Previous, shuffle, repeat and Up next, where a track plays or leaves',
+      (tester) async {
+        await start(tester, MusicServer());
+        await openAlbum(tester, 'Homogenic');
+        await tapAndSettle(
+          tester,
+          find.widgetWithText(FilledButton, english.text('player.play')),
+        );
+        final player = audiobooksOf(tester);
+
+        expect(
+          find.text('Hunter'),
+          findsNWidgets(2),
+          reason: 'its row and the bar',
+        );
+        engine.calls.clear();
+        await tapAndSettle(tester, find.byTooltip(english.text('music.next')));
+        expect(engine.calls, ['seek 1/0']);
+        expect(player.track?.title, 'Jóga');
+
+        await tapAndSettle(
+          tester,
+          find.descendant(
+            of: find.byType(MiniPlayer),
+            matching: find.text('Jóga'),
+          ),
+        );
+        expect(find.byType(NowPlayingScreen), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(NowPlayingScreen),
+            matching: find.text('Jóga'),
+          ),
+          findsOneWidget,
+        );
+
+        engine.calls.clear();
+        await tapAndSettle(
+          tester,
+          find.byTooltip(english.text('music.previous')),
+        );
+        expect(engine.calls, [
+          'seek 0/0',
+        ], reason: 'at its start, to the track before');
+
+        for (final (shown, next) in [
+          ('music.repeat_off', QueueRepeat.all),
+          ('music.repeat_all', QueueRepeat.one),
+          ('music.repeat_one', QueueRepeat.off),
+        ]) {
+          await tapAndSettle(tester, find.byTooltip(english.text(shown)));
+          expect(player.queue?.repeat, next);
+        }
+
+        await tapAndSettle(
+          tester,
+          find.byTooltip(english.text('music.shuffle')).last,
+        );
+        expect(player.queue?.shuffled, isTrue);
+        await tapAndSettle(
+          tester,
+          find.byTooltip(english.text('music.shuffle')).last,
+        );
+        expect(player.queue?.shuffled, isFalse);
+
+        await tapAndSettle(
+          tester,
+          find.byTooltip(english.text('music.up_next')),
+        );
+        final upNext = find.byType(UpNext);
+        expect(
+          [
+            for (final tile in tester.widgetList<ListTile>(
+              find.descendant(of: upNext, matching: find.byType(ListTile)),
+            ))
+              (tile.title! as Text).data,
+          ],
+          ['Jóga', 'Bachelorette'],
+        );
+
+        await tapAndSettle(
+          tester,
+          find
+              .descendant(
+                of: find.widgetWithText(ListTile, 'Jóga'),
+                matching: find.byTooltip(english.text('music.queue_remove')),
+              )
+              .last,
+        );
+        expect(
+          [for (final entry in player.queue!.entries) entry.track.id],
+          [1, 3],
+        );
+        expect(
+          engine.calls.lastWhere((call) => call.startsWith('open')),
+          startsWith('open ${files([1, 3])} at 0/'),
+        );
+
+        engine.calls.clear();
+        await tapAndSettle(
+          tester,
+          find.descendant(of: upNext, matching: find.text('Bachelorette')),
+        );
+        expect(engine.calls.first, 'seek 1/0');
+        expect(player.track?.title, 'Bachelorette');
+      },
+    );
+  });
+
+  group('playlists', () {
+    testWidgets("Playlists lists the user's by name; New playlist makes one, a refused name "
+        'saying why', (tester) async {
+      final music = MusicServer(
+        playlists: {
+          4: (name: 'Morning', tracks: [1, 2]),
+          6: (name: 'Gym', tracks: []),
+        },
+      );
+      await start(tester, music);
+      await openPlaylists(tester);
+
+      expect(rowTitles(tester), ['Gym', 'Morning']);
+      expect(
+        find.text(
+          '${english.plural('music.track_count', 2)} · '
+          '${english.text('media.length_minutes', {'minutes': 7})}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(english.plural('music.track_count', 0)), findsOneWidget);
+
+      await tapAndSettle(
+        tester,
+        find.byTooltip(english.text('music.playlist_new')),
+      );
+      FilledButton save() => tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      expect(save().onPressed, isNull, reason: 'no name yet');
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.pump();
+      expect(save().onPressed, isNull, reason: 'spaces are no name');
+
+      await tester.enterText(find.byType(TextField), 'x' * 201);
+      await tester.pump();
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      expect(find.text(english.text('errors.invalid_name')), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), ' Evening ');
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(rowTitles(tester), ['Evening', 'Gym', 'Morning']);
+    });
+
+    testWidgets('a playlist moves a track and takes one out, sending the whole order each time; a '
+        'refusal says why and shows the order kept', (tester) async {
+      var refuse = false;
+      late final MusicServer music;
+      music = MusicServer(
+        playlists: {
+          4: (name: 'Morning', tracks: [1, 2, 3]),
+        },
+        answer: (request) async => refuse && request.method == 'PUT'
+            ? jsonAnswer({'error': 'internal_error'}, 500)
+            : null,
+      );
+      await start(tester, music);
+      await openPlaylists(tester);
+      await tapAndSettle(tester, find.text('Morning'));
+      expect(find.byType(PlaylistScreen), findsOneWidget);
+      expect(rowTitles(tester), ['Hunter', 'Jóga', 'Bachelorette']);
+
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .onReorderItem!(0, 2);
+      await tester.pumpAndSettle();
+
+      expect(rowTitles(tester), ['Jóga', 'Bachelorette', 'Hunter']);
+      expect(
+        music.changes.last,
+        'PUT /api/v1/music/playlists/4/tracks ${jsonEncode({
+          'tracks': [2, 3, 1],
+        })}',
+      );
+
+      await chooseInMenu(tester, 'music.playlist_remove_from', row: 'Hunter');
+      expect(rowTitles(tester), ['Jóga', 'Bachelorette']);
+      expect(music.playlists[4]?.tracks, [2, 3]);
+
+      refuse = true;
+      await chooseInMenu(
+        tester,
+        'music.playlist_remove_from',
+        row: 'Bachelorette',
+      );
+      expect(find.text(english.text('errors.internal_error')), findsOneWidget);
+      expect(rowTitles(tester), [
+        'Jóga',
+        'Bachelorette',
+      ], reason: "the server's");
+    });
+
+    testWidgets("a playlist's menu renames it, and deletes it after asking; Playlists then "
+        'shows the change', (tester) async {
+      final music = MusicServer(
+        playlists: {
+          4: (name: 'Morning', tracks: [1]),
+          6: (name: 'Gym', tracks: []),
+        },
+      );
+      await start(tester, music);
+      await openPlaylists(tester);
+      await tapAndSettle(tester, find.text('Morning'));
+
+      await chooseInMenu(tester, 'music.playlist_rename');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'Morning',
+      );
+      await tester.enterText(find.byType(TextField), 'Dawn');
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('Dawn')),
+        findsOneWidget,
+      );
+
+      await chooseInMenu(tester, 'music.playlist_delete');
+      expect(
+        find.text(
+          english.text('music.playlist_delete_question', {'name': 'Dawn'}),
+        ),
+        findsOneWidget,
+      );
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.delete')),
+      );
+
+      expect(find.byType(PlaylistScreen), findsNothing);
+      expect(music.changes, [
+        'PATCH /api/v1/music/playlists/4 ${jsonEncode({'name': 'Dawn'})}',
+        'DELETE /api/v1/music/playlists/4',
+      ]);
+      expect(rowTitles(tester), ['Gym']);
+    });
+
+    testWidgets('an empty playlist says so, and Play waits for a track', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        MusicServer(playlists: {6: (name: 'Gym', tracks: [])}),
+      );
+      await openPlaylists(tester);
+      await tapAndSettle(tester, find.text('Gym'));
+
+      expect(find.text(english.text('music.playlist_empty')), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, english.text('player.play')),
+            )
+            .onPressed,
+        isNull,
+      );
+    });
+  });
+
+  group('downloads', () {
+    const homogenic = (kind: MusicListKind.album, id: 9);
+    const morning = (kind: MusicListKind.playlist, id: 4);
+
+    Finder mark(String title) => find.descendant(
+      of: cardNamed(title),
+      matching: find.byIcon(Icons.download_done),
+    );
+
+    testWidgets("an album's menu downloads it and marks its card; Downloads shows it under Albums, "
+        'and deletes it after asking', (tester) async {
+      await start(tester, MusicServer(), downloadsRoot: downloadsFolder());
+      final downloads = downloadsOf(tester);
+      await openAlbum(tester, 'Homogenic');
+
+      await chooseInMenu(tester, 'music.download_album');
+      await runFilesUntil(
+        tester,
+        () => downloads.storedMusic(homogenic) != null,
+      );
+      expect(downloads.storedMusic(homogenic), isNotNull);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(mark('Homogenic'), findsOneWidget);
+      expect(mark('Moon Safari'), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, cardNamed(english.text('home.downloads')));
+      expect(find.text(english.text('music.albums')), findsOneWidget);
+      expect(find.text(english.text('music.playlists')), findsNothing);
+      expect(
+        find.descendant(
+          of: cardNamed('Homogenic'),
+          matching: find.text('Björk'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.longPress(cardNamed('Homogenic'));
+      await tester.pumpAndSettle();
+      await tapAndSettle(
+        tester,
+        find.text(english.text('browse.download_delete')),
+      );
+      expect(
+        find.text(
+          english.text('music.download_delete_question', {'name': 'Homogenic'}),
+        ),
+        findsOneWidget,
+      );
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(FilledButton, english.text('manage.delete')),
+      );
+      await runFilesUntil(
+        tester,
+        () => downloads.storedMusic(homogenic) == null,
+      );
+
+      expect(downloads.isEmpty, isTrue);
+      expect(cardNamed('Homogenic'), findsNothing);
+    });
+
+    testWidgets("a playlist's menu downloads it; Downloads lists it under Playlists, and it opens "
+        'and plays from there with the server gone', (tester) async {
+      var offline = false;
+      final music = MusicServer(
+        playlists: {
+          4: (name: 'Morning', tracks: [1, 2]),
+        },
+        answer: (request) async =>
+            offline && request.url.path.startsWith('/api/v1/music/')
+            ? jsonAnswer({'error': 'internal_error'}, 500)
+            : null,
+      );
+      await start(tester, music, downloadsRoot: downloadsFolder());
+      final downloads = downloadsOf(tester);
+      await openPlaylists(tester);
+      await tapAndSettle(tester, find.text('Morning'));
+
+      await chooseInMenu(tester, 'music.download_playlist');
+      await runFilesUntil(tester, () => downloads.storedMusic(morning) != null);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, cardNamed(english.text('home.downloads')));
+      expect(find.text(english.text('music.playlists')), findsOneWidget);
+      expect(find.text(english.text('music.albums')), findsNothing);
+
+      offline = true;
+      await tapAndSettle(tester, find.text('Morning'));
+      expect(rowTitles(tester), ['Hunter', 'Jóga']);
+
+      await tapAndSettle(tester, find.text('Jóga'));
+      final stored = [
+        for (final id in [1, 2]) downloads.storedTrack(id)!.path,
+      ];
+      expect(engine.calls, contains('open ${stored.join(',')} at 1/0'));
+    });
+
+    testWidgets(
+      'a download on its way offers Cancel, which takes it off the queue',
+      (tester) async {
+        final hold = Completer<void>();
+        addTearDown(() {
+          if (!hold.isCompleted) {
+            hold.complete();
+          }
+        });
+        final music = MusicServer(
+          answer: (request) async {
+            if (request.url.path == '/api/v1/music/tracks/1/file') {
+              await hold.future;
+            }
+            return null;
+          },
+        );
+        await start(tester, music, downloadsRoot: downloadsFolder());
+        final downloads = downloadsOf(tester);
+        await openAlbum(tester, 'Homogenic');
+
+        await chooseInMenu(tester, 'music.download_album');
+        await runFilesUntil(
+          tester,
+          () => downloads.musicJobOf(homogenic) != null,
+        );
+        await chooseInMenu(tester, 'browse.download_cancel');
+
+        expect(downloads.musicJobOf(homogenic), isNull);
+        hold.complete();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(downloads.storedMusic(homogenic), isNull);
+      },
+    );
+  });
+
+  testWidgets(
+    "tracks that don't load for a menu say why, and nothing is queued",
+    (tester) async {
+      var fail = false;
+      final music = MusicServer(
+        answer: (request) async => fail ? http.Response('', 503) : null,
+      );
+      await start(tester, music);
+      await openAlbum(tester, 'Homogenic');
+
+      fail = true;
+      await chooseInMenu(tester, 'music.add_to_queue');
+
+      expect(audiobooksOf(tester).loaded, isFalse);
+      expect(find.byType(SnackBar), findsOneWidget);
+    },
+  );
+}

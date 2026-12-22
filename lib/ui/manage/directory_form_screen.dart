@@ -4,6 +4,7 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/library_form_screen.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +26,12 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
   final _name = TextEditingController();
   var _scanned = true;
   var _ownLibrary = true;
-  var _type = LibraryType.books;
+
+  /// Books' first type while books is on, else the first of a module that is.
+  late var _type = LibraryType.values.firstWhere(
+    (type) => ModulesScope.read(context).isOn(type.module),
+    orElse: () => LibraryType.books,
+  );
 
   /// Whether a library name is typed; until then, and once it is cleared, the name follows the
   /// folder's.
@@ -174,10 +180,12 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                       ),
                       items: [
                         for (final type in LibraryType.values)
-                          DropdownMenuItem(
-                            value: type,
-                            child: Text(context.t(typeTextKey(type))),
-                          ),
+                          if (type == _type ||
+                              ModulesScope.of(context).isOn(type.module))
+                            DropdownMenuItem(
+                              value: type,
+                              child: Text(context.t(typeTextKey(type))),
+                            ),
                       ],
                       onChanged: _busy
                           ? null

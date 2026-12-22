@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -101,16 +102,12 @@ class StoredSeries {
 /// Where a download that isn't stored yet stands.
 enum DownloadPhase { waiting, running, failed }
 
-/// A download asked for and not stored yet.
-class DownloadJob {
-  DownloadJob._(this.bookId, this._seriesId);
+/// A download asked for and not stored yet: a book's, or an album's or a playlist's tracks.
+sealed class DownloadTask {
+  DownloadTask._();
 
-  final int bookId;
-
-  /// Its series: the one it was asked for from, then its own once its details arrive. Null for a
-  /// book in none, and until then for one asked for outside its series.
-  int? get seriesId => _seriesId;
-  int? _seriesId;
+  /// Its place in the one queue every download waits in: the lowest waiting runs next.
+  var _turn = 0;
 
   var _phase = DownloadPhase.waiting;
   int? _percent;
@@ -140,6 +137,68 @@ class DownloadJob {
       throw const DownloadCancelled();
     }
   }
+}
+
+/// A book's download asked for and not stored yet.
+class DownloadJob extends DownloadTask {
+  DownloadJob._(this.bookId, this._seriesId) : super._();
+
+  final int bookId;
+
+  /// Its series: the one it was asked for from, then its own once its details arrive. Null for a
+  /// book in none, and until then for one asked for outside its series.
+  int? get seriesId => _seriesId;
+  int? _seriesId;
+}
+
+/// What a music download keeps: an album's tracks, or a playlist's.
+enum MusicListKind { album, playlist }
+
+/// An album or a playlist, as the downloads know it.
+typedef MusicListKey = ({MusicListKind kind, int id});
+
+/// An album's or a playlist's download asked for and not stored yet.
+class MusicDownloadJob extends DownloadTask {
+  MusicDownloadJob._(this.key, this._list) : super._();
+
+  final MusicListKey key;
+
+  /// The album or the playlist as the server sent it, kept with the queue: the server answers no
+  /// album on its own.
+  final Map<String, Object?> _list;
+}
+
+/// An album or a playlist kept on the device: its own answer and its tracks' as the server sent
+/// them when it was downloaded, its cover — an album's — and its tracks' files, which it shares
+/// with any other list that holds them.
+class StoredMusicList {
+  StoredMusicList._({
+    required this.folder,
+    required this.key,
+    required this.album,
+    required this.playlist,
+    required this.tracks,
+    required this.hasCover,
+  });
+
+  final Directory folder;
+  final MusicListKey key;
+
+  /// The album it is; null for a playlist.
+  final MusicAlbum? album;
+
+  /// The playlist it is; null for an album.
+  final Playlist? playlist;
+  final List<MusicTrack> tracks;
+  final bool hasCover;
+
+  int get id => key.id;
+
+  /// The album's title or the playlist's name.
+  String get name => album?.title ?? playlist?.name ?? '';
+
+  /// Its cover's file; null without one.
+  File? get cover => hasCover ? File('${folder.path}/cover') : null;
 }
 
 /// The signed-in account whose downloads the app shows, on its server, and their folder.
@@ -240,10 +299,15 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   final _books = <int, StoredBook>{};
   final _series = <int, StoredSeries>{};
   final _places = <int, _DevicePlace>{};
+  final _music = <MusicListKey, StoredMusicList>{};
 
-  /// In the order asked, so the first waiting one is the next to run.
+  /// In the order asked; the music downloads wait in the same queue, by their turns.
   final _jobs = <int, DownloadJob>{};
-  DownloadJob? _running;
+  final _musicJobs = <MusicListKey, MusicDownloadJob>{};
+
+  /// The last turn given out.
+  var _turns = 0;
+  DownloadTask? _running;
   Future<void>? _sending;
 
   // Writes, moves and deletions run one after another, each checking the owner it was meant for:
@@ -275,6 +339,31 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   /// The downloads not stored yet, in the order asked.
   Iterable<DownloadJob> get jobs => _jobs.values;
 
+  /// The account's downloaded albums and playlists.
+  Iterable<StoredMusicList> get musicLists => _music.values;
+
+  /// Whether the account has nothing downloaded: no book, album or playlist.
+  bool get isEmpty => _books.isEmpty && _music.isEmpty;
+
+  /// The downloaded album or playlist [key]; null for one not downloaded.
+  StoredMusicList? storedMusic(MusicListKey key) => _music[key];
+
+  /// The download of the album or playlist [key] that isn't stored yet; null for none.
+  MusicDownloadJob? musicJobOf(MusicListKey key) => _musicJobs[key];
+
+  /// The file of the track [trackId], while a downloaded album or playlist holds it; null
+  /// otherwise.
+  File? storedTrack(int trackId) {
+    final owner = _owner;
+    if (owner == null ||
+        !_music.values.any(
+          (list) => list.tracks.any((track) => track.id == trackId),
+        )) {
+      return null;
+    }
+    return File('${_musicTracks(owner).path}/$trackId');
+  }
+
   /// The downloaded books of the series [seriesId].
   Iterable<StoredBook> booksOf(int seriesId) =>
       _books.values.where((book) => book.seriesId == seriesId);
@@ -297,7 +386,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     _disposed = true;
     _session.removeListener(_follow);
     _account.removeListener(_follow);
-    for (final job in _jobs.values) {
+    for (final job in [..._jobs.values, ..._musicJobs.values]) {
       job._stop();
     }
     super.dispose();
@@ -390,13 +479,15 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     if (owner == _owner) {
       return;
     }
-    for (final job in _jobs.values) {
+    for (final job in [..._jobs.values, ..._musicJobs.values]) {
       job._stop();
     }
     _jobs.clear();
+    _musicJobs.clear();
     _books.clear();
     _series.clear();
     _places.clear();
+    _music.clear();
     _owner = owner;
     _ready = false;
     _notify();
@@ -412,14 +503,22 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     if (owner != _owner || found == null) {
       return;
     }
-    final (books, series, places, queue) = found;
+    final (books, series, places, queue, music, musicQueue) = found;
     _books.addAll(books);
     _series.addAll(series);
     _places.addAll(places);
-    for (final (:id, :seriesId, :failed) in queue) {
+    _music.addAll(music);
+    for (final (:turn, :id, :seriesId, :failed) in queue) {
       _jobs[id] = DownloadJob._(id, seriesId)
+        .._turn = turn
         .._phase = failed ? DownloadPhase.failed : DownloadPhase.waiting;
     }
+    for (final (:turn, :key, :list, :failed) in musicQueue) {
+      _musicJobs[key] = MusicDownloadJob._(key, list)
+        .._turn = turn
+        .._phase = failed ? DownloadPhase.failed : DownloadPhase.waiting;
+    }
+    _turns = queue.length + musicQueue.length;
     _ready = true;
     _notify();
     unawaited(_run());
@@ -431,6 +530,8 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       Map<int, StoredSeries>,
       Map<int, _DevicePlace>,
       List<_Queued>,
+      Map<MusicListKey, StoredMusicList>,
+      List<_QueuedMusic>,
     )?
   >
   _readFolder(_Owner owner) async {
@@ -466,20 +567,54 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     } on Exception {
       // No place kept yet, or a file that isn't JSON: the books open at their stored places.
     }
+    final music = <MusicListKey, StoredMusicList>{
+      for (final kind in MusicListKind.values)
+        for (final MapEntry(key: id, value: list) in (await _readNewest(
+          _musicLists(owner, kind),
+          (copy, id) => _readMusicList(copy, (kind: kind, id: id)),
+        )).entries)
+          (kind: kind, id: id): list,
+    };
     final queue = <_Queued>[];
+    final musicQueue = <_QueuedMusic>[];
     try {
       final json = jsonDecode(await _queueFile(owner).readAsString());
       if (json is List<Object?>) {
-        for (final entry in json) {
-          if (entry
-              case {
-                'id': final int id,
-                'series_id': final int? seriesId,
-                'failed': final bool failed,
+        for (final (turn, entry) in json.indexed) {
+          switch (entry) {
+            case {
+                  'id': final int id,
+                  'series_id': final int? seriesId,
+                  'failed': final bool failed,
+                }
+                when !books.containsKey(id) &&
+                    queue.every((job) => job.id != id):
+              queue.add((
+                turn: turn + 1,
+                id: id,
+                seriesId: seriesId,
+                failed: failed,
+              ));
+            case {
+              'kind': final String kind,
+              'id': final int id,
+              'list': final Map<String, Object?> list,
+              'failed': final bool failed,
+            }:
+              final key = switch (MusicListKind.values.asNameMap()[kind]) {
+                final kind? => (kind: kind, id: id),
+                null => null,
+              };
+              if (key != null &&
+                  !music.containsKey(key) &&
+                  musicQueue.every((job) => job.key != key)) {
+                musicQueue.add((
+                  turn: turn + 1,
+                  key: key,
+                  list: list,
+                  failed: failed,
+                ));
               }
-              when !books.containsKey(id) &&
-                  queue.every((job) => job.id != id)) {
-            queue.add((id: id, seriesId: seriesId, failed: failed));
           }
         }
       }
@@ -497,7 +632,103 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       // No staging yet, or a file in its way.
       await _deleteQuietly(_staging(owner));
     }
-    return (books, series, places, queue);
+    if (musicQueue.isEmpty) {
+      await _sweepTracks(owner, music.values);
+    }
+    return (books, series, places, queue, music, musicQueue);
+  }
+
+  /// Deletes every track file in [owner]'s music no list of [kept] holds — a track's left by a
+  /// list deleted, or by a download stopped — and what a download left of one.
+  Future<void> _sweepTracks(
+    _Owner owner,
+    Iterable<StoredMusicList> kept,
+  ) async {
+    final held = {
+      for (final list in kept)
+        for (final track in list.tracks) '${track.id}',
+    };
+    const resume = '.resume';
+    try {
+      final entries = await _musicTracks(owner).list().toList();
+      final partial = {
+        for (final entry in entries)
+          if (_nameOf(entry) case final name when name.endsWith(resume))
+            name.substring(0, name.length - resume.length),
+      };
+      for (final entry in entries) {
+        final name = _nameOf(entry);
+        final track = name.endsWith(resume)
+            ? name.substring(0, name.length - resume.length)
+            : name;
+        if (entry is! File ||
+            !held.contains(track) ||
+            partial.contains(track)) {
+          await _deleteQuietly(entry);
+        }
+      }
+    } on FileSystemException {
+      // No music downloaded yet.
+    }
+  }
+
+  /// Sweeps the track files once no music download waits or runs: one that does may still use
+  /// any of them.
+  void _sweepTracksWhenIdle() {
+    final owner = _owner;
+    if (owner == null || _musicJobs.isNotEmpty) {
+      return;
+    }
+    _unattended(
+      () => _onDisk(() async {
+        if (owner == _owner && _musicJobs.isEmpty) {
+          await _sweepTracks(owner, _music.values);
+        }
+      }),
+    );
+  }
+
+  Future<StoredMusicList> _readMusicList(
+    Directory folder,
+    MusicListKey key,
+  ) async {
+    final json = jsonDecode(
+      await File('${folder.path}/list.json').readAsString(),
+    );
+    return _musicListFrom(
+      folder,
+      key,
+      json,
+      hasCover: await File('${folder.path}/cover').exists(),
+    );
+  }
+
+  static StoredMusicList _musicListFrom(
+    Directory folder,
+    MusicListKey key,
+    Object? json, {
+    required bool hasCover,
+  }) {
+    if (json case {'tracks': final List<Object?> tracks}) {
+      final album = key.kind == MusicListKind.album
+          ? MusicApi.albumFrom(json['album'])
+          : null;
+      final playlist = key.kind == MusicListKind.playlist
+          ? MusicApi.playlistFrom(json['playlist'])
+          : null;
+      if ((album?.id ?? playlist?.id) != key.id) {
+        throw const FormatException('Another list in its folder.');
+      }
+      return StoredMusicList._(
+        folder: folder,
+        key: key,
+        album: album,
+        playlist: playlist,
+        tracks: [for (final track in tracks) MusicApi.trackFrom(track)],
+        hasCover: hasCover,
+      );
+    }
+    throw const FormatException('Not a music list.');
   }
 
   /// The newest readable copy of each id in [folder] — its folders are named `<id>-<stamp>` —
@@ -614,7 +845,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       }
       // Asked again, a failed one goes to the end of the queue.
       _jobs.remove(book.id);
-      _jobs[book.id] = DownloadJob._(book.id, seriesId);
+      _jobs[book.id] = DownloadJob._(book.id, seriesId).._turn = ++_turns;
     }
     _notify();
     _writeQueue();
@@ -648,9 +879,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     }
     while (!_disposed) {
       final owner = _owner;
-      final job = _jobs.values
-          .where((job) => job.phase == DownloadPhase.waiting)
-          .firstOrNull;
+      final job = _nextWaiting();
       if (owner == null || job == null) {
         return;
       }
@@ -658,20 +887,27 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       job._phase = DownloadPhase.running;
       _notify();
       try {
-        final stored = await _fetch(job, owner);
-        if (owner == _owner) {
-          // Moved among the downloads, it is one, whatever stopped it after.
-          _jobs.remove(job.bookId);
-          _books[stored.id] = stored;
+        // Moved among the downloads, it is one, whatever stopped it after.
+        switch (job) {
+          case DownloadJob():
+            final stored = await _fetch(job, owner);
+            if (owner == _owner) {
+              _jobs.remove(job.bookId);
+              _books[stored.id] = stored;
+            }
+          case MusicDownloadJob():
+            final stored = await _fetchMusic(job, owner);
+            if (owner == _owner) {
+              _musicJobs.remove(job.key);
+              _music[job.key] = stored;
+            }
         }
       } on DownloadCancelled {
         // Taken off the queue by whatever stopped it.
       } on _BookGone {
-        if (identical(_jobs[job.bookId], job)) {
-          _jobs.remove(job.bookId);
-        }
+        _dequeue(job);
       } on Exception catch (error) {
-        if (identical(_jobs[job.bookId], job)) {
+        if (_isQueued(job)) {
           job
             .._phase = DownloadPhase.failed
             .._failure = error;
@@ -681,6 +917,39 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       }
       _notify();
       _writeQueue();
+      if (job is MusicDownloadJob) {
+        _sweepTracksWhenIdle();
+      }
+    }
+  }
+
+  /// The waiting download whose turn comes first; null for none.
+  DownloadTask? _nextWaiting() {
+    DownloadTask? next;
+    for (final DownloadTask job in [..._jobs.values, ..._musicJobs.values]) {
+      if (job.phase == DownloadPhase.waiting &&
+          (next == null || job._turn < next._turn)) {
+        next = job;
+      }
+    }
+    return next;
+  }
+
+  /// Whether [job] is still the one queued for what it downloads.
+  bool _isQueued(DownloadTask job) => switch (job) {
+    DownloadJob(:final bookId) => identical(_jobs[bookId], job),
+    MusicDownloadJob(:final key) => identical(_musicJobs[key], job),
+  };
+
+  void _dequeue(DownloadTask job) {
+    if (!_isQueued(job)) {
+      return;
+    }
+    switch (job) {
+      case DownloadJob(:final bookId):
+        _jobs.remove(bookId);
+      case MusicDownloadJob(:final key):
+        _musicJobs.remove(key);
     }
   }
 
@@ -841,7 +1110,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   /// each from its path on the server into [folder] under its number, but for those there whole
   /// already; each counts up as an equal share of the whole.
   Future<void> _fetchParts(
-    DownloadJob job,
+    DownloadTask job,
     Directory folder,
     List<(int, String)> parts,
   ) async {
@@ -875,7 +1144,7 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
       await file.exists() && !await File('${file.path}.resume').exists();
 
   /// Fetches the cover at [path] into [file]: false when the server sends none, or none arrives.
-  Future<bool> _fetchCover(String path, File file, DownloadJob job) async {
+  Future<bool> _fetchCover(String path, File file, DownloadTask job) async {
     try {
       final bytes = await _session.authorized(
         (api, sessionToken) => api.getBytes(path, bearer: sessionToken),
@@ -937,15 +1206,167 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   }
 
   /// [job] has [done] of [total]: its percent changes once a whole one more has arrived.
-  void _progress(DownloadJob job, int done, int? total) {
+  void _progress(DownloadTask job, int done, int? total) {
     final percent = total == null || total <= 0
         ? null
         : (done * 100 ~/ total).clamp(0, 100);
-    if (percent == job._percent || !identical(_jobs[job.bookId], job)) {
+    if (percent == job._percent || !_isQueued(job)) {
       return;
     }
     job._percent = percent;
     _notify();
+  }
+
+  /// Downloads [album]'s tracks and cover, after the downloads already asked for, unless it is
+  /// stored or on its way; again, when its download failed.
+  void downloadAlbum(MusicAlbum album) => _downloadMusic((
+    kind: MusicListKind.album,
+    id: album.id,
+  ), MusicApi.albumJson(album));
+
+  /// Downloads [playlist]'s tracks, as [downloadAlbum] an album's.
+  void downloadPlaylist(Playlist playlist) => _downloadMusic((
+    kind: MusicListKind.playlist,
+    id: playlist.id,
+  ), MusicApi.playlistJson(playlist));
+
+  void _downloadMusic(MusicListKey key, Map<String, Object?> list) {
+    final job = _musicJobs[key];
+    if (!_ready ||
+        _music.containsKey(key) ||
+        (job != null && job.phase != DownloadPhase.failed)) {
+      return;
+    }
+    _musicJobs.remove(key);
+    _musicJobs[key] = MusicDownloadJob._(key, list).._turn = ++_turns;
+    _notify();
+    _writeQueue();
+    unawaited(_run());
+  }
+
+  /// Stops the download of the album or playlist [key], or takes it off the queue; what it
+  /// fetched goes once no music download is left.
+  void cancelMusic(MusicListKey key) {
+    final job = _musicJobs.remove(key);
+    if (job == null) {
+      return;
+    }
+    job
+      .._dropped = true
+      .._stop();
+    _notify();
+    _writeQueue();
+    _sweepTracksWhenIdle();
+  }
+
+  /// Deletes the downloaded album or playlist [key] — its tracks' files once no other list holds
+  /// them — and stops its download if it is on its way.
+  Future<void> deleteMusic(MusicListKey key) async {
+    cancelMusic(key);
+    final owner = _owner;
+    final stored = _music.remove(key);
+    if (owner == null || stored == null) {
+      return;
+    }
+    _notify();
+    await _onDisk(() async {
+      await _deleteQuietly(File('${stored.folder.path}/list.json'));
+      await _deleteQuietly(stored.folder);
+    });
+    _sweepTracksWhenIdle();
+  }
+
+  /// Downloads [job]'s tracks into the account's music, each once whatever lists hold it, and its
+  /// list and cover into its folder in `staging/`, then moves that among the downloads. A track
+  /// fetched stays for the next attempt to go on from while the download is queued; the list
+  /// starts over.
+  Future<StoredMusicList> _fetchMusic(
+    MusicDownloadJob job,
+    _Owner owner,
+  ) async {
+    final key = job.key;
+    final staging = Directory(
+      '${_staging(owner).path}/music-${key.kind.name}-${key.id}',
+    );
+    try {
+      final List<MusicTrack> tracks;
+      try {
+        tracks = await _session.authorized(
+          (api, sessionToken) => switch (key.kind) {
+            MusicListKind.album => MusicApi(api).tracksOf(key.id, sessionToken),
+            MusicListKind.playlist => MusicApi(
+              api,
+            ).playlistTracks(sessionToken, key.id),
+          },
+        );
+      } on ApiException catch (error) {
+        throw error.status == 404 ? const _BookGone() : error;
+      }
+      job._check();
+      // On the disk's turn, so a sweep of the tracks never runs while they are written.
+      await _onDisk(() async {
+        if (owner != _owner) {
+          throw const DownloadCancelled();
+        }
+        await _deleteQuietly(staging);
+        await staging.create(recursive: true);
+        await _musicTracks(owner).create(recursive: true);
+      });
+      final ids = <int>{};
+      await _fetchParts(job, _musicTracks(owner), [
+        for (final track in tracks)
+          if (ids.add(track.id)) (track.id, MusicApi.trackFilePath(track.id)),
+      ]);
+      final hasCover =
+          key.kind == MusicListKind.album &&
+          await _fetchCover(
+            MusicApi.albumCoverPath(key.id),
+            File('${staging.path}/cover'),
+            job,
+          );
+      final json = {
+        key.kind.name: switch (key.kind) {
+          MusicListKind.album => job._list,
+          // Counted again from the tracks fetched: the playlist may have changed since.
+          MusicListKind.playlist => {
+            ...job._list,
+            'track_count': tracks.length,
+            'duration_ms': tracks.fold(
+              0,
+              (sum, track) => sum + (track.durationMs ?? 0),
+            ),
+          },
+        },
+        'tracks': [for (final track in tracks) MusicApi.trackJson(track)],
+      };
+      final stored = _musicListFrom(staging, key, json, hasCover: hasCover);
+      await File('${staging.path}/list.json')
+          .writeAsString(jsonEncode(json), flush: true);
+      job._check();
+      return await _onDisk(() async {
+        if (owner != _owner) {
+          throw const DownloadCancelled();
+        }
+        job._check();
+        final folder = _musicLists(owner, key.kind);
+        await folder.create(recursive: true);
+        final moved = await staging.rename(
+          '${folder.path}/${key.id}-${_clock().microsecondsSinceEpoch}',
+        );
+        return StoredMusicList._(
+          folder: moved,
+          key: key,
+          album: stored.album,
+          playlist: stored.playlist,
+          tracks: stored.tracks,
+          hasCover: hasCover,
+        );
+      });
+    } on Object {
+      // Its list and cover are fetched again quickly; its tracks stay for the next attempt.
+      await _deleteQuietly(staging);
+      rethrow;
+    }
   }
 
   /// Deletes the downloaded book [bookId] — and its series' folder with the series' last book —
@@ -1180,17 +1601,26 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
     },
   );
 
-  void _writeQueue() => _writeWhole(
-    _queueFile,
-    () => [
-      for (final job in _jobs.values)
-        {
-          'id': job.bookId,
-          'series_id': job.seriesId,
-          'failed': job.phase == DownloadPhase.failed,
+  void _writeQueue() => _writeWhole(_queueFile, () {
+    final jobs = <DownloadTask>[..._jobs.values, ..._musicJobs.values]
+      ..sort((a, b) => a._turn.compareTo(b._turn));
+    return [
+      for (final job in jobs)
+        switch (job) {
+          DownloadJob() => {
+            'id': job.bookId,
+            'series_id': job.seriesId,
+            'failed': job.phase == DownloadPhase.failed,
+          },
+          MusicDownloadJob(:final key) => {
+            'kind': key.kind.name,
+            'id': key.id,
+            'list': job._list,
+            'failed': job.phase == DownloadPhase.failed,
+          },
         },
-    ],
-  );
+    ];
+  });
 
   /// Writes what [json] answers once the disk work asked for before is done to the signed-in
   /// account's file [fileOf] names, whole or not at all.
@@ -1234,6 +1664,18 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
 
   Directory _staging(_Owner owner) => Directory('${owner.folder.path}/staging');
 
+  /// The folder of the account's downloaded albums or playlists.
+  Directory _musicLists(_Owner owner, MusicListKind kind) => Directory(
+    '${owner.folder.path}/music/${switch (kind) {
+      MusicListKind.album => 'albums',
+      MusicListKind.playlist => 'playlists',
+    }}',
+  );
+
+  /// The folder of the account's downloaded tracks, one file each, named by its id.
+  Directory _musicTracks(_Owner owner) =>
+      Directory('${owner.folder.path}/music/tracks');
+
   Directory _bookStaging(_Owner owner, int bookId) =>
       Directory('${_staging(owner).path}/$bookId');
 
@@ -1265,8 +1707,16 @@ class DownloadsController extends ChangeNotifier implements LocalProgress {
   }
 }
 
-/// A download on its way, as the queue keeps it between starts.
-typedef _Queued = ({int id, int? seriesId, bool failed});
+/// A download on its way, as the queue keeps it between starts: [turn] is its place there.
+typedef _Queued = ({int turn, int id, int? seriesId, bool failed});
+
+/// An album's or a playlist's download on its way, as the queue keeps it.
+typedef _QueuedMusic = ({
+  int turn,
+  MusicListKey key,
+  Map<String, Object?> list,
+  bool failed,
+});
 
 /// The server no longer has the book a download is for.
 class _BookGone implements Exception {

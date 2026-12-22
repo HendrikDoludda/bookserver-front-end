@@ -6,11 +6,14 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
+import 'package:bookserver/ui/music/album_cover.dart';
+import 'package:bookserver/ui/music/music_names.dart';
+import 'package:bookserver/ui/music/now_playing_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The app's screens, [navigator], with the [MiniPlayer] under them while [player] has a book
-/// loaded — unless the page on top fills the window ([watch]) or a keyboard is up. The pages lose
+/// The app's screens, [navigator], with the [MiniPlayer] under them while [player] has a book or
+/// a queue loaded — unless the page on top fills the window ([watch]) or a keyboard is up. The pages lose
 /// the bottom inset the bar takes.
 class MiniPlayerFrame extends StatelessWidget {
   const MiniPlayerFrame({
@@ -31,7 +34,7 @@ class MiniPlayerFrame extends StatelessWidget {
     listenable: Listenable.merge([player, watch.full]),
     builder: (context, _) {
       final shown =
-          player.book != null &&
+          player.loaded &&
           !watch.full.value &&
           MediaQuery.viewInsetsOf(context).bottom == 0;
       // Outside the navigator, the bar's tooltips need an overlay of their own.
@@ -51,7 +54,9 @@ class MiniPlayerFrame extends StatelessWidget {
                 onOpen: () => unawaited(
                   navigatorKey.currentState?.push(
                     FullScreenRoute<void>(
-                      builder: (_) => AudiobookScreen(player: player),
+                      builder: (_) => player.queue != null
+                          ? NowPlayingScreen(player: player)
+                          : AudiobookScreen(player: player),
                     ),
                   ),
                 ),
@@ -63,8 +68,9 @@ class MiniPlayerFrame extends StatelessWidget {
   );
 }
 
-/// The bar of the audio book [player] has loaded: its cover, title and chapter, play and pause,
-/// and Close, which unloads it; a tap elsewhere opens its screen through [onOpen].
+/// The bar of the audio book [player] has loaded — its cover, title and chapter — or of the queue's
+/// track — its album's cover, its title and artists, and Next; play and pause, and Close, which
+/// unloads it. A tap elsewhere opens its screen through [onOpen].
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key, required this.player, required this.onOpen});
 
@@ -74,11 +80,29 @@ class MiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final book = player.book;
-    if (book == null) {
-      return const SizedBox.shrink();
-    }
+    final track = player.track;
     final chapter = player.chapter;
     final text = Theme.of(context).textTheme;
+    final (cover, title, detail) = switch ((book, track)) {
+      (final book?, _) => (
+        Cover(session: player.session, kind: CoverKind.book, id: book.id),
+        book.shownTitle,
+        chapter == null ? null : chapterName(context, chapter),
+      ),
+      (_, final track?) => (
+        AlbumCover(
+          session: player.session,
+          albumId: track.albumId,
+          downloads: player.downloads,
+        ),
+        track.title,
+        trackArtistNames(context, track),
+      ),
+      _ => (null, null, null),
+    };
+    if (cover == null || title == null) {
+      return const SizedBox.shrink();
+    }
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainer,
       child: SafeArea(
@@ -95,14 +119,7 @@ class MiniPlayer extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  SizedBox(
-                    height: 48,
-                    child: Cover(
-                      session: player.session,
-                      kind: CoverKind.book,
-                      id: book.id,
-                    ),
-                  ),
+                  SizedBox(height: 48, child: cover),
                   const SizedBox(width: Spacing.medium),
                   Expanded(
                     child: Column(
@@ -110,14 +127,14 @@ class MiniPlayer extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          book.shownTitle,
+                          title,
                           style: text.titleSmall,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (chapter != null)
+                        if (detail != null)
                           Text(
-                            chapterName(context, chapter),
+                            detail,
                             style: text.bodySmall,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -134,6 +151,14 @@ class MiniPlayer extends StatelessWidget {
                       player.playing ? player.pause() : player.play(),
                     ),
                   ),
+                  if (track != null)
+                    IconButton(
+                      icon: const Icon(Icons.skip_next),
+                      tooltip: context.t('music.next'),
+                      onPressed: player.queue?.nextIndex == null
+                          ? null
+                          : () => unawaited(player.next()),
+                    ),
                   CloseButton(onPressed: () => unawaited(player.close())),
                 ],
               ),
