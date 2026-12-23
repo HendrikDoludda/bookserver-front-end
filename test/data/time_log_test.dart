@@ -20,7 +20,16 @@ void main() {
 
   group('kept until sent', () {
     late Directory folder;
-    setUp(() => folder = Directory.systemTemp.createTempSync('time_log'));
+    late List<_TrackedFile> files;
+    setUp(() {
+      folder = Directory.systemTemp.createTempSync('time_log');
+      files = [];
+    });
+
+    /// Waits until everything the logs asked to write is on disk.
+    Future<void> written() =>
+        Future.wait([for (final file in files) file.last]);
+
     tearDown(() => folder.deleteSync(recursive: true));
 
     /// What the server answers a POST of sessions; the account it names, null while unreachable.
@@ -52,11 +61,16 @@ void main() {
     Future<(TimeLog, SessionController)> start(FakeServer server) async {
       final session = await signedInSession(server);
       final account = AccountController(session: session)..load();
-      final log = TimeLog(
-        session: session,
-        account: account,
-        file: JsonFile('time_log.json', folder: () async => folder),
+      // Saves still queued when a test ends must fail, not land in the next test's folder.
+      final own = folder;
+      final file = _TrackedFile(
+        'time_log.json',
+        folder: () async => own.existsSync()
+            ? own
+            : throw const FileSystemException('The test is over'),
       );
+      files.add(file);
+      final log = TimeLog(session: session, account: account, file: file);
       addTearDown(log.dispose);
       await log.load();
       await pumpEventQueue();
@@ -115,7 +129,7 @@ void main() {
           ..add(book, noon, minute)
           ..add(track, noon, minute * 2);
         await pumpEventQueue();
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await written();
         first.dispose();
 
         // Neither does the next start reach it: the device knows the account.
@@ -206,7 +220,7 @@ void main() {
       final (alices, _) = await start(server());
       alices.add(book, noon, minute);
       await pumpEventQueue();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await written();
       alices.dispose();
 
       answer = () => http.Response('', 204);
@@ -215,7 +229,7 @@ void main() {
       final (bobs, _) = await start(fake);
       await bobs.send();
       expect(sent(fake), isEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await written();
       bobs.dispose();
 
       user = 1;
@@ -230,7 +244,7 @@ void main() {
       await session.logOut();
       log.add(book, noon, minute);
       await pumpEventQueue();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await written();
       expect(sent(fake), isEmpty);
       log.dispose();
 
@@ -341,4 +355,15 @@ void main() {
     listening.playing(null);
     expect(log.added, [(track, longestStretch), (track, minute)]);
   });
+}
+
+/// A [JsonFile] that keeps its last write, for a test to wait for.
+class _TrackedFile extends JsonFile {
+  _TrackedFile(super.name, {super.folder});
+
+  /// Done once every write asked for so far is: they run one after another.
+  Future<void> last = Future.value();
+
+  @override
+  Future<void> write(Object? json) => last = super.write(json);
 }

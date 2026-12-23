@@ -965,9 +965,7 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
       },
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
+    await runFilesUntil(tester, () => books().isEmpty);
 
     expect(books(), isEmpty);
   });

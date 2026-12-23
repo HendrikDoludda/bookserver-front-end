@@ -1911,6 +1911,12 @@ void main() {
         await first.diskWork;
         first.dispose();
         controllers.remove(first);
+        // A stopped app is gone at once; this one still deletes its staging folder, which the next
+        // start would share.
+        final staging = Directory(
+          '${accountFolder().path}/staging/music-album-9',
+        );
+        await until(() => !staging.existsSync(), 'the stopped download gone');
 
         final server = musicServer();
         final (_, again) = await start(server);
