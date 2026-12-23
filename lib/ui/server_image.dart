@@ -10,12 +10,15 @@ import 'package:flutter/painting.dart';
 /// it is about to run out.
 @immutable
 class ServerImage extends ImageProvider<ServerImageKey> {
-  const ServerImage(this.session, this.path);
+  const ServerImage(this.session, this.path, {this.timeout});
 
   final SessionController session;
 
   /// The image's path on the server, such as `/api/v1/covers/book/1`.
   final String path;
+
+  /// How long the request may take, for a large file; without it, as long as any other.
+  final Duration? timeout;
 
   @override
   Future<ServerImageKey> obtainKey(ImageConfiguration configuration) {
@@ -42,7 +45,10 @@ class ServerImage extends ImageProvider<ServerImageKey> {
   ) async {
     try {
       final bytes = await session.authorized(
-        (api, sessionToken) => api.getBytes(key.path, bearer: sessionToken),
+        (api, sessionToken) => switch (timeout) {
+          final timeout? => api.withTimeout(timeout),
+          null => api,
+        }.getBytes(key.path, bearer: sessionToken),
       );
       return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     } catch (_) {
@@ -57,10 +63,11 @@ class ServerImage extends ImageProvider<ServerImageKey> {
   bool operator ==(Object other) =>
       other is ServerImage &&
       identical(other.session, session) &&
-      other.path == path;
+      other.path == path &&
+      other.timeout == timeout;
 
   @override
-  int get hashCode => Object.hash(identityHashCode(session), path);
+  int get hashCode => Object.hash(identityHashCode(session), path, timeout);
 }
 
 /// What the image cache keeps a [ServerImage] under: the server as well as the path, since

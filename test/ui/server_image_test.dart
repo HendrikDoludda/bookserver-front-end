@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
@@ -145,5 +146,34 @@ void main() {
       ServerImage(session, '/api/v1/covers/book/1'),
       reason: 'a rebuild with an equal image keeps the loaded one',
     );
+  });
+
+  testWidgets('gives up after 15 seconds, or after its own time limit', (
+    tester,
+  ) async {
+    final server = bookServer((_) => Completer<http.Response>().future);
+    final session = await signedInSession(server);
+    final failed = <String>[];
+    for (final (name, image) in [
+      ('cover', ServerImage(session, '/a')),
+      (
+        'photo',
+        ServerImage(session, '/b', timeout: const Duration(minutes: 1)),
+      ),
+    ]) {
+      image
+          .resolve(ImageConfiguration.empty)
+          .addListener(
+            ImageStreamListener((_, _) {}, onError: (_, _) => failed.add(name)),
+          );
+    }
+    await tester.pump(const Duration(seconds: 14));
+    expect(failed, isEmpty);
+    await tester.pump(const Duration(seconds: 2));
+    expect(failed, ['cover']);
+    await tester.pump(const Duration(seconds: 43));
+    expect(failed, ['cover']);
+    await tester.pump(const Duration(seconds: 2));
+    expect(failed, ['cover', 'photo']);
   });
 }

@@ -9,10 +9,22 @@ import 'screens.dart';
 /// holds; every photo was taken on its month's 5th and has a thumbnail. [heicCount] more are HEICs,
 /// listed nowhere: the server counts them alone. [answer] answers first, where it answers.
 class PhotoServer {
-  PhotoServer(this.months, {this.heicCount = 0, this.answer});
+  PhotoServer(
+    this.months, {
+    this.heicCount = 0,
+    this.camera = 'Apple iPhone 15',
+    this.firstId = 1,
+    this.answer,
+  });
 
   Map<String, int> months;
   final int heicCount;
+
+  /// Every photo's camera; without one, a photo holds no location either.
+  final String? camera;
+
+  /// The newest photo's id, each older one's one higher: lower, photos were added at the front.
+  int firstId;
   Future<http.Response?> Function(http.Request request)? answer;
 
   late final server = bookServer(_answer);
@@ -31,14 +43,36 @@ class PhotoServer {
         int.parse(request.url.pathSegments[4]),
   };
 
+  /// The ids of the photos whose originals were asked for, in order.
+  List<int> get originals => [
+    for (final request in server.requests)
+      if (request.url.path.endsWith('/file'))
+        int.parse(request.url.pathSegments[4]),
+  ];
+
   Future<http.Response> _answer(http.Request request) async {
     if (await answer?.call(request) case final early?) {
       return early;
     }
     final listed = months.values.fold(0, (sum, count) => sum + count);
     final path = request.url.path;
-    if (path.endsWith('/thumbnail')) {
+    if (path.endsWith('/thumbnail') || path.endsWith('/file')) {
       return http.Response.bytes(onePixelPng, 200);
+    }
+    final item = RegExp(r'^/api/v1/photos/items/(\d+)$').firstMatch(path);
+    if (item != null) {
+      return jsonAnswer({
+        'id': int.parse(item[1]!),
+        'taken_at': '2026-07-05T12:00:00',
+        'width': 5712,
+        'height': 4284,
+        'format': 'heic',
+        'file_name': 'IMG_${item[1]}.HEIC',
+        'album_id': 1,
+        'album_name': 'Beach',
+        'camera': camera,
+        'has_location': camera != null,
+      });
     }
     return switch (path) {
       '/api/v1/libraries' => jsonAnswer([
@@ -60,7 +94,7 @@ class PhotoServer {
             ].indexed
             .map(
               (photo) => {
-                'id': photo.$1 + 1,
+                'id': photo.$1 + firstId,
                 'taken_at': '${photo.$2}-05T12:00:00',
                 'width': 4,
                 'height': 3,

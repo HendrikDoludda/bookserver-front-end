@@ -840,13 +840,24 @@
     "title": "Reset your password"
   },
   "photos": {
+    "album": "Album",
+    "camera": "Camera",
+    "details": "Details",
     "empty": "No photos in this library yet.",
+    "file": "File",
+    "location": "Location",
+    "location_kept": "Saved in the photo",
+    "location_missing": "Not saved in the photo",
+    "original_failed": "The full-size photo didn't load.",
     "photo_count.one": "{count} photo",
     "photo_count.other": "{count} photos",
     "photo_from": "Photo from {date}",
+    "pixels": "{width} × {height} pixels",
     "scroll_months": "Scroll by month",
     "shown_of.one": "{listed} of {count} photo shown — it is in a format this device can't display",
-    "shown_of.other": "{listed} of {count} photos shown — the rest are in a format this device can't display"
+    "shown_of.other": "{listed} of {count} photos shown — the rest are in a format this device can't display",
+    "size": "Size",
+    "taken": "Taken"
   },
   "player": {
     "audio": "Audio",

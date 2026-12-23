@@ -15,10 +15,12 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/photos/month_scroll_thumb.dart';
 import 'package:bookserver/ui/photos/photo_tile.dart';
+import 'package:bookserver/ui/photos/photo_viewer.dart';
 import 'package:bookserver/ui/photos/timeline_layout.dart';
 import 'package:bookserver/ui/photos/timeline_pages.dart';
 import 'package:bookserver/ui/platform.dart';
@@ -238,6 +240,40 @@ class _TimelineState extends State<_Timeline> {
     }
   }
 
+  /// Opens the photo at [index]; closed again, the photo looked at last is in view.
+  Future<void> _open(int index) async {
+    var last = index;
+    await Navigator.of(context).push(
+      FullScreenRoute<void>(
+        builder: (_) => PhotoViewer(
+          session: widget.session,
+          pages: widget.pages,
+          initialIndex: index,
+          onShown: (index) => last = index,
+        ),
+      ),
+    );
+    final layout = _layout;
+    if (!mounted ||
+        !_controller.hasClients ||
+        layout == null ||
+        last >= layout.photoCount) {
+      return;
+    }
+    final position = _controller.position;
+    final place = layout.placeOf(last);
+    final screen = position.viewportDimension;
+    if (place.scrollOffset < position.pixels ||
+        place.scrollOffset + place.mainAxisExtent > position.pixels + screen) {
+      _controller.jumpTo(
+        (place.scrollOffset - (screen - place.mainAxisExtent) / 2).clamp(
+          0,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+  }
+
   /// The layout for [width], worked out again only when something it depends on changed; the photo
   /// at the top stays there.
   TimelineLayout _layoutFor(BuildContext context, double width) {
@@ -291,6 +327,7 @@ class _TimelineState extends State<_Timeline> {
       return PhotoTile(
         session: widget.session,
         photo: widget.pages.photoAt(photo),
+        onTap: () => _open(photo),
       );
     }
     final date = layout.months[month].month;

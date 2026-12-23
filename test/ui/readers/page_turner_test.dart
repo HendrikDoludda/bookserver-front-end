@@ -2,6 +2,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,8 @@ void main() {
     TextDirection textDirection = TextDirection.ltr,
     ZoomStep initialZoom = ZoomStep.fitPage,
     double? Function(int index)? pageShape,
+    double? doubleTapScale,
+    bool edgesTurn = true,
   }) async {
     final builds = <(int, int)>[];
     await pumpScreen(
@@ -56,6 +59,8 @@ void main() {
             rightToLeft: rightToLeft,
             initialZoom: initialZoom,
             pageShape: pageShape,
+            doubleTapScale: doubleTapScale,
+            edgesTurn: edgesTurn,
             onPageChanged: turns.add,
             onTap: () => taps++,
             onPinch: () => pinches++,
@@ -774,5 +779,84 @@ void main() {
       ),
       throwsAssertionError,
     );
+  });
+
+  group('with a double tap that zooms', () {
+    Future<void> doubleTapAt(WidgetTester tester, Offset at) async {
+      await tester.tapAt(at);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('it zooms in on the place tapped, and back out', (
+      tester,
+    ) async {
+      await showTurner(tester, doubleTapScale: 2.5, pageShape: (_) => 4 / 3);
+      const at = Offset(300, 200);
+      await doubleTapAt(tester, at);
+      expect(zoom(tester).getMaxScaleOnAxis(), closeTo(2.5, 0.001));
+      final shown = MatrixUtils.transformPoint(zoom(tester), at);
+      expect(shown.dx, closeTo(at.dx, 0.01));
+      expect(shown.dy, closeTo(at.dy, 0.01));
+      expect(taps, 0);
+      expect(turns, isEmpty, reason: 'on an edge, yet no page was turned');
+
+      await doubleTapAt(tester, const Offset(500, 500));
+      expect(zoom(tester), Matrix4.identity());
+    });
+
+    testWidgets('at a corner, the page stays in the window', (tester) async {
+      // Half as wide as the window is tall: bars left and right of it.
+      await showTurner(tester, doubleTapScale: 2.5, pageShape: (_) => 1 / 2);
+      await doubleTapAt(tester, const Offset(5, 5));
+      final page = MatrixUtils.transformRect(
+        zoom(tester),
+        const Rect.fromLTWH(250, 0, 300, 600),
+      );
+      expect(page.top, lessThanOrEqualTo(0));
+      expect(page.bottom, greaterThanOrEqualTo(600));
+      expect(page.center.dx, closeTo(400, 0.01));
+    });
+
+    testWidgets('a turn shows the next page unzoomed', (tester) async {
+      await showTurner(tester, doubleTapScale: 2.5);
+      await doubleTapAt(tester, const Offset(400, 300));
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(current(), 1);
+      expect(zoom(tester), Matrix4.identity());
+    });
+
+    testWidgets('one tap still counts, once no second followed', (
+      tester,
+    ) async {
+      await showTurner(tester, doubleTapScale: 2.5);
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(taps, 0);
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, 1);
+    });
+  });
+
+  testWidgets('without the setting, two quick taps are two taps', (
+    tester,
+  ) async {
+    await showTurner(tester);
+    await tester.tapAt(const Offset(400, 300));
+    expect(taps, 1, reason: 'at once');
+    await tester.tapAt(const Offset(400, 300));
+    expect(taps, 2);
+    expect(zoom(tester), Matrix4.identity());
+  });
+
+  testWidgets('a tap on an edge is as any other where edges turn no page', (
+    tester,
+  ) async {
+    await showTurner(tester, edgesTurn: false);
+    await tapAcross(tester, 0.95);
+    await tapAcross(tester, 0.05);
+    expect(turns, isEmpty);
+    expect(taps, 2);
   });
 }

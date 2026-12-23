@@ -9,10 +9,16 @@ import 'package:material_ui/material_ui.dart';
 /// A photo's thumbnail, cropped to fill its tile; plain gray while it loads, and before [photo] is
 /// known.
 class PhotoTile extends StatelessWidget {
-  const PhotoTile({super.key, required this.session, required this.photo});
+  const PhotoTile({
+    super.key,
+    required this.session,
+    required this.photo,
+    required this.onTap,
+  });
 
   final SessionController session;
   final Photo? photo;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -25,20 +31,30 @@ class PhotoTile extends StatelessWidget {
     }
     return Semantics(
       image: true,
+      button: true,
       label: context.t('photos.photo_from', {
         'date': dayText(context, photo.takenAt),
       }),
-      child: Image(
-        // Decoded as it is: the server's thumbnails are small already.
-        image: ServerImage(session, PhotosApi.thumbnailPath(photo.id)),
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-            wasSynchronouslyLoaded || frame != null
-            ? child
-            : SizedBox.expand(child: blank),
-        errorBuilder: (context, error, stackTrace) =>
-            const CoverPlaceholder(icon: Icons.photo_outlined),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image(
+            // Decoded as it is: the server's thumbnails are small already.
+            image: ServerImage(session, PhotosApi.thumbnailPath(photo.id)),
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+                wasSynchronouslyLoaded || frame != null
+                ? child
+                : SizedBox.expand(child: blank),
+            errorBuilder: (context, error, stackTrace) =>
+                const CoverPlaceholder(icon: Icons.photo_outlined),
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: onTap),
+          ),
+        ],
       ),
     );
   }

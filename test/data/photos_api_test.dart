@@ -51,6 +51,7 @@ void main() {
         .photosOf(4, 'session-1', heic: true, offset: 400, limit: 200);
 
     expect(photos.single.id, 7);
+    expect((photos.single.width, photos.single.height), (4032, 3024));
     expect(photos.single.takenAt, DateTime.utc(2026, 7, 31, 23, 59, 59));
     final request = server.requests.single;
     expect(request.url.path, '/api/v1/photos/libraries/4/items');
@@ -105,7 +106,10 @@ void main() {
         {'id': 1},
       ],
       [
-        {'id': 1, 'taken_at': 'yesterday'},
+        {'id': 1, 'taken_at': 'yesterday', 'width': 4, 'height': 3},
+      ],
+      [
+        {'id': 1, 'taken_at': '2026-07-31T23:59:59'},
       ],
     ]) {
       await expectLater(
@@ -117,7 +121,55 @@ void main() {
     }
   });
 
-  test('knows where a thumbnail is', () {
+  const details = {
+    'id': 7,
+    'taken_at': '2026-07-31T23:59:59',
+    'width': 4032,
+    'height': 3024,
+    'format': 'heic',
+    'file_name': 'IMG_1.HEIC',
+    'album_id': 2,
+    'album_name': 'Trip',
+    'camera': 'Apple iPhone 15',
+    'has_location': true,
+  };
+
+  test("reads a photo's details, with and without a camera", () async {
+    final server = FakeServer((_) async => jsonAnswer(details));
+    final read = await apiFor(server).detailsOf(7, 'session-1');
+    expect(
+      (read.photo.id, read.fileName, read.albumName, read.camera),
+      (7, 'IMG_1.HEIC', 'Trip', 'Apple iPhone 15'),
+    );
+    expect(read.hasLocation, isTrue);
+    expect(server.requests.single.url.path, '/api/v1/photos/items/7');
+    expect(server.requests.single.headers['authorization'], 'Bearer session-1');
+
+    final plain = FakeServer(
+      (_) async =>
+          jsonAnswer({...details, 'camera': null, 'has_location': false}),
+    );
+    final without = await apiFor(plain).detailsOf(7, 's');
+    expect((without.camera, without.hasLocation), (null, false));
+  });
+
+  test('refuses details of another shape', () async {
+    for (final answer in <Object>[
+      [],
+      {...details, 'file_name': 3},
+      {...details}..remove('has_location'),
+      {...details}..remove('width'),
+    ]) {
+      await expectLater(
+        apiFor(FakeServer((_) async => jsonAnswer(answer))).detailsOf(7, 's'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
+  test('knows where a thumbnail and an original are', () {
+    expect(PhotosApi.originalPath(7), '/api/v1/photos/items/7/file');
     expect(PhotosApi.thumbnailPath(7), '/api/v1/photos/items/7/thumbnail');
   });
 }

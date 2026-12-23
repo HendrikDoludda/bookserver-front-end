@@ -46,7 +46,7 @@ class _Library {
       }
       return [
         for (final (index, taken) in all.indexed.skip(offset).take(limit))
-          Photo(id: index, takenAt: taken),
+          Photo(id: index, takenAt: taken, width: 4, height: 3),
       ];
     },
   );
@@ -200,6 +200,24 @@ void main() {
       pages.dispose();
     },
   );
+
+  testWidgets('finds a photo again where the list has moved it', (
+    tester,
+  ) async {
+    final library = _Library({july: 1000});
+    final pages = library.pages;
+    expect(pages.find(5, near: 5), isNull);
+    await pages.load();
+    pages.want(150, 160);
+    await tester.pump(moment);
+    expect(pages.find(155, near: 150), 155);
+    expect(pages.find(205, near: 190), isNull, reason: 'its page is not in');
+    await tester.pump(moment);
+    expect(library.offsets, [0, 200]);
+    expect(pages.find(205, near: 190), 205);
+    expect(pages.find(5000, near: 190), -1);
+    pages.dispose();
+  });
 
   testWidgets('says nothing once disposed', (tester) async {
     final library = _Library({july: 10})..hold = Completer();

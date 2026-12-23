@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bookserver/data/photos_api.dart';
 import 'package:flutter/foundation.dart';
@@ -60,6 +61,37 @@ class TimelinePages extends ChangeNotifier {
     final (page, at) = (index ~/ pageSize, index % pageSize);
     final photos = _pages[page] ?? _before[page];
     return photos == null || at >= photos.length ? null : photos[at];
+  }
+
+  /// Where photo [id] is in the list now, looked for around [near]; -1 when it isn't there, null
+  /// while the pages it may be on, asked for here, aren't all in.
+  int? find(int id, {required int near}) {
+    final months = _months;
+    if (months == null) {
+      return null;
+    }
+    final lastPage = (months.listedCount - 1) ~/ pageSize;
+    final middle = near ~/ pageSize;
+    var complete = true;
+    for (final page in [middle, middle - 1, middle + 1]) {
+      if (page < 0 || page > lastPage) {
+        continue;
+      }
+      final photos = _pages[page];
+      if (photos == null) {
+        complete = false;
+        continue;
+      }
+      final at = photos.indexWhere((photo) => photo.id == id);
+      if (at >= 0) {
+        return page * pageSize + at;
+      }
+    }
+    if (complete) {
+      return -1;
+    }
+    want(math.max(0, near - pageSize), near + pageSize);
+    return null;
   }
 
   /// Loads the months, then the photos wanted last.

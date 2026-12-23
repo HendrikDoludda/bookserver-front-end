@@ -41,6 +41,8 @@ class PageTurner extends StatefulWidget {
     this.onPageChanged,
     this.onTap,
     this.onPinch,
+    this.doubleTapScale,
+    this.edgesTurn = true,
   }) : assert(count > 0 && initialIndex >= 0 && initialIndex < count);
 
   final int count;
@@ -74,6 +76,13 @@ class PageTurner extends StatefulWidget {
   /// Called when a pinch has left the page at another scale than its zoom step's.
   final VoidCallback? onPinch;
 
+  /// How far a double tap zooms in on the place tapped, a second one going back to the zoom step;
+  /// none without it. With it, a single tap counts only once no second one followed.
+  final double? doubleTapScale;
+
+  /// Whether a tap on either edge turns the page rather than calling [onTap].
+  final bool edgesTurn;
+
   /// The page turner that shows [context], to turn its pages from inside one.
   static PageTurnerState of(BuildContext context) =>
       context.findAncestorStateOfType<PageTurnerState>()!;
@@ -82,7 +91,8 @@ class PageTurner extends StatefulWidget {
   State<PageTurner> createState() => PageTurnerState();
 }
 
-class PageTurnerState extends State<PageTurner> {
+class PageTurnerState extends State<PageTurner>
+    with SingleTickerProviderStateMixin {
   /// What each turn shows.
   late var _turns = widget.spreads ?? PageSpreads.single(widget.count);
 
@@ -119,6 +129,13 @@ class PageTurnerState extends State<PageTurner> {
 
   /// The scale when the gesture on a page started, to tell a pinch from a drag.
   var _scaleAtStart = 1.0;
+
+  /// Moves the zoom to where a double tap sends it, along [_zoomPath].
+  AnimationController? _zooming;
+  Animation<Matrix4>? _zoomPath;
+
+  /// Where the last double tap landed.
+  var _doubleTappedAt = Offset.zero;
 
   @override
   void initState() {
@@ -160,6 +177,7 @@ class PageTurnerState extends State<PageTurner> {
 
   @override
   void dispose() {
+    _zooming?.dispose();
     _pages.dispose();
     _moving.dispose();
     _zoom.dispose();
@@ -194,18 +212,45 @@ class PageTurnerState extends State<PageTurner> {
   }
 
   void _showStep(int turn) {
+    _zooming?.stop();
     final size = _size;
     if (size == null) {
       return;
     }
-    _zoom.show(
-      zoomOf(
-        _step,
-        _shapeOf(turn) ?? size.aspectRatio,
-        size,
-        rightToLeft: widget.rightToLeft,
-      ),
-    );
+    _zoom.show(_stepOf(turn, size));
+  }
+
+  Matrix4 _stepOf(int turn, Size size) => zoomOf(
+    _step,
+    _shapeOf(turn) ?? size.aspectRatio,
+    size,
+    rightToLeft: widget.rightToLeft,
+  );
+
+  void _doubleTapped() {
+    final size = _size;
+    final scale = widget.doubleTapScale;
+    if (size == null || scale == null) {
+      return;
+    }
+    final target = _zoomed
+        ? _stepOf(_turn, size)
+        : _keptOnPage(
+            Matrix4.diagonal3Values(scale, scale, 1)..setTranslationRaw(
+              _doubleTappedAt.dx * (1 - scale),
+              _doubleTappedAt.dy * (1 - scale),
+              0,
+            ),
+          );
+    final zooming = _zooming ??= AnimationController(
+      vsync: this,
+      duration: Durations.short4,
+    )..addListener(() => _zoom.show(_zoomPath!.value));
+    _zoomPath = Matrix4Tween(
+      begin: _zoom.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: zooming, curve: Easing.standard));
+    zooming.forward(from: 0);
   }
 
   /// [value] kept on the turn on screen, as a gesture leaves it.
@@ -296,6 +341,10 @@ class PageTurnerState extends State<PageTurner> {
     if (width == null) {
       return;
     }
+    if (!widget.edgesTurn) {
+      widget.onTap?.call();
+      return;
+    }
     final dx = details.localPosition.dx;
     switch (tapZoneAt(dx, width, rightToLeft: widget.rightToLeft)) {
       case TapZone.previous:
@@ -334,6 +383,10 @@ class PageTurnerState extends State<PageTurner> {
   Widget _pagesIn(BuildContext context, int rightward) {
     return GestureDetector(
       onTapUp: _tapped,
+      onDoubleTapDown: widget.doubleTapScale == null
+          ? null
+          : (details) => _doubleTappedAt = details.localPosition,
+      onDoubleTap: widget.doubleTapScale == null ? null : _doubleTapped,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
@@ -364,8 +417,10 @@ class PageTurnerState extends State<PageTurner> {
                 minScale: 1,
                 // Room above the largest step, 300 %.
                 maxScale: 4,
-                onInteractionStart: (_) =>
-                    _scaleAtStart = _zoom.value.getMaxScaleOnAxis(),
+                onInteractionStart: (_) {
+                  _zooming?.stop();
+                  _scaleAtStart = _zoom.value.getMaxScaleOnAxis();
+                },
                 onInteractionEnd: _interactionEnded,
                 child: _shownAt(context, turn),
               ),

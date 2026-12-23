@@ -73,6 +73,10 @@ class TimelineLayout extends SliverGridLayout {
   /// Where the heading of the month at index [month] starts.
   double topOf(int month) => _tops[month];
 
+  /// Where the photo at [photo] in the whole list lies.
+  SliverGridGeometry placeOf(int photo) =>
+      getGeometryForChildIndex(photo + monthOfPhoto(photo) + 1);
+
   /// The month the photo at [photo] in the whole list lies under.
   int monthOfPhoto(int photo) => _find(_firstPhotos, photo);
 

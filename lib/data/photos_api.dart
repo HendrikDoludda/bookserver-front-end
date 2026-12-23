@@ -2,13 +2,41 @@ import 'package:bookserver/data/api_client.dart';
 
 /// A photo as a library's timeline lists it.
 class Photo {
-  const Photo({required this.id, required this.takenAt});
+  const Photo({
+    required this.id,
+    required this.takenAt,
+    required this.width,
+    required this.height,
+  });
 
   final int id;
 
   /// When it was taken on the camera's own clock, whose time zone nobody knows: kept as UTC, so no
   /// device moves it to another day.
   final DateTime takenAt;
+
+  /// Its size in pixels, as shown.
+  final int width;
+  final int height;
+}
+
+/// What the server knows of one photo.
+class PhotoDetails {
+  const PhotoDetails({
+    required this.photo,
+    required this.fileName,
+    required this.albumName,
+    required this.camera,
+    required this.hasLocation,
+  });
+
+  final Photo photo;
+  final String fileName;
+  final String albumName;
+  final String? camera;
+
+  /// Whether its file says where it was taken.
+  final bool hasLocation;
 }
 
 /// A month, its first day at midnight UTC, and how many of a library's photos it holds.
@@ -41,6 +69,35 @@ class PhotosApi {
 
   /// Where photo [id]'s small JPEG is.
   static String thumbnailPath(int id) => '/api/v1/photos/items/$id/thumbnail';
+
+  /// Where photo [id]'s original is.
+  static String originalPath(int id) => '/api/v1/photos/items/$id/file';
+
+  /// How long an original may take: several megabytes on a slow mobile connection.
+  static const originalTimeout = Duration(seconds: 60);
+
+  Future<PhotoDetails> detailsOf(int id, String sessionToken) async {
+    final json = await _client.getJson(
+      '/api/v1/photos/items/$id',
+      bearer: sessionToken,
+    );
+    return switch (json) {
+      {
+        'file_name': final String fileName,
+        'album_name': final String albumName,
+        'camera': final String? camera,
+        'has_location': final bool hasLocation,
+      } =>
+        PhotoDetails(
+          photo: _photo(json),
+          fileName: fileName,
+          albumName: albumName,
+          camera: camera,
+          hasLocation: hasLocation,
+        ),
+      _ => throw const FormatException("Not a photo's details."),
+    };
+  }
 
   /// Library [libraryId]'s photos counted, by month; without [heic], its HEIC photos count only
   /// into [PhotoMonths.photoCount].
@@ -109,10 +166,18 @@ class PhotosApi {
   };
 
   static Photo _photo(Object? json) => switch (json) {
-    {'id': final int id, 'taken_at': final String takenAt} => Photo(
-      id: id,
-      takenAt: DateTime.parse('${takenAt}Z'),
-    ),
+    {
+      'id': final int id,
+      'taken_at': final String takenAt,
+      'width': final int width,
+      'height': final int height,
+    } =>
+      Photo(
+        id: id,
+        takenAt: DateTime.parse('${takenAt}Z'),
+        width: width,
+        height: height,
+      ),
     _ => throw const FormatException('Not a photo.'),
   };
 }
