@@ -44,7 +44,8 @@ the upload screen on a desktop · pdfrx 3.1
 for PDFs, with its own PDFium built into the app · for EPUBs: archive 4.7, xml 7.1, html 0.15,
 csslib 1.0 and flutter_widget_from_html_core 0.17 · path_provider 2.1 for the EPUBs' temporary
 files and the kept catalog · media_kit 1.2 with media_kit_video 2.0 and media_kit_libs_video 1.0
-for the videos of media servers, playing through libmpv — the distribution's on Linux.
+for the videos of media servers, playing through libmpv — the distribution's on Linux · wakelock_plus
+1.8 to keep the screen awake during a slideshow.
 Code lives in `lib/`, tests in `test/`; the platforms are the native folders that exist —
 `android/`, `ios/`, `macos/`, `windows/`, `linux/`, `web/` (the admin web page) — and `docker/`
 holds the Linux build.

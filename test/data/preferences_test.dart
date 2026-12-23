@@ -229,6 +229,29 @@ void main() {
       }
     });
 
+    test('show a slideshow photo for 5 seconds until told otherwise, read back every time they '
+        'wrote, and tell times apart', () {
+      expect(const Preferences().slideshowSeconds, 5);
+      for (final seconds in Preferences.slideshowTimes) {
+        final preferences = Preferences(slideshowSeconds: seconds);
+        expect(Preferences.fromJson(preferences.toJson()), preferences);
+      }
+      expect(
+        const Preferences(slideshowSeconds: 10),
+        isNot(const Preferences()),
+      );
+    });
+
+    test('read a slideshow time that is none of the choices as 5 seconds', () {
+      for (final value in <Object?>[0, -3, 4, 3.5, '10', null]) {
+        expect(
+          Preferences.fromJson({'slideshowSeconds': value}).slideshowSeconds,
+          5,
+          reason: '$value',
+        );
+      }
+    });
+
     test('show one page at a time until told otherwise', () {
       expect(const Preferences().doublePages, isFalse);
     });

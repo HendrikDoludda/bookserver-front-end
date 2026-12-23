@@ -16,6 +16,8 @@ class ViewedPhoto extends StatefulWidget {
     required this.photo,
     required this.loadOriginal,
     required this.onOriginal,
+    required this.onFailed,
+    required this.onGone,
   });
 
   // The longer side a photo decodes to at most: sharp on a full phone screen at about 28 MB, where
@@ -30,6 +32,13 @@ class ViewedPhoto extends StatefulWidget {
 
   /// Called once the original shows.
   final VoidCallback onOriginal;
+
+  /// Called each time the original has failed to load.
+  final VoidCallback onFailed;
+
+  /// Called as this leaves the tree, where a rebuild can't be asked for: its original loads anew
+  /// the next time.
+  final VoidCallback onGone;
 
   static ImageProvider originalOf(SessionController session, int id) =>
       ResizeImage(
@@ -50,6 +59,7 @@ class ViewedPhoto extends StatefulWidget {
 class _ViewedPhotoState extends State<ViewedPhoto> {
   late var _original = widget.loadOriginal;
   var _told = false;
+  var _toldFailed = false;
 
   // A new Image, under a new key, asks the image cache again; ResizeImage has already taken the
   // failed load out of it.
@@ -71,6 +81,29 @@ class _ViewedPhotoState extends State<ViewedPhoto> {
         widget.onOriginal();
       }
     });
+  }
+
+  void _failed() {
+    if (_toldFailed) {
+      return;
+    }
+    _toldFailed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        widget.onFailed();
+      }
+    });
+  }
+
+  void _tryAgain() => setState(() {
+    _attempt++;
+    _toldFailed = false;
+  });
+
+  @override
+  void dispose() {
+    widget.onGone();
+    super.dispose();
   }
 
   @override
@@ -109,7 +142,10 @@ class _ViewedPhotoState extends State<ViewedPhoto> {
                 }
                 return child;
               },
-              errorBuilder: (context, error, stackTrace) => _failure(context),
+              errorBuilder: (context, error, stackTrace) {
+                _failed();
+                return _failure(context);
+              },
             ),
         ],
       ),
@@ -133,7 +169,7 @@ class _ViewedPhotoState extends State<ViewedPhoto> {
                   textAlign: TextAlign.center,
                 ),
                 FilledButton.tonal(
-                  onPressed: () => setState(() => _attempt++),
+                  onPressed: _tryAgain,
                   child: Text(context.t('reader.retry')),
                 ),
               ],

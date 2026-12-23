@@ -860,6 +860,10 @@
     "shown_of.one": "{listed} of {count} photo shown — it is in a format this device can't display",
     "shown_of.other": "{listed} of {count} photos shown — the rest are in a format this device can't display",
     "size": "Size",
+    "slideshow_play": "Play slideshow",
+    "slideshow_seconds.one": "{count} second",
+    "slideshow_seconds.other": "{count} seconds",
+    "slideshow_time": "Time per photo",
     "taken": "Taken",
     "timeline": "Timeline"
   },

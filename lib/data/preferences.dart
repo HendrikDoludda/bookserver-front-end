@@ -13,7 +13,7 @@ enum Handedness { left, right }
 /// What this device keeps for whoever uses it — the hand that holds it, the size of a flowing
 /// book's text, the order its lists come in and which way — a media library's and a music
 /// library's too — the player's
-/// sound level, an audio book's speed, whether pages show two side by side, whose libraries are
+/// sound level, an audio book's speed, how long a slideshow shows a photo, whether pages show two side by side, whose libraries are
 /// hidden — outside the session record, so it outlasts signing out and changing servers.
 @immutable
 class Preferences {
@@ -32,6 +32,7 @@ class Preferences {
     this._albumDirection,
     this.videoVolume = 1,
     this.audiobookSpeed = 100,
+    this.slideshowSeconds = 5,
     this.doublePages = false,
     this.bookStyle = true,
     this.foldedServers = const {},
@@ -102,6 +103,10 @@ class Preferences {
           percent,
         _ => 100,
       },
+      slideshowSeconds: switch (json['slideshowSeconds']) {
+        final int seconds when slideshowTimes.contains(seconds) => seconds,
+        _ => 5,
+      },
       doublePages: json['doublePages'] == true,
       bookStyle: json['bookStyle'] != false,
       foldedServers: switch (json['foldedServers']) {
@@ -127,6 +132,9 @@ class Preferences {
   static const slowestSpeed = 50;
   static const fastestSpeed = 300;
   static const speedStep = 10;
+
+  /// How long a slideshow can show each photo, in seconds.
+  static const slideshowTimes = [3, 5, 10, 30, 60];
 
   final Handedness handedness;
 
@@ -179,6 +187,9 @@ class Preferences {
   /// How fast an audio book plays, in percent of the normal speed.
   final int audiobookSpeed;
 
+  /// How long a slideshow shows each photo, in seconds: one of [slideshowTimes].
+  final int slideshowSeconds;
+
   /// Whether pages that turn show two side by side, in a window wider than tall.
   final bool doublePages;
 
@@ -205,6 +216,7 @@ class Preferences {
     SortDirection? albumDirection,
     double? videoVolume,
     int? audiobookSpeed,
+    int? slideshowSeconds,
     bool? doublePages,
     bool? bookStyle,
     Set<String>? foldedServers,
@@ -223,6 +235,7 @@ class Preferences {
     albumDirection: albumDirection ?? _albumDirection,
     videoVolume: videoVolume ?? this.videoVolume,
     audiobookSpeed: audiobookSpeed ?? this.audiobookSpeed,
+    slideshowSeconds: slideshowSeconds ?? this.slideshowSeconds,
     doublePages: doublePages ?? this.doublePages,
     bookStyle: bookStyle ?? this.bookStyle,
     foldedServers: foldedServers ?? this.foldedServers,
@@ -243,6 +256,7 @@ class Preferences {
     'albumDirection': albumDirection.name,
     'videoVolume': videoVolume,
     'audiobookSpeed': audiobookSpeed,
+    'slideshowSeconds': slideshowSeconds,
     'doublePages': doublePages,
     'bookStyle': bookStyle,
     'foldedServers': [...foldedServers],
@@ -265,6 +279,7 @@ class Preferences {
       other.albumDirection == albumDirection &&
       other.videoVolume == videoVolume &&
       other.audiobookSpeed == audiobookSpeed &&
+      other.slideshowSeconds == slideshowSeconds &&
       other.doublePages == doublePages &&
       other.bookStyle == bookStyle &&
       setEquals(other.foldedServers, foldedServers);
@@ -285,6 +300,7 @@ class Preferences {
     albumDirection,
     videoVolume,
     audiobookSpeed,
+    slideshowSeconds,
     doublePages,
     bookStyle,
     Object.hashAllUnordered(foldedServers),
@@ -401,6 +417,10 @@ class PreferencesController extends ChangeNotifier {
   /// Sets an audio book's speed, one of the speeds [Preferences] names.
   Future<void> setAudiobookSpeed(int percent) =>
       _change(_preferences.copyWith(audiobookSpeed: percent));
+
+  /// Sets how long a slideshow shows each photo, one of [Preferences.slideshowTimes].
+  Future<void> setSlideshowSeconds(int seconds) =>
+      _change(_preferences.copyWith(slideshowSeconds: seconds));
 
   Future<void> setDoublePages(bool on) =>
       _change(_preferences.copyWith(doublePages: on));

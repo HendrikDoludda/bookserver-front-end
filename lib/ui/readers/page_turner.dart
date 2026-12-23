@@ -41,6 +41,7 @@ class PageTurner extends StatefulWidget {
     this.onPageChanged,
     this.onTap,
     this.onPinch,
+    this.onZoomed,
     this.doubleTapScale,
     this.edgesTurn = true,
   }) : assert(count > 0 && initialIndex >= 0 && initialIndex < count);
@@ -75,6 +76,9 @@ class PageTurner extends StatefulWidget {
 
   /// Called when a pinch has left the page at another scale than its zoom step's.
   final VoidCallback? onPinch;
+
+  /// Called as the page on screen grows past its full size.
+  final VoidCallback? onZoomed;
 
   /// How far a double tap zooms in on the place tapped, a second one going back to the zoom step;
   /// none without it. With it, a single tap counts only once no second one followed.
@@ -202,6 +206,9 @@ class PageTurnerState extends State<PageTurner>
     final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
     if (zoomed != _zoomed) {
       setState(() => _zoomed = zoomed);
+      if (zoomed) {
+        widget.onZoomed?.call();
+      }
     }
   }
 
@@ -308,6 +315,9 @@ class PageTurnerState extends State<PageTurner>
       widget.onPageChanged?.call(index);
     }
   }
+
+  /// Slides to the next turn, as the arrow key does; stays on the last.
+  void turnToNext() => _turnBy(1);
 
   void _turnBy(int by) {
     final target = _turn + by;

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bookserver/data/heic_support.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/photos/photo_tile.dart';
@@ -8,9 +11,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
 
+import '../../support/memory_preferences_store.dart';
 import '../../support/photo_server.dart';
 import '../../support/screens.dart';
+
+/// Keeps what the app asked of the screen: true to stay awake, false to sleep again.
+class _FakeWakelock extends WakelockPlusPlatformInterface {
+  final asked = <bool>[];
+  var fails = false;
+
+  @override
+  Future<void> toggle({required bool enable}) async {
+    asked.add(enable);
+    if (fails) {
+      throw PlatformException(code: 'none');
+    }
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,6 +69,7 @@ void main() {
     PhotoServer photos, {
     int id = 1,
     Catalog? catalog,
+    PreferencesController? preferences,
   }) async {
     tester.view.physicalSize = const Size(390, 800);
     tester.view.devicePixelRatio = 1;
@@ -58,6 +79,7 @@ void main() {
       catalog: catalog ?? english,
       store: signedInStore(),
       server: photos.server,
+      preferences: preferences,
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(cardNamed('Trips'));
@@ -298,6 +320,244 @@ void main() {
     expect(find.byType(PhotoViewer), findsNothing);
     expect(find.text(english.text('photos.empty')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('the slideshow', () {
+    late _FakeWakelock wakelock;
+    setUp(() {
+      final before = wakelockPlusPlatformInstance;
+      wakelockPlusPlatformInstance = wakelock = _FakeWakelock();
+      addTearDown(() => wakelockPlusPlatformInstance = before);
+    });
+
+    final playButton = find.byTooltip('Play slideshow', skipOffstage: false);
+
+    bool paused() => playButton.hitTestable().evaluate().isNotEmpty;
+
+    Future<void> play(WidgetTester tester) async {
+      await tester.tap(playButton);
+      await tester.pump();
+    }
+
+    /// Lets [seconds] pass on the test's clock, then a turn slide in and its picture decode.
+    Future<void> pass(WidgetTester tester, int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await settle(tester, frames: 20);
+    }
+
+    testWidgets(
+      'shows each photo for 5 seconds, and the first after the last',
+      (tester) async {
+        await open(tester, PhotoServer({'2026-07': 3}), id: 2);
+        await play(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(paused(), isFalse, reason: 'the bar hides');
+        await tester.pump(const Duration(milliseconds: 4600));
+        expect(shown(tester), 2);
+        await pass(tester, 1);
+        expect(shown(tester), 3);
+        await pass(tester, 5);
+        expect(shown(tester), 1);
+        await pass(tester, 5);
+        expect(shown(tester), 2, reason: 'a second round');
+        await pass(tester, 5);
+        expect(shown(tester), 3);
+        expect(paused(), isFalse);
+      },
+    );
+
+    testWidgets('goes on in a second round of more photos than stay loaded', (
+      tester,
+    ) async {
+      await open(tester, PhotoServer({'2026-07': 6}));
+      await play(tester);
+      for (final id in [2, 3, 4, 5, 6, 1, 2, 3, 4]) {
+        await pass(tester, 5);
+        expect(shown(tester), id);
+      }
+    });
+
+    testWidgets('takes the time picked in its menu, which the device keeps', (
+      tester,
+    ) async {
+      final store = MemoryPreferencesStore();
+      await open(
+        tester,
+        PhotoServer({'2026-07': 3}),
+        preferences: PreferencesController(store: store),
+      );
+      await tester.tap(find.byTooltip(english.text('photos.slideshow_time')));
+      await tester.pumpAndSettle();
+      final checked = tester
+          .widgetList<CheckedPopupMenuItem<int>>(
+            find.byType(CheckedPopupMenuItem<int>),
+          )
+          .where((item) => item.checked);
+      expect(checked.single.value, 5);
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<int>, '10 seconds'),
+      );
+      await tester.pumpAndSettle();
+      expect(store.preferences?.slideshowSeconds, 10);
+
+      await play(tester);
+      await pass(tester, 8);
+      expect(shown(tester), 1);
+      await pass(tester, 2);
+      expect(shown(tester), 2);
+    });
+
+    testWidgets('counts a photo only once its original is in', (tester) async {
+      final arrives = Completer<void>();
+      final photos = PhotoServer({'2026-07': 3});
+      photos.answer = (request) async {
+        if (request.url.path.endsWith('/items/2/file')) {
+          await arrives.future;
+        }
+        return null;
+      };
+      await open(tester, photos);
+      await play(tester);
+      await pass(tester, 5);
+      expect(shown(tester), 2);
+      await pass(tester, 20);
+      expect(shown(tester), 2, reason: 'still the thumbnail');
+      arrives.complete();
+      await settle(tester, frames: 20);
+      expect(shown(tester), 2);
+      await pass(tester, 5);
+      expect(shown(tester), 3);
+    });
+
+    testWidgets('goes on past a photo whose original fails', (tester) async {
+      final photos = PhotoServer({'2026-07': 3});
+      photos.answer = (request) async =>
+          request.url.path.endsWith('/items/2/file')
+          ? http.Response('', 500)
+          : null;
+      await open(tester, photos);
+      await play(tester);
+      await pass(tester, 5);
+      expect(shown(tester), 2);
+      await pass(tester, 5);
+      expect(shown(tester), 3);
+    });
+
+    for (final (name, act, after)
+        in <(String, Future<void> Function(WidgetTester), int)>[
+          ('a tap', (tester) => tester.tapAt(const Offset(195, 400)), 1),
+          (
+            'a swipe',
+            (tester) => tester.fling(
+              find.byType(PageView),
+              const Offset(-300, 0),
+              1000,
+            ),
+            2,
+          ),
+          (
+            'an arrow key',
+            (tester) => tester.sendKeyEvent(LogicalKeyboardKey.arrowRight),
+            2,
+          ),
+          (
+            'a double tap that zooms',
+            (tester) async {
+              await tester.tapAt(const Offset(195, 400));
+              await tester.pump(const Duration(milliseconds: 60));
+              await tester.tapAt(const Offset(195, 400));
+            },
+            1,
+          ),
+          (
+            'the app leaving the screen',
+            (tester) async {
+              for (final state in [
+                AppLifecycleState.inactive,
+                AppLifecycleState.hidden,
+                AppLifecycleState.inactive,
+                AppLifecycleState.resumed,
+              ]) {
+                tester.binding.handleAppLifecycleStateChanged(state);
+              }
+            },
+            1,
+          ),
+        ]) {
+      testWidgets('$name pauses it and shows the bar', (tester) async {
+        await open(tester, PhotoServer({'2026-07': 5}));
+        await play(tester);
+        await tester.pump(const Duration(seconds: 1));
+        expect(paused(), isFalse);
+        expect(wakelock.asked, [true]);
+        await act(tester);
+        await settle(tester);
+        expect(paused(), isTrue);
+        expect(wakelock.asked, [true, false]);
+        await pass(tester, 20);
+        expect(shown(tester), after);
+      });
+    }
+
+    testWidgets('plays on after a pause', (tester) async {
+      await open(tester, PhotoServer({'2026-07': 5}));
+      await play(tester);
+      await pass(tester, 5);
+      await tester.tapAt(const Offset(195, 400));
+      await settle(tester);
+      await play(tester);
+      await pass(tester, 5);
+      expect(shown(tester), 3);
+    });
+
+    testWidgets('lets the screen sleep again once the viewer closes', (
+      tester,
+    ) async {
+      await open(tester, PhotoServer({'2026-07': 3}));
+      await play(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoViewer), findsNothing);
+      expect(wakelock.asked, [true, false]);
+    });
+
+    testWidgets('plays where the screen cannot be kept awake', (tester) async {
+      wakelock.fails = true;
+      await open(tester, PhotoServer({'2026-07': 3}));
+      await play(tester);
+      await pass(tester, 5);
+      expect(shown(tester), 2);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps playing where a scan moved the photo in the list', (
+      tester,
+    ) async {
+      final photos = PhotoServer({'2026-07': 100}, firstId: 100);
+      await open(tester, photos, id: 105);
+      await play(tester);
+      photos
+        ..months = {'2026-07': 103}
+        ..firstId = 97;
+      tester
+          .widget<PhotoViewer>(find.byType(PhotoViewer))
+          .pages
+          .load()
+          .ignore();
+      await settle(tester);
+      expect(shown(tester), 105);
+      expect(paused(), isFalse);
+      await pass(tester, 5);
+      expect(shown(tester), 106);
+    });
+
+    testWidgets('has nothing to play with a single photo', (tester) async {
+      await open(tester, PhotoServer({'2026-07': 1}));
+      final button = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.play_arrow),
+      );
+      expect(button.onPressed, isNull);
+    });
   });
 
   group('the details', () {

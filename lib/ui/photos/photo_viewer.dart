@@ -2,16 +2,19 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bookserver/data/photos_api.dart';
+import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/photos/photo_details.dart';
 import 'package:bookserver/ui/photos/photo_pages.dart';
 import 'package:bookserver/ui/photos/viewed_photo.dart';
+import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// Opens the photo at [index] of [pages] in a [PhotoViewer]; answers the index of the one looked at
 /// last, once it closes.
@@ -48,7 +51,8 @@ void bringIntoView(ScrollController controller, double top, double extent) {
 }
 
 /// The photos of [pages] one at a time on black, from the one at [initialIndex]: a swipe or an
-/// arrow key goes to the next, a pinch or a double tap zooms, and a tap shows and hides the bar.
+/// arrow key goes to the next, a pinch or a double tap zooms, and a tap shows and hides the bar. Its
+/// slideshow goes on by itself, from the last to the first, until anything else is done.
 class PhotoViewer extends StatefulWidget {
   const PhotoViewer({
     super.key,
@@ -84,15 +88,27 @@ class _PhotoViewerState extends State<PhotoViewer> {
   /// The photo whose original loads first; its neighbours' follow once it is in.
   late var _restedAt = _index;
 
-  /// The ids of the photos whose originals came in.
+  /// The ids of the photos in the tree whose originals came in, and of those whose failed.
   final _originals = <int>{};
+  final _failed = <int>{};
   Timer? _resting;
   var _barShown = true;
+
+  /// Whether the slideshow plays.
+  var _playing = false;
+
+  /// Runs while the slideshow shows the photo on screen; none before its original is in.
+  Timer? _next;
+
+  /// Whether the turn under way is the viewer's own, not the user's.
+  var _turning = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     widget.pages.addListener(_listChanged);
+    _lifecycle = AppLifecycleListener(onHide: _pause);
     _wantAround();
   }
 
@@ -100,13 +116,86 @@ class _PhotoViewerState extends State<PhotoViewer> {
   void dispose() {
     widget.pages.removeListener(_listChanged);
     _resting?.cancel();
+    _next?.cancel();
+    _lifecycle.dispose();
+    if (_playing) {
+      unawaited(_keepAwake(false));
+    }
     super.dispose();
   }
 
   void _wantAround() =>
       widget.pages.want(math.max(0, _index - 10), _index + 10);
 
+  void _play() {
+    setState(() {
+      _playing = true;
+      _barShown = false;
+    });
+    unawaited(_keepAwake(true));
+    _countDown();
+  }
+
+  void _pause() {
+    if (!_playing) {
+      return;
+    }
+    _next?.cancel();
+    _next = null;
+    _turning = false;
+    setState(() {
+      _playing = false;
+      _barShown = true;
+    });
+    unawaited(_keepAwake(false));
+  }
+
+  Future<void> _keepAwake(bool on) async {
+    try {
+      await WakelockPlus.toggle(enable: on);
+    } on Exception catch (error) {
+      // A Linux desktop without a screen saver service has nothing to ask.
+      debugPrint('The screen may sleep during the slideshow: $error');
+    }
+  }
+
+  /// Starts the time of the photo on screen, once its original is in or has failed.
+  void _countDown() {
+    final id = _photo?.id;
+    if (!_playing ||
+        _next != null ||
+        !(_originals.contains(id) || _failed.contains(id))) {
+      return;
+    }
+    final seconds = PreferencesScope.read(context).preferences.slideshowSeconds;
+    _next = Timer(Duration(seconds: seconds), _showNext);
+  }
+
+  void _countDownAnew() {
+    _next?.cancel();
+    _next = null;
+    _countDown();
+  }
+
+  void _showNext() {
+    _next = null;
+    if (widget.pages.count < 2) {
+      _pause();
+      return;
+    }
+    _turning = true;
+    if (_index + 1 < widget.pages.count) {
+      _turner.currentState?.turnToNext();
+    } else {
+      _turner.currentState?.turnTo(0);
+    }
+  }
+
   void _turned(int index) {
+    if (!_turning) {
+      _pause();
+    }
+    _turning = false;
     setState(() {
       _index = index;
       _photo = widget.pages.photoAt(index);
@@ -118,6 +207,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
       PhotoViewer.rest,
       () => setState(() => _restedAt = _index),
     );
+    _countDownAnew();
   }
 
   /// Keeps the photo on screen where the list has moved it, as after a scan.
@@ -142,11 +232,22 @@ class _PhotoViewerState extends State<PhotoViewer> {
       case -1:
         setState(() => _photo = widget.pages.photoAt(_index));
         widget.onShown(_index);
+        _countDownAnew();
       case final moved:
         // Once the page turner has taken over the new count.
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _turner.currentState?.turnTo(moved),
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _turning = true;
+          _turner.currentState?.turnTo(moved);
+          _turning = false;
+        });
+    }
+  }
+
+  void _tapped() {
+    if (_playing) {
+      _pause();
+    } else {
+      setState(() => _barShown = !_barShown);
     }
   }
 
@@ -172,7 +273,17 @@ class _PhotoViewerState extends State<PhotoViewer> {
       onOriginal: () {
         if (photo != null && _originals.add(photo.id)) {
           setState(() {});
+          _countDown();
         }
+      },
+      onFailed: () {
+        if (photo != null && _failed.add(photo.id)) {
+          _countDown();
+        }
+      },
+      onGone: () {
+        _originals.remove(photo?.id);
+        _failed.remove(photo?.id);
       },
     );
   }
@@ -198,16 +309,26 @@ class _PhotoViewerState extends State<PhotoViewer> {
             body: Stack(
               fit: StackFit.expand,
               children: [
-                PageTurner(
-                  key: _turner,
-                  count: widget.pages.count,
-                  initialIndex: _index,
-                  pageShape: _shapeOf,
-                  doubleTapScale: PhotoViewer.doubleTapScale,
-                  edgesTurn: false,
-                  onPageChanged: _turned,
-                  onTap: () => setState(() => _barShown = !_barShown),
-                  pageBuilder: _page,
+                NotificationListener<ScrollStartNotification>(
+                  onNotification: (scroll) {
+                    // A finger's drag has details; the slideshow's own turn has none.
+                    if (scroll.dragDetails != null) {
+                      _pause();
+                    }
+                    return false;
+                  },
+                  child: PageTurner(
+                    key: _turner,
+                    count: widget.pages.count,
+                    initialIndex: _index,
+                    pageShape: _shapeOf,
+                    doubleTapScale: PhotoViewer.doubleTapScale,
+                    edgesTurn: false,
+                    onPageChanged: _turned,
+                    onTap: _tapped,
+                    onZoomed: _pause,
+                    pageBuilder: _page,
+                  ),
                 ),
                 Positioned(
                   top: 0,
@@ -235,10 +356,19 @@ class _PhotoViewerState extends State<PhotoViewer> {
           child: AppBar(
             backgroundColor: black.withValues(alpha: 0.6),
             title: switch (_photo) {
-              final photo? => Text(takenText(context, photo.takenAt)),
+              final photo? => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(takenText(context, photo.takenAt)),
+              ),
               null => null,
             },
             actions: [
+              IconButton(
+                icon: const Icon(Icons.play_arrow),
+                tooltip: context.t('photos.slideshow_play'),
+                onPressed: widget.pages.count < 2 ? null : _play,
+              ),
+              _timeButton(context),
               IconButton(
                 icon: const Icon(Icons.info_outline),
                 tooltip: context.t('photos.details'),
@@ -250,4 +380,21 @@ class _PhotoViewerState extends State<PhotoViewer> {
       ),
     ),
   );
+
+  Widget _timeButton(BuildContext context) {
+    final preferences = PreferencesScope.of(context);
+    return PopupMenuButton<int>(
+      icon: const Icon(Icons.timer_outlined),
+      tooltip: context.t('photos.slideshow_time'),
+      onSelected: preferences.setSlideshowSeconds,
+      itemBuilder: (context) => [
+        for (final seconds in Preferences.slideshowTimes)
+          CheckedPopupMenuItem(
+            value: seconds,
+            checked: seconds == preferences.preferences.slideshowSeconds,
+            child: Text(context.plural('photos.slideshow_seconds', seconds)),
+          ),
+      ],
+    );
+  }
 }
