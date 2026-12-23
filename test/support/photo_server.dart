@@ -4,16 +4,56 @@ import 'fake_server.dart';
 import 'images.dart';
 import 'screens.dart';
 
+/// An album of a [PhotoServer]: [photos] of its own, the oldest [firstId], each later one's id one
+/// higher and taken a day later from January 1, 2025 on; and [heicCount] more, listed nowhere.
+class ServedAlbum {
+  ServedAlbum(
+    this.id,
+    this.name, {
+    this.photos = 0,
+    this.heicCount = 0,
+    this.firstId = 1,
+    this.albums = const [],
+  });
+
+  final int id;
+  final String name;
+  int photos;
+  final int heicCount;
+  final int firstId;
+  List<ServedAlbum> albums;
+
+  int get total =>
+      albums.fold(photos + heicCount, (sum, album) => sum + album.total);
+
+  int? get cover => photos > 0
+      ? firstId
+      : albums.map((album) => album.cover).nonNulls.firstOrNull;
+
+  Map<String, Object?> get entry => {
+    'id': id,
+    'name': name,
+    'total_photo_count': total,
+    'cover_photo_id': cover,
+  };
+
+  /// This album or the one below it with [id].
+  ServedAlbum? find(int id) => this.id == id
+      ? this
+      : albums.map((album) => album.find(id)).nonNulls.firstOrNull;
+}
+
 /// A server whose only libraries are the photo library "Trips" (id 4) and the book library "Manga"
 /// (id 1). [months] maps each of its months, as "2026-07" and newest first, to how many photos it
 /// holds; every photo was taken on its month's 5th and has a thumbnail. [heicCount] more are HEICs,
-/// listed nowhere: the server counts them alone. [answer] answers first, where it answers.
+/// listed nowhere: the server counts them alone. [albums] are its top albums. [answer] answers first, where it answers.
 class PhotoServer {
   PhotoServer(
     this.months, {
     this.heicCount = 0,
     this.camera = 'Apple iPhone 15',
     this.firstId = 1,
+    this.albums = const [],
     this.answer,
   });
 
@@ -25,6 +65,7 @@ class PhotoServer {
 
   /// The newest photo's id, each older one's one higher: lower, photos were added at the front.
   int firstId;
+  List<ServedAlbum> albums;
   Future<http.Response?> Function(http.Request request)? answer;
 
   late final server = bookServer(_answer);
@@ -74,7 +115,49 @@ class PhotoServer {
         'has_location': camera != null,
       });
     }
+    final inAlbum = RegExp(r'^/api/v1/photos/albums/(\d+)(/items)?$')
+        .firstMatch(path);
+    if (inAlbum != null) {
+      final id = int.parse(inAlbum[1]!);
+      final album = albums.map((one) => one.find(id)).nonNulls.firstOrNull;
+      if (album == null) {
+        return notFound();
+      }
+      if (inAlbum[2] == null) {
+        return jsonAnswer({
+          'id': album.id,
+          'name': album.name,
+          'parent_id': null,
+          'photo_count': album.photos + album.heicCount,
+          'listed_count': album.photos,
+          'albums': [for (final one in album.albums) one.entry],
+        });
+      }
+      return jsonAnswer(
+        [
+              for (var photo = 0; photo < album.photos; photo++)
+                {
+                  'id': album.firstId + photo,
+                  'taken_at': DateTime.utc(
+                    2025,
+                    1,
+                    1 + photo,
+                    12,
+                  ).toIso8601String().substring(0, 19),
+                  'width': 4,
+                  'height': 3,
+                  'format': 'jpeg',
+                },
+            ]
+            .skip(int.parse(request.url.queryParameters['offset']!))
+            .take(int.parse(request.url.queryParameters['limit']!))
+            .toList(),
+      );
+    }
     return switch (path) {
+      '/api/v1/photos/libraries/4/albums' => jsonAnswer([
+        for (final album in albums) album.entry,
+      ]),
       '/api/v1/libraries' => jsonAnswer([
         {'id': 1, 'name': 'Manga', 'series_count': 3},
         {'id': 4, 'name': 'Trips', 'library_type': 'photos'},

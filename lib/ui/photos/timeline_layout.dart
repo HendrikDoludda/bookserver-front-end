@@ -3,6 +3,11 @@ import 'dart:math' as math;
 import 'package:bookserver/data/photos_api.dart';
 import 'package:flutter/rendering.dart';
 
+/// How many square tiles, none wider than [maxTileWidth], lie side by side in [width] with [gap]
+/// between them.
+int tileColumns(double width, double maxTileWidth, double gap) =>
+    math.max(1, ((width + gap) / (maxTileWidth + gap)).ceil());
+
 /// Where the headings and the square photo tiles of a timeline lie, known from its months' counts
 /// alone. Its children are each month's heading followed by that month's photos.
 class TimelineLayout extends SliverGridLayout {
@@ -14,7 +19,7 @@ class TimelineLayout extends SliverGridLayout {
     required this.gap,
     required this.headingHeight,
     this.rightToLeft = false,
-  }) : columns = math.max(1, ((width + gap) / (maxTileWidth + gap)).ceil()) {
+  }) : columns = tileColumns(width, maxTileWidth, gap) {
     tile = math.max(0, (width - gap * (columns - 1)) / columns);
     var photos = 0;
     var top = 0.0;

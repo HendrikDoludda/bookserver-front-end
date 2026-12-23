@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/photos_api.dart';
+import 'package:bookserver/ui/photos/photo_pages.dart';
 import 'package:bookserver/ui/photos/timeline_pages.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -93,7 +94,7 @@ void main() {
     expect(library.offsets, [0, 200], reason: 'not at every scroll');
 
     library.failing = false;
-    await tester.pump(TimelinePages.retryAfter);
+    await tester.pump(PhotoPages.retryAfter);
     await tester.pump(moment);
     expect(library.offsets, [0, 200, 0, 200]);
     expect(pages.photoAt(250), isNotNull);
@@ -192,7 +193,7 @@ void main() {
       await tester.pump(moment);
       expect(library.monthLoads, 2, reason: 'the last was a moment ago');
       library.failing = true;
-      await tester.pump(TimelinePages.reloadGap);
+      await tester.pump(PhotoPages.reloadGap);
       await tester.pump(moment);
       expect(library.monthLoads, 3);
       expect(pages.error, isNull);

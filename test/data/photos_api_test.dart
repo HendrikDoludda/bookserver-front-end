@@ -121,6 +121,131 @@ void main() {
     }
   });
 
+  const albumEntry = {
+    'id': 3,
+    'name': 'Osnabrück',
+    'total_photo_count': 13,
+    'cover_photo_id': 21,
+  };
+  const album = {
+    'id': 2,
+    'name': 'Trips',
+    'parent_id': null,
+    'photo_count': 5,
+    'listed_count': 4,
+    'albums': [albumEntry],
+  };
+
+  test("reads a library's albums, one without a picture too", () async {
+    final server = FakeServer(
+      (_) async => jsonAnswer([
+        albumEntry,
+        {...albumEntry, 'id': 4, 'cover_photo_id': null},
+      ]),
+    );
+
+    final albums = await apiFor(server).albumsOf(4, 'session-1');
+
+    expect(
+      [
+        for (final one in albums)
+          (one.id, one.name, one.totalPhotoCount, one.coverPhotoId),
+      ],
+      [(3, 'Osnabrück', 13, 21), (4, 'Osnabrück', 13, null)],
+    );
+    final request = server.requests.single;
+    expect(request.url.path, '/api/v1/photos/libraries/4/albums');
+    expect(request.url.queryParameters, isEmpty);
+    expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('reads an album and a page of its photos', () async {
+    final server = FakeServer(
+      (request) async => request.url.path.endsWith('/items')
+          ? jsonAnswer([
+              {
+                'id': 7,
+                'taken_at': '2026-07-31T23:59:59',
+                'width': 4,
+                'height': 3,
+                'format': 'jpeg',
+              },
+            ])
+          : jsonAnswer(album),
+    );
+
+    final read = await apiFor(server).albumOf(2, 'session-1', heic: true);
+    expect((read.photoCount, read.listedCount), (5, 4));
+    expect(read.albums.single.name, 'Osnabrück');
+    final photos = await apiFor(server)
+        .photosOfAlbum(2, 'session-1', heic: true, offset: 200, limit: 100);
+    expect(photos.single.id, 7);
+
+    expect(
+      [for (final one in server.requests) one.url.path],
+      ['/api/v1/photos/albums/2', '/api/v1/photos/albums/2/items'],
+    );
+    expect(server.requests.first.url.queryParameters, isEmpty);
+    expect(server.requests.last.url.queryParameters, {
+      'limit': '100',
+      'offset': '200',
+    });
+    for (final request in server.requests) {
+      expect(request.headers['authorization'], 'Bearer session-1');
+    }
+  });
+
+  test('asks for an album without HEIC where the device lacks it', () async {
+    final server = FakeServer(
+      (request) async => request.url.path.endsWith('/items')
+          ? jsonAnswer([])
+          : jsonAnswer(album),
+    );
+    await apiFor(server).albumOf(2, 's', heic: false);
+    await apiFor(server)
+        .photosOfAlbum(2, 's', heic: false, offset: 0, limit: 9);
+    expect(
+      [for (final one in server.requests) one.url.queryParameters['heic']],
+      ['false', 'false'],
+    );
+  });
+
+  test('refuses albums of another shape', () async {
+    PhotosApi answering(Object answer) =>
+        apiFor(FakeServer((_) async => jsonAnswer(answer)));
+    for (final answer in <Object>[
+      {},
+      [3],
+      [
+        {...albumEntry}..remove('name'),
+      ],
+      [
+        {...albumEntry, 'cover_photo_id': 'x'},
+      ],
+      [
+        {...albumEntry, 'total_photo_count': null},
+      ],
+    ]) {
+      await expectLater(
+        answering(answer).albumsOf(4, 's'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+    for (final answer in <Object>[
+      [],
+      {...album}..remove('albums'),
+      {...album, 'albums': 1},
+      {...album, 'listed_count': '4'},
+    ]) {
+      await expectLater(
+        answering(answer).albumOf(2, 's', heic: true),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
   const details = {
     'id': 7,
     'taken_at': '2026-07-31T23:59:59',

@@ -61,6 +61,39 @@ class PhotoMonths {
   final List<PhotoMonth> months;
 }
 
+/// An album in a list: a folder of the disk.
+class PhotoAlbum {
+  const PhotoAlbum({
+    required this.id,
+    required this.name,
+    required this.totalPhotoCount,
+    required this.coverPhotoId,
+  });
+
+  final int id;
+  final String name;
+
+  /// The photos in it and in every album below it, those this device can't display too.
+  final int totalPhotoCount;
+
+  /// Whose thumbnail stands for it; null without any photo.
+  final int? coverPhotoId;
+}
+
+/// An album: the albums in it, and the photos directly in it counted, all of them and those the
+/// device is shown.
+class PhotoAlbumContents {
+  const PhotoAlbumContents({
+    required this.photoCount,
+    required this.listedCount,
+    required this.albums,
+  });
+
+  final int photoCount;
+  final int listedCount;
+  final List<PhotoAlbum> albums;
+}
+
 /// The photo routes; a failure throws as [ApiClient]'s calls do.
 class PhotosApi {
   const PhotosApi(this._client);
@@ -107,7 +140,7 @@ class PhotosApi {
     required bool heic,
   }) async {
     final json = await _client.getJson(
-      _path(libraryId, 'months', {if (!heic) 'heic': 'false'}),
+      _path('libraries/$libraryId/months', {if (!heic) 'heic': 'false'}),
       bearer: sessionToken,
     );
     return switch (json) {
@@ -133,9 +166,73 @@ class PhotosApi {
     required bool heic,
     required int offset,
     required int limit,
+  }) => _photos(
+    'libraries/$libraryId/items',
+    sessionToken,
+    heic: heic,
+    offset: offset,
+    limit: limit,
+  );
+
+  /// Library [libraryId]'s top albums, by name.
+  Future<List<PhotoAlbum>> albumsOf(int libraryId, String sessionToken) async =>
+      _albums(
+        await _client.getJson(
+          _path('libraries/$libraryId/albums', const {}),
+          bearer: sessionToken,
+        ),
+      );
+
+  /// What album [albumId] holds; without [heic], its HEIC photos count only into
+  /// [PhotoAlbumContents.photoCount].
+  Future<PhotoAlbumContents> albumOf(
+    int albumId,
+    String sessionToken, {
+    required bool heic,
   }) async {
     final json = await _client.getJson(
-      _path(libraryId, 'items', {
+      _path('albums/$albumId', {if (!heic) 'heic': 'false'}),
+      bearer: sessionToken,
+    );
+    return switch (json) {
+      {
+        'photo_count': final int photoCount,
+        'listed_count': final int listedCount,
+        'albums': final Object? albums,
+      } =>
+        PhotoAlbumContents(
+          photoCount: photoCount,
+          listedCount: listedCount,
+          albums: _albums(albums),
+        ),
+      _ => throw const FormatException('Not an album.'),
+    };
+  }
+
+  /// [limit] of the photos directly in album [albumId], oldest first, from the one at [offset].
+  Future<List<Photo>> photosOfAlbum(
+    int albumId,
+    String sessionToken, {
+    required bool heic,
+    required int offset,
+    required int limit,
+  }) => _photos(
+    'albums/$albumId/items',
+    sessionToken,
+    heic: heic,
+    offset: offset,
+    limit: limit,
+  );
+
+  Future<List<Photo>> _photos(
+    String list,
+    String sessionToken, {
+    required bool heic,
+    required int offset,
+    required int limit,
+  }) async {
+    final json = await _client.getJson(
+      _path(list, {
         if (!heic) 'heic': 'false',
         'limit': '$limit',
         'offset': '$offset',
@@ -148,12 +245,29 @@ class PhotosApi {
     return [for (final entry in json) _photo(entry)];
   }
 
-  static String _path(
-    int libraryId,
-    String list,
-    Map<String, String> parameters,
-  ) => Uri(
-    path: '/api/v1/photos/libraries/$libraryId/$list',
+  static List<PhotoAlbum> _albums(Object? json) => switch (json) {
+    final List<Object?> albums => [for (final album in albums) _album(album)],
+    _ => throw const FormatException('Not a list of albums.'),
+  };
+
+  static PhotoAlbum _album(Object? json) => switch (json) {
+    {
+      'id': final int id,
+      'name': final String name,
+      'total_photo_count': final int totalPhotoCount,
+      'cover_photo_id': final int? coverPhotoId,
+    } =>
+      PhotoAlbum(
+        id: id,
+        name: name,
+        totalPhotoCount: totalPhotoCount,
+        coverPhotoId: coverPhotoId,
+      ),
+    _ => throw const FormatException('Not an album in a list.'),
+  };
+
+  static String _path(String list, Map<String, String> parameters) => Uri(
+    path: '/api/v1/photos/$list',
     queryParameters: parameters.isEmpty ? null : parameters,
   ).toString();
 

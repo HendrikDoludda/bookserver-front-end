@@ -4,13 +4,48 @@ import 'dart:math' as math;
 import 'package:bookserver/data/photos_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/photos/photo_details.dart';
-import 'package:bookserver/ui/photos/timeline_pages.dart';
+import 'package:bookserver/ui/photos/photo_pages.dart';
 import 'package:bookserver/ui/photos/viewed_photo.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Opens the photo at [index] of [pages] in a [PhotoViewer]; answers the index of the one looked at
+/// last, once it closes.
+Future<int> viewPhoto(
+  BuildContext context, {
+  required SessionController session,
+  required PhotoPages<Object> pages,
+  required int index,
+}) async {
+  var last = index;
+  await Navigator.of(context).push(
+    FullScreenRoute<void>(
+      builder: (_) => PhotoViewer(
+        session: session,
+        pages: pages,
+        initialIndex: index,
+        onShown: (index) => last = index,
+      ),
+    ),
+  );
+  return last;
+}
+
+/// Scrolls what lies from [top], [extent] high, to the middle of the screen, unless all of it is on
+/// screen already.
+void bringIntoView(ScrollController controller, double top, double extent) {
+  final position = controller.position;
+  final screen = position.viewportDimension;
+  if (top < position.pixels || top + extent > position.pixels + screen) {
+    controller.jumpTo(
+      (top - (screen - extent) / 2).clamp(0, position.maxScrollExtent),
+    );
+  }
+}
 
 /// The photos of [pages] one at a time on black, from the one at [initialIndex]: a swipe or an
 /// arrow key goes to the next, a pinch or a double tap zooms, and a tap shows and hides the bar.
@@ -29,7 +64,7 @@ class PhotoViewer extends StatefulWidget {
   static const doubleTapScale = 2.5;
 
   final SessionController session;
-  final TimelinePages pages;
+  final PhotoPages<Object> pages;
   final int initialIndex;
 
   /// Told the index of the photo on screen whenever that changes.
@@ -87,7 +122,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
 
   /// Keeps the photo on screen where the list has moved it, as after a scan.
   void _listChanged() {
-    final count = widget.pages.months?.listedCount ?? 0;
+    final count = widget.pages.count;
     if (count == 0) {
       Navigator.of(context).removeRoute(ModalRoute.of(context)!);
       return;
@@ -165,7 +200,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
               children: [
                 PageTurner(
                   key: _turner,
-                  count: widget.pages.months!.listedCount,
+                  count: widget.pages.count,
                   initialIndex: _index,
                   pageShape: _shapeOf,
                   doubleTapScale: PhotoViewer.doubleTapScale,

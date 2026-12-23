@@ -841,6 +841,9 @@
   },
   "photos": {
     "album": "Album",
+    "album_count.one": "{count} album",
+    "album_count.other": "{count} albums",
+    "albums": "Albums",
     "camera": "Camera",
     "details": "Details",
     "empty": "No photos in this library yet.",
@@ -857,7 +860,8 @@
     "shown_of.one": "{listed} of {count} photo shown — it is in a format this device can't display",
     "shown_of.other": "{listed} of {count} photos shown — the rest are in a format this device can't display",
     "size": "Size",
-    "taken": "Taken"
+    "taken": "Taken",
+    "timeline": "Timeline"
   },
   "player": {
     "audio": "Audio",
