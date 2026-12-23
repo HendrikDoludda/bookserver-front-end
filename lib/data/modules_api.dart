@@ -1,7 +1,7 @@
 import 'package:bookserver/data/api_client.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
-/// A module compiled into the server — `books`, `music`, `video`, or one this app doesn't know —
+/// A module compiled into the server — `books`, `music`, `video`, `photos`, or one this app doesn't know —
 /// and whether an admin has it switched on.
 @immutable
 class ServerModule {

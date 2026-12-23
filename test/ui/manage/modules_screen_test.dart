@@ -48,7 +48,7 @@ void main() {
     "one this app doesn't know by the server's name",
     (tester) async {
       final server = ManageServer(
-        modules: {'books': true, 'video': false, 'radio': true},
+        modules: {'books': true, 'video': false, 'photos': true, 'radio': true},
       );
       await openModules(tester, server);
 
@@ -60,6 +60,10 @@ void main() {
       expect(
         switchOf(tester, english.text('manage.module_video')).value,
         isFalse,
+      );
+      expect(
+        switchOf(tester, english.text('manage.module_photos')).value,
+        isTrue,
       );
       expect(switchOf(tester, 'radio').value, isTrue);
       expect(find.text(english.text('manage.module_music')), findsNothing);
