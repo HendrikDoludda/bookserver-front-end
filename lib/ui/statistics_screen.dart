@@ -7,13 +7,19 @@ import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/month_bars.dart';
+import 'package:bookserver/ui/reading_goals.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A year as the server answered it: a part is null while its module is off.
-typedef _Year = ({int year, BookStatistics? books, MusicStatistics? music});
+typedef _Year = ({
+  int year,
+  List<Goal>? goals,
+  BookStatistics? books,
+  MusicStatistics? music,
+});
 
-/// The signed-in user's own statistics, a year at a time: books finished, series completed,
+/// The signed-in user's reading goals, and their own statistics, a year at a time: books finished, series completed,
 /// streaks, and the time spent reading, with audio books and with music.
 class StatisticsScreen extends StatefulWidget {
   const StatisticsScreen({
@@ -35,9 +41,14 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   /// The year asked for; the one on screen stays until its answer is in.
   late final _year = ValueNotifier(_thisYear);
 
+  /// Counts the goals set and removed: each asks the server again.
+  final _goalChanges = ValueNotifier(0);
+  late final _reloadOn = Listenable.merge([_year, _goalChanges]);
+
   @override
   void dispose() {
     _year.dispose();
+    _goalChanges.dispose();
     super.dispose();
   }
 
@@ -45,12 +56,16 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     final modules = ModulesScope.read(context);
     final year = _year.value;
     final offset = widget.now().timeZoneOffset.inMinutes;
+    final booksOn = modules.isOn('books');
     return widget.session.authorized((api, token) async {
       final statistics = StatisticsApi(api);
       return [
         (
           year: year,
-          books: modules.isOn('books')
+          goals: booksOn
+              ? await statistics.goals(token, utcOffset: offset)
+              : null,
+          books: booksOn
               ? await statistics.books(token, year, utcOffset: offset)
               : null,
           music: modules.isOn('music')
@@ -61,18 +76,29 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     });
   }
 
+  Future<void> _changeGoal(
+    Future<void> Function(StatisticsApi statistics, String token) change,
+  ) async {
+    await widget.session.authorized(
+      (api, token) => change(StatisticsApi(api), token),
+    );
+    if (mounted) {
+      _goalChanges.value++;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListScreen<_Year>(
     title: context.t('statistics.title'),
     emptyKey: 'statistics.empty',
     reloadKey: 'statistics.reload',
-    reloadOn: _year,
+    reloadOn: _reloadOn,
     load: _load,
     builder: (context, years) => _content(context, years.single),
   );
 
   Widget _content(BuildContext context, _Year shown) {
-    final (:year, :books, :music) = shown;
+    final (:year, :goals, :books, :music) = shown;
     final firstYear = [
       _thisYear,
       ?books?.firstYear,
@@ -89,6 +115,17 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: Spacing.large,
             children: [
+              if (goals != null)
+                ReadingGoals(
+                  goals: goals,
+                  set: (period, kind, target) => _changeGoal(
+                    (statistics, token) =>
+                        statistics.setGoal(token, period, kind, target),
+                  ),
+                  remove: (period) => _changeGoal(
+                    (statistics, token) => statistics.removeGoal(token, period),
+                  ),
+                ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

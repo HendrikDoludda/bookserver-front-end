@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/statistics_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import '../support/fake_server.dart';
 
@@ -47,6 +50,71 @@ void main() {
       ],
     );
     expect(server.requests.first.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('goals are read, set and removed with the session', () async {
+    final server = FakeServer(
+      (request) async => request.method == 'GET'
+          ? jsonAnswer([
+              {'period': 'day', 'kind': 'time', 'target': 30, 'done': 45},
+              {'period': 'year', 'kind': 'books', 'target': 50, 'done': 0},
+            ])
+          : http.Response('', 204),
+    );
+    final api = StatisticsApi(ApiClient(server.client, origin));
+
+    final goals = await api.goals('session-1', utcOffset: 120);
+    await api.setGoal('session-1', GoalPeriod.week, GoalKind.time, 90);
+    await api.removeGoal('session-1', GoalPeriod.month);
+
+    expect(
+      [for (final one in goals) (one.period, one.kind, one.target, one.done)],
+      [
+        (GoalPeriod.day, GoalKind.time, 30, 45),
+        (GoalPeriod.year, GoalKind.books, 50, 0),
+      ],
+    );
+    expect(
+      [
+        for (final request in server.requests)
+          '${request.method} ${request.url}',
+      ],
+      [
+        'GET $origin/api/v1/account/goals?utc_offset=120',
+        'PUT $origin/api/v1/account/goals/week',
+        'DELETE $origin/api/v1/account/goals/month',
+      ],
+    );
+    expect(jsonDecode(server.requests[1].body), {'kind': 'time', 'target': 90});
+    for (final request in server.requests) {
+      expect(request.headers['authorization'], 'Bearer session-1');
+    }
+  });
+
+  test('a goal the app does not know is refused', () async {
+    const goal = {'period': 'day', 'kind': 'time', 'target': 30, 'done': 4};
+    for (final broken in <Object?>[
+      goal,
+      [
+        {...goal, 'period': 'decade'},
+      ],
+      [
+        {...goal, 'kind': 'pages'},
+      ],
+      [
+        {...goal, 'target': 0},
+      ],
+      [
+        {...goal, 'done': null},
+      ],
+    ]) {
+      final server = FakeServer((_) async => jsonAnswer(broken));
+      await expectLater(
+        StatisticsApi(ApiClient(server.client, origin))
+            .goals('session-1', utcOffset: 0),
+        throwsFormatException,
+      );
+    }
   });
 
   test('an answer without a number for each month is refused', () async {

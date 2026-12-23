@@ -59,7 +59,30 @@ class MusicStatistics {
   final List<int> listeningSeconds;
 }
 
-/// The signed-in user's statistics, and the time they are counted from.
+/// What a goal starts over with; a week starts on Monday. The names are the server's.
+enum GoalPeriod { day, week, month, year }
+
+/// What a goal counts: books finished, or minutes spent reading and with audio books. The names
+/// are the server's.
+enum GoalKind { books, time }
+
+/// The signed-in user's goal for each [period], and how much of [target] the current one has
+/// [done]: both in books, or both in minutes.
+class Goal {
+  const Goal({
+    required this.period,
+    required this.kind,
+    required this.target,
+    required this.done,
+  });
+
+  final GoalPeriod period;
+  final GoalKind kind;
+  final int target;
+  final int done;
+}
+
+/// The signed-in user's statistics and goals, and the time they are counted from.
 class StatisticsApi {
   StatisticsApi(this._client);
 
@@ -149,6 +172,51 @@ class StatisticsApi {
           ),
         _ => throw const FormatException('Not statistics.'),
       };
+
+  /// The user's goals, today being the day it is [utcOffset] minutes from UTC.
+  Future<List<Goal>> goals(
+    String sessionToken, {
+    required int utcOffset,
+  }) async => switch (await _client.getJson(
+    '/api/v1/account/goals?utc_offset=$utcOffset',
+    bearer: sessionToken,
+  )) {
+    final List<Object?> goals => [for (final goal in goals) _goal(goal)],
+    _ => throw const FormatException('Not a list of goals.'),
+  };
+
+  /// Sets the goal for [period], replacing the one it had.
+  Future<void> setGoal(
+    String sessionToken,
+    GoalPeriod period,
+    GoalKind kind,
+    int target,
+  ) => _client.putJson(
+    '/api/v1/account/goals/${period.name}',
+    body: {'kind': kind.name, 'target': target},
+    bearer: sessionToken,
+  );
+
+  Future<void> removeGoal(String sessionToken, GoalPeriod period) => _client
+      .deleteJson('/api/v1/account/goals/${period.name}', bearer: sessionToken);
+
+  static Goal _goal(Object? json) {
+    if (json
+        case {
+          'period': final String period,
+          'kind': final String kind,
+          'target': final int target,
+          'done': final int done,
+        }
+        when target > 0) {
+      final known = GoalPeriod.values.asNameMap()[period];
+      final counted = GoalKind.values.asNameMap()[kind];
+      if (known != null && counted != null) {
+        return Goal(period: known, kind: counted, target: target, done: done);
+      }
+    }
+    throw const FormatException('Not a goal.');
+  }
 
   static List<int> _months(List<Object?> json) {
     final months = json.whereType<int>().toList();

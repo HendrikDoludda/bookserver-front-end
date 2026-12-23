@@ -1,5 +1,6 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/month_bars.dart';
+import 'package:bookserver/ui/reading_goals.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,10 @@ void main() {
       '/api/v1/modules' => jsonAnswer([
         {'name': 'books', 'enabled': true},
         {'name': 'music', 'enabled': music},
+      ]),
+      '/api/v1/account/goals' => jsonAnswer([
+        {'period': 'day', 'kind': 'time', 'target': 60, 'done': 15},
+        {'period': 'month', 'kind': 'books', 'target': 3, 'done': 4},
       ]),
       '/api/v1/account/statistics' =>
         statistics?.call() ??
@@ -127,6 +132,7 @@ void main() {
     expect(bars('statistics.books_finished'), findsOneWidget);
     expect(bars('statistics.music_time'), findsNothing);
     expect(requestedPaths(server), isNot(contains('/api/v1/music/statistics')));
+    expect(find.byType(ReadingGoals), findsOneWidget);
   });
 
   testWidgets('a year that did not load says why, with a reload', (
