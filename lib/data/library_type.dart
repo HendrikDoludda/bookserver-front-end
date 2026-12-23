@@ -7,7 +7,8 @@ enum LibraryType {
   magazines,
   documents,
   others,
-  music;
+  music,
+  photos;
 
   /// The type the server calls [value]; one this version of the app doesn't know counts as
   /// [others].
@@ -15,5 +16,9 @@ enum LibraryType {
       values.asNameMap()[value] ?? others;
 
   /// The server module that reads a library of this type.
-  String get module => this == music ? 'music' : 'books';
+  String get module => switch (this) {
+    music => 'music',
+    photos => 'photos',
+    _ => 'books',
+  };
 }

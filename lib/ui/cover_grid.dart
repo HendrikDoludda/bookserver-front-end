@@ -278,12 +278,12 @@ double coverCardHeight(
     2 * _cardInset +
     math.max(0.0, width - 2 * _cardInset) / aspectRatio +
     Spacing.small +
-    _heightOfLines(
+    heightOfLines(
       context,
       CoverGrid.nameLines,
       DefaultTextStyle.of(context).style,
     ) +
-    (withDetail ? _heightOfLines(context, 1, _detailStyle(context)) : 0);
+    (withDetail ? heightOfLines(context, 1, _detailStyle(context)) : 0);
 
 /// The room between a card's edge and its cover and name: its border, then a gap.
 const _cardInset = Borders.card + Spacing.small;
@@ -689,7 +689,7 @@ TextStyle _detailStyle(BuildContext context) {
 }
 
 /// How tall [lines] lines of text in [style] are, at the user's text size.
-double _heightOfLines(BuildContext context, int lines, TextStyle style) {
+double heightOfLines(BuildContext context, int lines, TextStyle style) {
   final painter = TextPainter(
     text: TextSpan(text: List.filled(lines, 'M').join('\n'), style: style),
     textDirection: Directionality.of(context),

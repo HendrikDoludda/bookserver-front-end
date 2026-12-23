@@ -20,6 +20,7 @@ import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
@@ -216,8 +217,40 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     final library = libraries[index - shortcuts.length];
-    if (library.type == LibraryType.music) {
-      return _musicCard(context, library, libraries);
+    switch (library.type) {
+      case LibraryType.music:
+        return _iconCard(
+          context,
+          library,
+          Icons.library_music,
+          () => MusicLibraryScreen(
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
+            mediaServers: widget.mediaServers,
+            library: library,
+            libraries: libraries,
+          ),
+        );
+      case LibraryType.photos:
+        return _iconCard(
+          context,
+          library,
+          Icons.photo_library,
+          () => PhotoLibraryScreen(
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
+            mediaServers: widget.mediaServers,
+            library: library,
+            libraries: libraries,
+          ),
+        );
+      default:
     }
     final read = finishedShare(library.finishedCount, library.bookCount);
     // The grid builds every card in its own context: the menu needs the card's.
@@ -257,27 +290,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Music [library]'s card: the server keeps no cover for one, and it has no series to count.
-  Widget _musicCard(
+  /// The card of a music or a photo [library], opening [screen]: the server keeps no cover for one,
+  /// and it has no series to count.
+  Widget _iconCard(
     BuildContext context,
     Library library,
-    List<Library> libraries,
+    IconData icon,
+    Widget Function() screen,
   ) => Builder(
     builder: (cardContext) => CoverCard(
-      cover: const ShortcutCover(icon: Icons.library_music),
+      cover: ShortcutCover(icon: icon),
       name: library.name,
-      onTap: () => _open(
-        MusicLibraryScreen(
-          session: widget.session,
-          catalogs: widget.catalogs,
-          account: widget.account,
-          downloads: widget.downloads,
-          audiobooks: widget.audiobooks,
-          mediaServers: widget.mediaServers,
-          library: library,
-          libraries: libraries,
-        ),
-      ),
+      onTap: () => _open(screen()),
       // Its menu holds Edit alone, an admin's.
       onLongPress: widget.account.isAdmin
           ? () => offerLibraryMenu(

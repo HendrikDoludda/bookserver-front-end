@@ -109,6 +109,18 @@ abstract final class Covers {
   static const double badgeRing = 2;
 }
 
+/// A photo library's timeline.
+abstract final class Photos {
+  /// The widest a photo's square tile gets: three to a row on a phone.
+  static const double maxTileWidth = 140;
+
+  /// The gap between tiles.
+  static const double gap = 2;
+
+  // As high as Material's smallest touch target.
+  static const double thumbHeight = 48;
+}
+
 /// Corner radii.
 abstract final class Radii {
   /// A cover card's: Material's medium corner, the one its cards have.

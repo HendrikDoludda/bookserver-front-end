@@ -13,6 +13,7 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
@@ -224,30 +225,38 @@ class LibrarySidebar extends StatelessWidget {
       Scaffold.maybeOf(context)?.closeDrawer();
       return;
     }
-    _show(
-      context,
-      library.type == LibraryType.music
-          ? MusicLibraryScreen(
-              session: session,
-              catalogs: catalogs,
-              account: account,
-              downloads: downloads,
-              audiobooks: audiobooks,
-              mediaServers: mediaServers,
-              library: library,
-              libraries: libraries,
-            )
-          : SeriesScreen(
-              session: session,
-              catalogs: catalogs,
-              account: account,
-              downloads: downloads,
-              audiobooks: audiobooks,
-              mediaServers: mediaServers,
-              library: library,
-              libraries: libraries,
-            ),
-    );
+    _show(context, switch (library.type) {
+      LibraryType.music => MusicLibraryScreen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        downloads: downloads,
+        audiobooks: audiobooks,
+        mediaServers: mediaServers,
+        library: library,
+        libraries: libraries,
+      ),
+      LibraryType.photos => PhotoLibraryScreen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        downloads: downloads,
+        audiobooks: audiobooks,
+        mediaServers: mediaServers,
+        library: library,
+        libraries: libraries,
+      ),
+      _ => SeriesScreen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        downloads: downloads,
+        audiobooks: audiobooks,
+        mediaServers: mediaServers,
+        library: library,
+        libraries: libraries,
+      ),
+    });
   }
 
   void _chooseMedia(

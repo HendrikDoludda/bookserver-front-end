@@ -1306,6 +1306,7 @@ void main() {
         LibraryType.documents: 'browse.volumes',
         LibraryType.others: 'browse.volumes',
         LibraryType.music: 'browse.volumes',
+        LibraryType.photos: 'browse.volumes',
       },
     );
   });

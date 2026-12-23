@@ -602,6 +602,7 @@
     "type_manga": "Manga",
     "type_music": "Music",
     "type_others": "Others",
+    "type_photos": "Photos",
     "upload": "Upload",
     "upload_arrived": "Uploaded as {path}",
     "upload_directory": "Added folder",
@@ -838,6 +839,15 @@
     "submit": "Change password",
     "title": "Reset your password"
   },
+  "photos": {
+    "empty": "No photos in this library yet.",
+    "photo_count.one": "{count} photo",
+    "photo_count.other": "{count} photos",
+    "photo_from": "Photo from {date}",
+    "scroll_months": "Scroll by month",
+    "shown_of.one": "{listed} of {count} photo shown — it is in a format this device can't display",
+    "shown_of.other": "{listed} of {count} photos shown — the rest are in a format this device can't display"
+  },
   "player": {
     "audio": "Audio",
     "audio_failed": "The audiobook didn't play.",
@@ -960,8 +970,11 @@
     "file_unreadable": "The file can't be opened or read to its end.",
     "folder_unreadable": "This folder can't be read. The rest was scanned.",
     "panicked": "Reading this book failed unexpectedly.",
+    "picture_too_large": "The picture is too large: the server reads up to 100 megapixels.",
+    "picture_unreadable": "This isn't a picture the server can read. The file may be damaged.",
     "stalled": "The scan got no further here for 2 minutes and was given up on. A network share may have stopped answering.",
-    "store_failed": "The database didn't store this book."
+    "store_failed": "The database didn't store this book.",
+    "thumbnail_failed": "The photo is in the library, but no preview of it could be made. The file may be damaged."
   },
   "server": {
     "address_hint": "https://my-server.tailnet.ts.net",

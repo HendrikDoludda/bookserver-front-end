@@ -948,13 +948,18 @@ class BrowseApi {
         _ => null,
       },
     ),
-    // Music adds no fields of its own to its libraries; its routes are its own.
-    {'id': int id, 'name': String name, 'library_type': 'music'} => Library(
-      id: id,
-      name: name,
-      seriesCount: 0,
-      type: LibraryType.music,
-    ),
+    // Music and photos add no fields of their own to their libraries; their routes are their own.
+    {
+      'id': int id,
+      'name': String name,
+      'library_type': final String type && ('music' || 'photos'),
+    } =>
+      Library(
+        id: id,
+        name: name,
+        seriesCount: 0,
+        type: LibraryType.fromServer(type),
+      ),
     // Only books adds `series_count` to a library, and its routes answer 404 for any other.
     {'id': int _, 'name': String _} && final Map<Object?, Object?> other
         when !other.containsKey('series_count') =>
