@@ -98,6 +98,7 @@ String _nameOf(BuildContext context, String name) => switch (name) {
   'books' => context.t('manage.module_books'),
   'music' => context.t('manage.module_music'),
   'photos' => context.t('manage.module_photos'),
+  'reports' => context.t('manage.module_reports'),
   'video' => context.t('manage.module_video'),
   _ => name,
 };

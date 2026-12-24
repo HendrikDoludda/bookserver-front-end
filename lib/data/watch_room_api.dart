@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/event_stream.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:flutter/foundation.dart';
 
@@ -330,10 +330,6 @@ final class RoomEnded extends RoomEvent {
 class WatchRoomApi {
   WatchRoomApi(this._client);
 
-  /// Four of the server's keep-alives, 10 s apart, may go missing before the stream counts as
-  /// lost.
-  static const eventsTimeout = Duration(seconds: 45);
-
   final ApiClient _client;
 
   /// Starts a room on [item] of the media server [serverId], paused at [position]; the user
@@ -398,68 +394,12 @@ class WatchRoomApi {
 
   /// Opens the room's event stream, once its answer's head has come. It starts with the room's
   /// state and members, and ends with the room, the user leaving it or their session's token.
-  Future<Stream<RoomEvent>> events(String sessionToken, String id) async {
-    final response = await _client
-        .withTimeout(eventsTimeout)
-        .stream(
-          '/api/v1/watch_rooms/${Uri.encodeComponent(id)}/events',
-          bearer: sessionToken,
-          // A compressing proxy would hold the events back to fill its buffer.
-          headers: {
-            'accept': 'text/event-stream',
-            'accept-encoding': 'identity',
-          },
-        );
-    return roomEvents(response.stream);
-  }
-}
-
-/// The room events in [body], a `text/event-stream`; keep-alives and events it doesn't know are
-/// passed over. Cancelling it cancels [body], which closes its connection.
-// Not an `async*` generator: one waiting inside `await for` sees a cancel only at its next event.
-Stream<RoomEvent> roomEvents(Stream<List<int>> body) {
-  String? name;
-  final data = <String>[];
-  return body
-      .transform(utf8.decoder)
-      .transform(const LineSplitter())
-      .transform(
-        StreamTransformer<String, RoomEvent>.fromHandlers(
-          handleData: (line, sink) {
-            if (line.isEmpty) {
-              final event = name;
-              final text = data.join('\n');
-              name = null;
-              data.clear();
-              if (event == null || text.isEmpty) {
-                return;
-              }
-              try {
-                if (_event(event, text) case final roomEvent?) {
-                  sink.add(roomEvent);
-                }
-              } on FormatException catch (error, stack) {
-                sink.addError(error, stack);
-              }
-              return;
-            }
-            if (line.startsWith(':')) {
-              return;
-            }
-            final colon = line.indexOf(':');
-            final field = colon < 0 ? line : line.substring(0, colon);
-            var value = colon < 0 ? '' : line.substring(colon + 1);
-            if (value.startsWith(' ')) {
-              value = value.substring(1);
-            }
-            switch (field) {
-              case 'event':
-                name = value;
-              case 'data':
-                data.add(value);
-            }
-          },
-        ),
+  Future<Stream<RoomEvent>> events(String sessionToken, String id) =>
+      openEventStream(
+        _client,
+        '/api/v1/watch_rooms/${Uri.encodeComponent(id)}/events',
+        bearer: sessionToken,
+        read: _event,
       );
 }
 

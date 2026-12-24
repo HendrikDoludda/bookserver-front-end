@@ -15,6 +15,7 @@ import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/reports_controller.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/time_log.dart';
@@ -151,7 +152,8 @@ const testMediaClient = MediaClient(deviceName: 'Test Mac', platform: 'macos');
 /// its API versions, as `main()` does,
 /// only when [checkServer]. [routes] stand in for where requests go; without them, all go to the
 /// public address. Audio books play on [audioEngine] with [audioFocus]; without them, on fakes of
-/// their own. The time spent reading and listening goes to [timeLog]; without it, none is measured.
+/// their own. The time spent reading and listening goes to [timeLog]; without it, none is measured. Reports are
+/// kept in [reportsRoot]; without it, the app offers none.
 Future<SessionController> pumpApp(
   WidgetTester tester, {
   required Catalog catalog,
@@ -172,6 +174,7 @@ Future<SessionController> pumpApp(
   FakeAudioEngine? audioEngine,
   FakeAudioFocus? audioFocus,
   TimeLog? timeLog,
+  Directory? reportsRoot,
 }) async {
   final session = SessionController(
     store: store,
@@ -232,6 +235,15 @@ Future<SessionController> pumpApp(
     downloads: downloads,
     timeLog: timeLog,
   );
+  final reports = reportsRoot == null
+      ? null
+      : ReportsController(
+          session: session,
+          account: account,
+          root: () async => reportsRoot,
+        );
+  // Files answer in real time only.
+  await tester.runAsync(() async => reports?.load());
   await tester.pumpWidget(
     BookserverApp(
       catalogs: catalogs,
@@ -243,6 +255,7 @@ Future<SessionController> pumpApp(
       preferences: shownPreferences,
       modules: modules,
       timeLog: timeLog,
+      reports: reports,
     ),
   );
   return session;

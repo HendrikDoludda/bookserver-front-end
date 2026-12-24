@@ -28,6 +28,19 @@ void main() {
     });
   });
 
+  test('deletes the file after the writes asked before', () async {
+    final kept = file();
+    final written = kept.write({'a': 1});
+    // What a write the app was killed in leaves.
+    final cut = File('${folder.path}/kept.json.tmp')..writeAsStringSync('{');
+    await kept.delete();
+    await written;
+
+    expect(onDisk().existsSync(), isFalse);
+    expect(cut.existsSync(), isFalse);
+    await kept.delete();
+  });
+
   test('no file reads as none, without asking the parser', () async {
     var parsed = false;
     expect(await file().read((json) => parsed = true), isNull);

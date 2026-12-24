@@ -6,6 +6,7 @@ import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/reports_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/time_log.dart';
 import 'package:bookserver/i18n/catalog.dart';
@@ -17,6 +18,7 @@ import 'package:bookserver/ui/home_screen.dart';
 import 'package:bookserver/ui/login_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
 import 'package:bookserver/ui/server_screen.dart';
 import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/update_needed_screen.dart';
@@ -37,6 +39,7 @@ class BookserverApp extends StatefulWidget {
     required this.preferences,
     required this.modules,
     this.timeLog,
+    this.reports,
   });
 
   final CatalogController catalogs;
@@ -50,6 +53,9 @@ class BookserverApp extends StatefulWidget {
 
   /// Null measures no time spent reading.
   final TimeLog? timeLog;
+
+  /// Null offers no reports.
+  final ReportsController? reports;
 
   @override
   State<BookserverApp> createState() => _BookserverAppState();
@@ -74,6 +80,7 @@ class _BookserverAppState extends State<BookserverApp> {
       onResume: () {
         widget.session.tryLocalAgain();
         unawaited(widget.timeLog?.send());
+        unawaited(widget.reports?.sendWaiting());
       },
     );
   }
@@ -102,48 +109,51 @@ class _BookserverAppState extends State<BookserverApp> {
   Widget build(BuildContext context) {
     return TimeLogScope(
       log: widget.timeLog,
-      child: ModulesScope(
-        controller: widget.modules,
-        child: PreferencesScope(
-          controller: widget.preferences,
-          child: AppFrame(
-            catalogs: widget.catalogs,
-            navigatorKey: _navigator,
-            onGenerateTitle: (context) => context.t('app.name'),
-            navigatorObservers: [_watch],
-            builder: (context, navigator) => MiniPlayerFrame(
-              player: widget.audiobooks,
-              watch: _watch,
+      child: ReportsScope(
+        reports: widget.reports,
+        child: ModulesScope(
+          controller: widget.modules,
+          child: PreferencesScope(
+            controller: widget.preferences,
+            child: AppFrame(
+              catalogs: widget.catalogs,
               navigatorKey: _navigator,
-              navigator: navigator!,
-            ),
-            home: ListenableBuilder(
-              listenable: widget.session,
-              builder: (context, _) => switch (widget.session.stage) {
-                NeedsServer() => ServerScreen(session: widget.session),
-                LoggedOut(:final server, :final endedKey, :final noticeKey) =>
-                  LoginScreen(
+              onGenerateTitle: (context) => context.t('app.name'),
+              navigatorObservers: [_watch],
+              builder: (context, navigator) => MiniPlayerFrame(
+                player: widget.audiobooks,
+                watch: _watch,
+                navigatorKey: _navigator,
+                navigator: navigator!,
+              ),
+              home: ListenableBuilder(
+                listenable: widget.session,
+                builder: (context, _) => switch (widget.session.stage) {
+                  NeedsServer() => ServerScreen(session: widget.session),
+                  LoggedOut(:final server, :final endedKey, :final noticeKey) =>
+                    LoginScreen(
+                      session: widget.session,
+                      catalogs: widget.catalogs,
+                      server: server,
+                      endedKey: endedKey,
+                      noticeKey: noticeKey,
+                      downloads: widget.downloads,
+                      mediaServers: widget.mediaServers,
+                    ),
+                  LoggedIn() => HomeScreen(
                     session: widget.session,
                     catalogs: widget.catalogs,
-                    server: server,
-                    endedKey: endedKey,
-                    noticeKey: noticeKey,
+                    account: widget.account,
                     downloads: widget.downloads,
+                    audiobooks: widget.audiobooks,
                     mediaServers: widget.mediaServers,
                   ),
-                LoggedIn() => HomeScreen(
-                  session: widget.session,
-                  catalogs: widget.catalogs,
-                  account: widget.account,
-                  downloads: widget.downloads,
-                  audiobooks: widget.audiobooks,
-                  mediaServers: widget.mediaServers,
-                ),
-                UpdateNeeded(:final problem) => UpdateNeededScreen(
-                  session: widget.session,
-                  problem: problem,
-                ),
-              },
+                  UpdateNeeded(:final problem) => UpdateNeededScreen(
+                    session: widget.session,
+                    problem: problem,
+                  ),
+                },
+              ),
             ),
           ),
         ),

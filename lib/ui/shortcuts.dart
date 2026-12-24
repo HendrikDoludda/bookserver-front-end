@@ -10,6 +10,8 @@ import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/music/playlists_screen.dart';
 import 'package:bookserver/ui/planned_screen.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
+import 'package:bookserver/ui/reports/reports_screen.dart';
 import 'package:bookserver/ui/started_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,18 +21,22 @@ enum Shortcut {
   continueReading,
   planToRead,
   downloads,
-  playlists;
+  playlists,
+  reports;
 
   /// The shortcuts shown, in their order: Continue reading and Plan to read only while books is
-  /// switched on, Playlists only while music is.
+  /// switched on, Playlists only while music is, Reports only while reports are and the app keeps
+  /// them.
   static List<Shortcut> shownIn(BuildContext context) {
     final modules = ModulesScope.of(context);
+    final keepsReports = ReportsScope.read(context) != null;
     return [
       for (final shortcut in values)
         if (switch (shortcut.module) {
-          final module? => modules.isOn(module),
-          null => true,
-        })
+              final module? => modules.isOn(module),
+              null => true,
+            } &&
+            (shortcut != Shortcut.reports || keepsReports))
           shortcut,
     ];
   }
@@ -40,6 +46,7 @@ enum Shortcut {
     Shortcut.continueReading || Shortcut.planToRead => 'books',
     Shortcut.downloads => null,
     Shortcut.playlists => 'music',
+    Shortcut.reports => 'reports',
   };
 
   /// What its card and its entry in the sidebar show.
@@ -48,6 +55,7 @@ enum Shortcut {
     Shortcut.planToRead => Icons.bookmark,
     Shortcut.downloads => Icons.download_for_offline,
     Shortcut.playlists => Icons.queue_music,
+    Shortcut.reports => Icons.description,
   };
 
   /// Its name, which its screen has as its title too.
@@ -56,10 +64,12 @@ enum Shortcut {
     Shortcut.planToRead => context.t('home.plan_to_read'),
     Shortcut.downloads => context.t('home.downloads'),
     Shortcut.playlists => context.t('music.playlists'),
+    Shortcut.reports => context.t('reports.title'),
   };
 
   /// Its screen, with [libraries] in its sidebar.
-  Widget screen({
+  Widget screen(
+    BuildContext context, {
     required SessionController session,
     required CatalogController catalogs,
     required AccountController account,
@@ -96,6 +106,16 @@ enum Shortcut {
       libraries: libraries,
     ),
     Shortcut.playlists => PlaylistsScreen(
+      session: session,
+      catalogs: catalogs,
+      account: account,
+      downloads: downloads,
+      audiobooks: audiobooks,
+      mediaServers: mediaServers,
+      libraries: libraries,
+    ),
+    Shortcut.reports => ReportsScreen(
+      reports: ReportsScope.read(context)!,
       session: session,
       catalogs: catalogs,
       account: account,

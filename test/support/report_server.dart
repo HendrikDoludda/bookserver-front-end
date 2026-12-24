@@ -1,0 +1,462 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'fake_server.dart';
+
+class _Line {
+  _Line(this.id, this.text, this.revision);
+
+  final String id;
+  String text;
+  int revision;
+  var deleted = false;
+}
+
+class _Report {
+  _Report(this.id, this.title, this.updatedAt);
+
+  final int id;
+  String title;
+  int updatedAt;
+
+  /// Deleted lines included.
+  final lines = <_Line>[];
+  final log = <Map<String, Object?>>[];
+  final opIds = <String, int>{};
+  final streams = <StreamController<List<int>>>[];
+
+  int get revision => log.length;
+
+  List<Map<String, Object?>> get shown => [
+    for (final line in lines)
+      if (!line.deleted) {'id': line.id, 'text': line.text},
+  ];
+
+  Map<String, Object?> get entry => {
+    'id': id,
+    'title': title,
+    'created_at': 1800000000,
+    'updated_at': updatedAt,
+  };
+
+  Map<String, Object?> get whole => {
+    ...entry,
+    'revision': revision,
+    'lines': shown,
+  };
+}
+
+/// Stands in for the book server's reports: what comes of two devices' edits is decided as the
+/// server does, and each change goes down every event stream open.
+class ReportServer {
+  final _reports = <int, _Report>{};
+
+  /// Every report request, as `<method> <path>`.
+  final requests = <String>[];
+
+  /// Every batch's edits, in the order sent.
+  final batches = <List<Object?>>[];
+
+  /// While true, nothing answers and the streams break.
+  bool get offline => _offline;
+  var _offline = false;
+  set offline(bool offline) {
+    _offline = offline;
+    if (offline) {
+      for (final report in _reports.values) {
+        for (final stream in [...report.streams]) {
+          if (!stream.isClosed) {
+            stream.addError(http.ClientException('Connection reset by peer'));
+          }
+        }
+        report.streams.clear();
+      }
+    }
+  }
+
+  /// How many of the next batches are taken without their answer arriving.
+  var losesAnswers = 0;
+
+  /// What the next batches answer in place of being taken, as a status and the server's error.
+  (int, String)? refusal;
+
+  /// Whether reports are switched off.
+  var off = false;
+
+  /// The revision the log starts after: what is older is gone.
+  var logStart = 0;
+
+  var _clock = 1800000000;
+
+  int add(String title, [List<String> lines = const []]) {
+    final id = _reports.length + 1;
+    final report = _reports[id] = _Report(id, title, _clock++);
+    if (lines.isNotEmpty) {
+      edit(id, [
+        for (final (i, text) in lines.indexed)
+          {
+            'type': 'insert',
+            'line': 'l${i + 1}',
+            'after': i == 0 ? null : 'l$i',
+            'text': text,
+          },
+      ]);
+    }
+    return report.id;
+  }
+
+  /// Another device's [ops], made on the report as it is.
+  void edit(int id, List<Map<String, Object?>> ops) {
+    final report = _reports[id]!;
+    _apply(report, report.revision, [
+      for (final op in ops) {'id': 'other-${_clock++}', 'op': op},
+    ]);
+  }
+
+  void retitle(int id, String title) {
+    _reports[id]!.title = title;
+    _send(_reports[id]!, 'title', {'title': title});
+  }
+
+  void delete(int id) {
+    final report = _reports.remove(id)!;
+    _send(report, 'deleted', <String, Object?>{});
+    for (final stream in report.streams) {
+      unawaited(stream.close());
+    }
+  }
+
+  /// Forgets the deleted lines, as the server does once its history no longer has them.
+  void forgetDeleted(int id) =>
+      _reports[id]!.lines.removeWhere((line) => line.deleted);
+
+  String titleOf(int id) => _reports[id]!.title;
+
+  String textOf(int id) =>
+      [for (final line in _reports[id]!.shown) line['text']].join('\n');
+
+  bool has(int id) => _reports.containsKey(id);
+
+  /// The event streams the app still listens to.
+  int get openStreams => [
+    for (final report in _reports.values)
+      ...report.streams.where((stream) => stream.hasListener),
+  ].length;
+
+  /// Its answer to [request], or null for a request that isn't for a report.
+  Future<http.Response>? answer(http.Request request) {
+    final path = request.url.path;
+    if (!path.startsWith('/api/v1/reports')) {
+      return null;
+    }
+    requests.add('${request.method} $path');
+    if (_offline) {
+      return Future.error(http.ClientException('Connection refused'));
+    }
+    if (off) {
+      return Future.value(_notFound);
+    }
+    final body = request.body.isEmpty
+        ? const <String, Object?>{}
+        : jsonDecode(request.body) as Map<String, Object?>;
+    final segments = request.url.pathSegments.skip(3).toList();
+    if (segments.isEmpty) {
+      return Future.value(switch (request.method) {
+        'POST' => jsonAnswer(
+          _reports[add(body['title']! as String)]!.whole,
+          201,
+        ),
+        _ => jsonAnswer([
+          for (final report
+              in _reports.values.toList()
+                ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
+            report.entry,
+        ]),
+      });
+    }
+    final report = _reports[int.parse(segments.first)];
+    if (report == null) {
+      return Future.value(_notFound);
+    }
+    switch ((request.method, segments.skip(1).toList())) {
+      case ('GET', []):
+        return Future.value(jsonAnswer(report.whole));
+      case ('PATCH', []):
+        retitle(report.id, body['title']! as String);
+        return Future.value(jsonAnswer(report.entry));
+      case ('DELETE', []):
+        delete(report.id);
+        return Future.value(http.Response('', 204));
+      case ('POST', ['ops']):
+        return _batch(report, body);
+      case ('GET', ['versions']):
+        return Future.value(
+          jsonAnswer([
+            for (var at = report.revision; at > logStart; at--)
+              {'revision': at, 'created_at': 1800000000 + at * 3600},
+          ]),
+        );
+      case ('GET', ['versions', final at]):
+        return Future.value(
+          jsonAnswer({
+            'revision': int.parse(at),
+            'lines': _linesAt(report, int.parse(at)),
+          }),
+        );
+      case ('POST', ['restorations']):
+        _restore(report, body['revision']! as int);
+        return Future.value(jsonAnswer(report.whole));
+      default:
+        return Future.value(_notFound);
+    }
+  }
+
+  /// A report's event stream for [request], or null for any other request.
+  Future<http.StreamedResponse>? streamed(http.Request request) {
+    final segments = request.url.pathSegments;
+    if (segments.length != 5 ||
+        segments[2] != 'reports' ||
+        segments[4] != 'events') {
+      return null;
+    }
+    requests.add('${request.method} ${request.url.path}');
+    if (_offline) {
+      return Future.error(http.ClientException('Connection refused'));
+    }
+    final report = off ? null : _reports[int.parse(segments[3])];
+    final after = int.parse(request.url.queryParameters['after']!);
+    if (report == null || after > report.revision) {
+      return Future.value(
+        http.StreamedResponse(
+          Stream.value(
+            utf8.encode(
+              jsonEncode({
+                'error': report == null ? 'not_found' : 'invalid_request',
+              }),
+            ),
+          ),
+          report == null ? 404 : 400,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+    }
+    final body = StreamController<List<int>>();
+    report.streams.add(body);
+    body.add(_event('title', {'title': report.title}));
+    if (report.revision > after) {
+      body.add(_event('ops', _news(report, after)));
+    }
+    return Future.value(
+      http.StreamedResponse(
+        body.stream,
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      ),
+    );
+  }
+
+  Future<http.Response> _batch(_Report report, Map<String, Object?> body) {
+    batches.add([
+      for (final op in body['ops']! as List) (op as Map<String, Object?>)['op'],
+    ]);
+    if (refusal case (final status, final error)) {
+      return Future.value(jsonAnswer({'error': error}, status));
+    }
+    final basedOn = body['based_on']! as int;
+    if (basedOn > report.revision) {
+      return Future.value(_invalid);
+    }
+    final before = [
+      for (final line in report.lines)
+        (line, line.text, line.revision, line.deleted),
+    ];
+    final (entries, revision) = ([...report.log], report.revision);
+    if (!_apply(report, basedOn, body['ops']! as List<Object?>)) {
+      // All of a batch or nothing.
+      report.lines
+        ..clear()
+        ..addAll([
+          for (final (line, text, revision, deleted) in before)
+            line
+              ..text = text
+              ..revision = revision
+              ..deleted = deleted,
+        ]);
+      report.log
+        ..clear()
+        ..addAll(entries);
+      report.opIds.removeWhere((_, at) => at > revision);
+      return Future.value(_invalid);
+    }
+    if (losesAnswers > 0) {
+      losesAnswers--;
+      return Future.error(http.ClientException('Connection reset by peer'));
+    }
+    return Future.value(jsonAnswer(_news(report, basedOn)));
+  }
+
+  /// As `lines.rs` does; false when an edit names an unknown line.
+  bool _apply(_Report report, int basedOn, List<Object?> ops) {
+    final before = report.revision;
+    final own = <int>{};
+    final lines = report.lines;
+    int find(Object? id) => lines.indexWhere((line) => line.id == id);
+    String? shownFrom(int index) {
+      for (var at = index; at >= 0; at--) {
+        if (!lines[at].deleted) {
+          return lines[at].id;
+        }
+      }
+      return null;
+    }
+
+    for (final sent in ops.cast<Map<String, Object?>>()) {
+      final opId = sent['id']! as String;
+      if (report.opIds[opId] case final known?) {
+        own.add(known);
+        continue;
+      }
+      final op = sent['op']! as Map<String, Object?>;
+      final revision = report.revision + 1;
+      final index = find(op['line']);
+      Map<String, Object?> insert(String id, int after, String text) {
+        lines.insert(after + 1, _Line(id, text, revision));
+        return {
+          'type': 'insert',
+          'line': id,
+          'after': shownFrom(after),
+          'text': text,
+        };
+      }
+
+      final Map<String, Object?> cameOfIt;
+      if (op['type'] == 'insert') {
+        final after = op['after'] == null ? -1 : find(op['after']);
+        if (index >= 0 || (op['after'] != null && after < 0)) {
+          return false;
+        }
+        cameOfIt = insert(op['line']! as String, after, op['text']! as String);
+      } else {
+        if (index < 0) {
+          return false;
+        }
+        final line = lines[index];
+        final clashes = line.revision > basedOn && !own.contains(line.revision);
+        if (op['type'] == 'delete') {
+          if (line.deleted || clashes) {
+            continue;
+          }
+          line
+            ..deleted = true
+            ..revision = revision;
+          cameOfIt = op;
+        } else {
+          final text = op['text']! as String;
+          if (line.deleted) {
+            line
+              ..deleted = false
+              ..text = text
+              ..revision = revision;
+            cameOfIt = {
+              'type': 'insert',
+              'line': line.id,
+              'after': shownFrom(index - 1),
+              'text': text,
+            };
+          } else if (clashes && line.text != text) {
+            cameOfIt = insert('split-$revision', index, text);
+          } else {
+            line
+              ..text = text
+              ..revision = revision;
+            cameOfIt = op;
+          }
+        }
+      }
+      report.log.add(cameOfIt);
+      report.opIds[opId] = revision;
+      own.add(revision);
+    }
+    if (report.revision > before) {
+      report.updatedAt = _clock++;
+      _send(report, 'ops', _news(report, before));
+    }
+    return true;
+  }
+
+  Map<String, Object?> _news(_Report report, int after) => {
+    'revision': report.revision,
+    'ops': [
+      if (after >= logStart)
+        for (var at = after; at < report.revision; at++)
+          {'revision': at + 1, 'op': report.log[at]},
+    ],
+  };
+
+  List<Map<String, Object?>> _linesAt(_Report report, int revision) {
+    final lines = <Map<String, Object?>>[];
+    int find(Object? id) => lines.indexWhere((line) => line['id'] == id);
+    for (final op in report.log.take(revision)) {
+      switch (op['type']) {
+        case 'insert':
+          lines.insert(find(op['after']) + 1, {
+            'id': op['line'],
+            'text': op['text'],
+          });
+        case 'edit':
+          lines[find(op['line'])]['text'] = op['text'];
+        case 'delete':
+          lines.removeAt(find(op['line']));
+      }
+    }
+    return lines;
+  }
+
+  void _restore(_Report report, int revision) {
+    final target = {
+      for (final line in _linesAt(report, revision))
+        line['id']: line['text']! as String,
+    };
+    edit(report.id, [
+      for (final line in report.lines)
+        if (target[line.id] case final text?)
+          if (line.deleted || line.text != text)
+            {'type': 'edit', 'line': line.id, 'text': text}
+          else
+            ...const []
+        else if (!line.deleted)
+          {'type': 'delete', 'line': line.id},
+    ]);
+  }
+
+  void _send(_Report report, String name, Object? data) {
+    for (final stream in report.streams) {
+      if (!stream.isClosed) {
+        stream.add(_event(name, data));
+      }
+    }
+  }
+
+  static List<int> _event(String name, Object? data) =>
+      utf8.encode('event: $name\ndata: ${jsonEncode(data)}\n\n');
+
+  static final _notFound = jsonAnswer({'error': 'not_found'}, 404);
+  static final _invalid = jsonAnswer({'error': 'invalid_request'}, 400);
+}
+
+/// A book server with [reports]; [others] answers the paths of everything else, and nothing does
+/// while the reports are offline.
+FakeServer bookServerWith(
+  ReportServer reports,
+  http.Response Function(String path) others,
+) => FakeServer((request) async {
+  if (reports.offline) {
+    throw http.ClientException('Connection refused');
+  }
+  if (request.url.path == '/api/v1/server') {
+    return serverInfoAnswer();
+  }
+  return await reports.answer(request) ?? others(request.url.path);
+}, streamed: reports.streamed);

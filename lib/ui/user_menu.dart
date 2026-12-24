@@ -6,13 +6,15 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/manage_screen.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:bookserver/ui/statistics_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The signed-in user's menu, at the top right of the browse screens and the web page's Manage:
 /// Settings, Statistics, Manage for an admin where it [offersManage], and Sign out — which, while the account
-/// has books downloaded or media servers added, asks first and deletes them.
+/// has books downloaded, media servers added or changes to reports waiting, asks first and deletes
+/// them.
 class UserMenu extends StatelessWidget {
   const UserMenu({
     super.key,
@@ -96,21 +98,24 @@ class UserMenu extends StatelessWidget {
     );
   }
 
-  /// Signs out at once, or — while the account has books downloaded or media servers added —
-  /// after asking: signs out of the media servers and deletes them, sends the places waiting on
-  /// the device and deletes the downloads.
+  /// Signs out at once, or — while the account has books downloaded, media servers added or
+  /// changes to reports waiting — after asking: signs out of the media servers and deletes them,
+  /// sends the places and changes waiting on the device and deletes the downloads and reports.
   Future<void> _signOut(BuildContext context) async {
     final downloads = this.downloads;
     final mediaServers = this.mediaServers;
+    final reports = ReportsScope.read(context);
     final downloaded = downloads?.count ?? 0;
     final added = mediaServers?.servers.length ?? 0;
-    if ((downloaded > 0 || added > 0) &&
+    final unsent = reports?.waitingCount ?? 0;
+    if ((downloaded > 0 || added > 0 || unsent > 0) &&
         !await confirmDeleteCounts(
           context,
           titleKey: 'menu.sign_out_title',
           counts: [
             ('menu.sign_out_downloads', downloaded),
             ('menu.sign_out_media', added),
+            ('menu.sign_out_reports', unsent),
           ],
           explanationKey: 'menu.sign_out_explanation',
           confirmKey: 'menu.sign_out',
@@ -119,11 +124,10 @@ class UserMenu extends StatelessWidget {
     }
     // Gone from the device at once; the media servers are told while the book server is.
     final mediaGone = mediaServers?.signOutAll();
-    if (downloads != null && downloaded > 0) {
-      await downloads.signOut();
-    } else {
-      await session.logOut();
-    }
+    final signOut = downloads != null && downloaded > 0
+        ? downloads.signOut
+        : session.logOut;
+    await (reports?.signOutWith(signOut) ?? signOut());
     await mediaGone;
   }
 }

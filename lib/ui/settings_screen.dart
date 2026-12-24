@@ -20,6 +20,7 @@ import 'package:bookserver/ui/media/media_servers_section.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/two_factor_setup_screen.dart';
@@ -337,8 +338,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final downloads = widget.downloads;
     final mediaServers = widget.mediaServers;
     final timeLog = TimeLogScope.read(context);
+    final reports = ReportsScope.read(context);
     final count = await downloads?.countOn(server) ?? 0;
     final added = mediaServers?.servers.length ?? 0;
+    final unsent = reports?.waitingCount ?? 0;
     if (!mounted) {
       return;
     }
@@ -352,6 +355,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ? context.t('settings.change_public_explanation')
               : context.plural('settings.change_public_downloads', count),
           if (added > 0) context.plural('settings.change_public_media', added),
+          if (unsent > 0)
+            context.plural('settings.change_public_reports', unsent),
         ].join(' '),
         hintKey: 'server.address_hint',
         current: server.toString(),
@@ -372,6 +377,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final mediaGone = mediaServers?.signOutAll();
     // Kept under the old address, what still waits would never be sent.
     await timeLog?.send();
+    await reports?.sendWaiting();
+    await reports?.deleteServer(server);
     if (downloads != null) {
       // Reading places still waiting go while the old address leads to the server.
       await downloads.sendWaiting();

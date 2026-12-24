@@ -4,97 +4,23 @@ import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Asks under [title] for a playlist's name, [name] typed already, and saves it through [save]; a
-/// refusal says why under the field and keeps what was typed. Answers what [save] answered; null
-/// when cancelled.
+/// Asks under [title] for a playlist's name, as [askName] does.
 Future<T?> askPlaylistName<T extends Object>(
   BuildContext context, {
   required String title,
   required Future<T> Function(String name) save,
   String name = '',
-}) => showDialog<T>(
-  context: context,
-  builder: (context) => _NameDialog<T>(title: title, name: name, save: save),
+}) => askName(
+  context,
+  title: title,
+  labelKey: 'music.playlist_name',
+  save: save,
+  name: name,
 );
-
-class _NameDialog<T extends Object> extends StatefulWidget {
-  const _NameDialog({
-    required this.title,
-    required this.name,
-    required this.save,
-  });
-
-  final String title;
-  final String name;
-  final Future<T> Function(String name) save;
-
-  @override
-  State<_NameDialog<T>> createState() => _NameDialogState<T>();
-}
-
-class _NameDialogState<T extends Object> extends State<_NameDialog<T>> {
-  late final _name = TextEditingController(text: widget.name)
-    ..addListener(() => setState(() => _refusal = null));
-  String? _refusal;
-  var _saving = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  bool get _canSave => !_saving && _name.text.trim().isNotEmpty;
-
-  Future<void> _submit() async {
-    if (!_canSave) {
-      return;
-    }
-    setState(() => _saving = true);
-    final catalog = CatalogScope.of(context);
-    try {
-      final saved = await widget.save(_name.text.trim());
-      if (mounted) {
-        Navigator.of(context).pop(saved);
-      }
-    } on Exception catch (error) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _refusal = catalog.text(errorTextKey(error, catalog));
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(
-      controller: _name,
-      autofocus: true,
-      textInputAction: TextInputAction.done,
-      decoration: InputDecoration(
-        labelText: context.t('music.playlist_name'),
-        errorText: _refusal,
-      ),
-      onSubmitted: (_) => unawaited(_submit()),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(context.t('manage.cancel')),
-      ),
-      FilledButton(
-        onPressed: _canSave ? () => unawaited(_submit()) : null,
-        child: Text(context.t('manage.save')),
-      ),
-    ],
-  );
-}
 
 /// Asks which of the user's playlists [tracks] go to — or a new one, named here — and puts them at
 /// its end; says where they went, or why they didn't.

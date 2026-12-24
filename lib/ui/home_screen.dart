@@ -8,6 +8,7 @@ import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/reports_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -22,6 +23,9 @@ import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/modules_scope.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
+import 'package:bookserver/ui/reports/reports_screen.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
@@ -33,8 +37,8 @@ import 'package:material_ui/material_ui.dart';
 /// The first screen once signed in: the shortcuts — such as the books the user is in the middle
 /// of — then the server's libraries, each showing how much of it the user has read, and a search
 /// across them. A long press on a library offers the user's reading mode for its series, and an
-/// admin to edit it. When the libraries don't load, the books downloaded to the device stay in
-/// reach, under why and Reload. The account's media servers follow, a section each, whatever
+/// admin to edit it. When the libraries don't load, the books downloaded to the device and the
+/// reports kept on it stay in reach, under why and Reload. The account's media servers follow, a section each, whatever
 /// became of the book server's libraries.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -91,15 +95,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Why the libraries didn't load and [reload], above the Downloads card while the account has
-  /// books downloaded, and above the media servers' sections.
+  /// books downloaded, Reports while the device keeps any, and the media servers' sections.
   Widget _offline(BuildContext context, String text, Widget reload) =>
       ListenableBuilder(
         listenable: Listenable.merge([widget.downloads, widget.mediaServers]),
         builder: (context, _) {
           final color = Theme.of(context).colorScheme.error;
-          final downloaded = !widget.downloads.isEmpty;
+          final reports = ReportsScope.read(context);
+          final cards = [
+            if (!widget.downloads.isEmpty) _downloadsCard(context),
+            if (reports != null &&
+                reports.keepsAny &&
+                ModulesScope.of(context).isOn('reports'))
+              _reportsCard(context, reports),
+          ];
           final withMedia = widget.mediaServers.servers.isNotEmpty;
-          if (!downloaded && !withMedia) {
+          if (cards.isEmpty && !withMedia) {
             return Notice(text: text, color: color, action: reload);
           }
           final failure = Column(
@@ -116,8 +127,8 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!withMedia) {
             return CoverGrid(
               header: failure,
-              itemCount: 1,
-              itemBuilder: (context, _) => _downloadsCard(context),
+              itemCount: cards.length,
+              itemBuilder: (context, index) => cards[index],
             );
           }
           final padding = coverPagePadding(context);
@@ -126,12 +137,12 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: padding.copyWith(bottom: 0),
               sliver: SliverToBoxAdapter(child: failure),
             ),
-            if (downloaded)
+            if (cards.isNotEmpty)
               SliverPadding(
                 padding: padding.copyWith(top: Spacing.large, bottom: 0),
                 sliver: SliverCoverGrid(
-                  itemCount: 1,
-                  itemBuilder: (context, _) => _downloadsCard(context),
+                  itemCount: cards.length,
+                  itemBuilder: (context, index) => cards[index],
                 ),
               ),
           ]);
@@ -153,6 +164,23 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  Widget _reportsCard(BuildContext context, ReportsController reports) =>
+      CoverCard(
+        cover: ShortcutCover(icon: Shortcut.reports.icon),
+        name: Shortcut.reports.title(context),
+        onTap: () => _open(
+          ReportsScreen(
+            reports: reports,
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
+            mediaServers: widget.mediaServers,
+          ),
+        ),
+      );
+
   /// The libraries as a page of their own, [libraries] the book server's: the shortcuts and its
   /// libraries' cards, or the text that it has none; the media servers' sections after them.
   Widget _libraries(BuildContext context, List<Library> libraries) =>
@@ -160,15 +188,25 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: widget.mediaServers,
         builder: (context, _) {
           final withMedia = widget.mediaServers.servers.isNotEmpty;
+          final shortcuts = Shortcut.shownIn(context);
+          // The one shortcut that needs no library.
+          final onlyReports =
+              libraries.isEmpty && shortcuts.contains(Shortcut.reports);
           final count = libraries.isEmpty
-              ? 0
-              : Shortcut.shownIn(context).length + libraries.length;
-          Widget card(BuildContext context, int index) =>
-              _card(context, libraries, index);
+              ? (onlyReports ? 1 : 0)
+              : shortcuts.length + libraries.length;
+          Widget card(BuildContext context, int index) => onlyReports
+              ? _reportsCard(context, ReportsScope.read(context)!)
+              : _card(context, libraries, index);
+          final empty = Text(
+            context.t('home.empty'),
+            textAlign: TextAlign.center,
+          );
           if (!withMedia) {
-            return libraries.isEmpty
+            return count == 0
                 ? Notice(text: context.t('home.empty'))
                 : CoverGrid(
+                    header: libraries.isEmpty ? empty : null,
                     itemCount: count,
                     withDetail: true,
                     itemBuilder: card,
@@ -176,21 +214,20 @@ class _HomeScreenState extends State<HomeScreen> {
           }
           final padding = coverPagePadding(context);
           return _withMediaSections(context, [
-            SliverPadding(
-              padding: padding.copyWith(bottom: 0),
-              sliver: libraries.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Text(
-                        context.t('home.empty'),
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  : SliverCoverGrid(
-                      itemCount: count,
-                      withDetail: true,
-                      itemBuilder: card,
-                    ),
-            ),
+            if (libraries.isEmpty)
+              SliverPadding(
+                padding: padding.copyWith(bottom: 0),
+                sliver: SliverToBoxAdapter(child: empty),
+              ),
+            if (count > 0)
+              SliverPadding(
+                padding: padding.copyWith(bottom: 0),
+                sliver: SliverCoverGrid(
+                  itemCount: count,
+                  withDetail: true,
+                  itemBuilder: card,
+                ),
+              ),
           ]);
         },
       );
@@ -205,6 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
         name: shortcut.title(context),
         onTap: () => _open(
           shortcut.screen(
+            context,
             session: widget.session,
             catalogs: widget.catalogs,
             account: widget.account,

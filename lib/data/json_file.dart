@@ -35,12 +35,22 @@ class JsonFile {
   }
 
   /// Replaces the file with [json]. A failed write throws, and keeps the next one from failing.
-  Future<void> write(Object? json) {
-    final written = _writing
-        .then((_) {}, onError: (_) {})
-        .then((_) => _write(json));
-    _writing = written;
-    return written;
+  Future<void> write(Object? json) => _inTurn(() => _write(json));
+
+  /// Deletes the file, after the writes asked before, and what a write cut short left of it.
+  Future<void> delete() => _inTurn(() async {
+    final path = '${(await _folder()).path}/$name';
+    for (final file in [File(path), File('$path.tmp')]) {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
+  });
+
+  Future<void> _inTurn(Future<void> Function() step) {
+    final done = _writing.then((_) {}, onError: (_) {}).then((_) => step());
+    _writing = done;
+    return done;
   }
 
   Future<void> _write(Object? json) async {

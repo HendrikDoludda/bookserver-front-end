@@ -19,6 +19,7 @@ import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/media/plex.dart';
 import 'package:bookserver/data/modules_controller.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/reports_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_store.dart';
 import 'package:bookserver/data/time_log.dart';
@@ -72,6 +73,8 @@ Future<void> main() async {
   await preferences.load();
   final timeLog = TimeLog(session: session, account: account);
   await timeLog.load();
+  final reports = ReportsController(session: session, account: account);
+  await reports.load();
   final audiobooks = AudiobookPlayer(
     session: session,
     engine: MediaKitAudioEngine(),
@@ -92,6 +95,7 @@ Future<void> main() async {
       preferences: preferences,
       modules: modules,
       timeLog: timeLog,
+      reports: reports,
     ),
   );
 }

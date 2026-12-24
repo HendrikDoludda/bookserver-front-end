@@ -209,6 +209,7 @@ class LibrarySidebar extends StatelessWidget {
     _show(
       context,
       shortcut.screen(
+        context,
         session: session,
         catalogs: catalogs,
         account: account,

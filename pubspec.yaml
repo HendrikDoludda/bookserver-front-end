@@ -59,6 +59,7 @@ dependencies:
   audio_service_mpris: ^0.2.1
   audio_session: ^0.2.4
   wakelock_plus: ^1.8.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:

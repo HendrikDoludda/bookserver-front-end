@@ -1,0 +1,558 @@
+import 'dart:io';
+
+import 'package:bookserver/data/session.dart';
+import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/reports/report_preview.dart';
+import 'package:bookserver/ui/reports/report_screen.dart';
+import 'package:bookserver/ui/settings_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/fake_routes.dart';
+import '../../support/fake_server.dart';
+import '../../support/memory_session_store.dart';
+import '../../support/report_server.dart';
+import '../../support/screens.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Catalog english;
+  setUpAll(() async {
+    english = await Catalog.loadBuiltInEnglish();
+  });
+
+  late Directory folder;
+  late ReportServer reports;
+  late List<Object?> libraries;
+  setUp(() {
+    folder = Directory.systemTemp.createTempSync('report_screens');
+    reports = ReportServer();
+    libraries = [
+      {'id': 3, 'name': 'Manga', 'series_count': 1},
+    ];
+  });
+  tearDown(() => folder.deleteSync(recursive: true));
+
+  FakeServer server() => bookServerWith(
+    reports,
+    (path) => switch (path) {
+      '/api/v1/libraries' => jsonAnswer(libraries),
+      '/api/v1/account' => jsonAnswer({
+        'id': 1,
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'email_verified': true,
+        'role': 'member',
+        'created_at': 1700000000,
+        'last_login': null,
+      }),
+      '/api/v1/modules' => jsonAnswer([
+        {'name': 'books', 'enabled': true},
+        {'name': 'reports', 'enabled': !reports.off},
+      ]),
+      // What Settings loads before it shows anything.
+      '/api/v1/locales' => jsonAnswer(const <Object?>[]),
+      '/api/v1/locales/en/translations' => jsonAnswer(
+        const <String, Object?>{},
+      ),
+      '/api/v1/account/settings' => jsonAnswer({'locale': null}),
+      '/api/v1/account/totp' => jsonAnswer({
+        'enabled': false,
+        'recovery_codes_left': 0,
+      }),
+      '/api/v1/auth/logout' => http.Response('', 204),
+      _ => notFound(),
+    },
+  );
+
+  /// Lets files and answers come until [done]; the screens' animations finish then.
+  Future<void> until(WidgetTester tester, bool Function() done) async {
+    await runFilesUntil(tester, done);
+    expect(done(), isTrue, reason: 'it never came to that');
+    await finishTransition(tester);
+  }
+
+  /// Long enough for files and answers to have come if they were to.
+  Future<void> pause(WidgetTester tester) async {
+    final waited = Stopwatch()..start();
+    await runFilesUntil(tester, () => waited.elapsedMilliseconds > 100);
+    await finishTransition(tester);
+  }
+
+  bool shows(String key) => find.text(english.text(key)).evaluate().isNotEmpty;
+
+  /// Starts the app; [atHome], it reaches the server at its local address.
+  Future<void> start(
+    WidgetTester tester, {
+    bool followModules = false,
+    bool atHome = false,
+  }) async {
+    final store = signedInStore();
+    if (atHome) {
+      store.connection = store.connection!.withLocal(
+        Uri.parse('https://192.168.1.20:8080'),
+      );
+    }
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: store,
+      server: server(),
+      routes: atHome ? (FakeRoutes()..usesLocal = true) : null,
+      followAccount: true,
+      followModules: followModules,
+      reportsRoot: folder,
+    );
+    await finishTransition(tester);
+  }
+
+  Future<void> openReports(WidgetTester tester) async {
+    await tester.ensureVisible(cardNamed(english.text('reports.title')));
+    await tester.tap(cardNamed(english.text('reports.title')));
+    await finishTransition(tester);
+  }
+
+  /// Opens the report titled [title] from Home, ready to be written in.
+  Future<void> open(WidgetTester tester, String title) async {
+    await openReports(tester);
+    await until(tester, () => find.text(title).evaluate().isNotEmpty);
+    await tester.tap(find.text(title));
+    await finishTransition(tester);
+    await until(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+  }
+
+  /// Leaves every screen over Home, so that nothing of a report outlives the test.
+  Future<void> leave(WidgetTester tester) async {
+    while (find.byType(BackButton).evaluate().isNotEmpty) {
+      await tester.tap(find.byType(BackButton).last);
+      await finishTransition(tester);
+    }
+    await runFilesUntil(tester, () => reports.openStreams == 0);
+    await pause(tester);
+    await tester.pump(const Duration(minutes: 1));
+  }
+
+  Future<void> chooseInMenu(WidgetTester tester, String key) async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ReportScreen),
+        matching: find.byTooltip(english.text('player.more')),
+      ),
+    );
+    await finishTransition(tester);
+    await tester.tap(find.text(english.text(key)));
+    await finishTransition(tester);
+  }
+
+  TextEditingController field(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).controller!;
+
+  testWidgets('a new report opens to be written in, and is saved by itself', (
+    tester,
+  ) async {
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => shows('reports.empty'));
+
+    await tester.tap(find.byTooltip(english.text('reports.new')));
+    await finishTransition(tester);
+    await tester.enterText(find.byType(TextField), 'Trip');
+    await tester.pump();
+    await tester.tap(find.text(english.text('manage.save')));
+    await until(tester, () => shows('reports.hint'));
+    expect(find.widgetWithText(AppBar, 'Trip'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'one\ntwo');
+    await tester.pump();
+    expect(shows('reports.saving'), isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await until(tester, () => shows('reports.saved'));
+    expect(reports.textOf(1), 'one\ntwo');
+
+    await tester.tap(find.byType(BackButton));
+    await finishTransition(tester);
+    expect(find.widgetWithText(ListTile, 'Trip'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('what is typed last goes out as the report closes', (
+    tester,
+  ) async {
+    reports.add('Trip', ['one']);
+    await start(tester);
+    await open(tester, 'Trip');
+
+    await tester.enterText(find.byType(TextField), 'one!');
+    await tester.pump();
+    await tester.tap(find.byType(BackButton));
+    await finishTransition(tester);
+    await until(tester, () => reports.textOf(1) == 'one!');
+    await leave(tester);
+  });
+
+  testWidgets("another device's edit comes in, the cursor stays by its word", (
+    tester,
+  ) async {
+    reports.add('Trip', ['one', 'two']);
+    await start(tester);
+    await open(tester, 'Trip');
+    await until(tester, () => reports.openStreams == 1);
+    field(tester).selection = const TextSelection(
+      baseOffset: 4,
+      extentOffset: 7,
+    );
+
+    reports.edit(1, [
+      {'type': 'insert', 'line': 'x', 'after': null, 'text': 'zero'},
+    ]);
+    await until(tester, () => field(tester).text == 'zero\none\ntwo');
+
+    expect(field(tester).selection.textInside(field(tester).text), 'two');
+    expect(reports.batches, isEmpty);
+    await leave(tester);
+  });
+
+  testWidgets('an edit waits while an input method composes', (tester) async {
+    reports.add('Trip', ['one', 'two']);
+    await start(tester);
+    await open(tester, 'Trip');
+    await until(tester, () => reports.openStreams == 1);
+
+    field(tester).value = const TextEditingValue(
+      text: 'oneに\ntwo',
+      selection: TextSelection.collapsed(offset: 4),
+      composing: TextRange(start: 3, end: 4),
+    );
+    reports.edit(1, [
+      {'type': 'edit', 'line': 'l2', 'text': 'theirs'},
+    ]);
+    await pause(tester);
+    expect(field(tester).text, 'oneに\ntwo');
+
+    field(tester).value = const TextEditingValue(
+      text: 'one日\ntwo',
+      selection: TextSelection.collapsed(offset: 4),
+    );
+    await until(tester, () => field(tester).text == 'one日\ntheirs');
+    await tester.pump(const Duration(seconds: 3));
+    await until(tester, () => reports.textOf(1) == 'one日\ntheirs');
+    await leave(tester);
+  });
+
+  testWidgets('a pasted Windows text is saved with its lines', (tester) async {
+    reports.add('Trip');
+    await start(tester);
+    await open(tester, 'Trip');
+
+    await tester.enterText(find.byType(TextField), 'one\r\ntwo\rthree');
+    await tester.pump(const Duration(seconds: 3));
+    await until(tester, () => reports.textOf(1) == 'one\ntwo\nthree');
+
+    expect(field(tester).text, 'one\ntwo\nthree');
+    await leave(tester);
+  });
+
+  testWidgets(
+    'without a connection, a kept report opens from Home and is sent later',
+    (tester) async {
+      reports.add('Trip', ['one']);
+      await start(tester);
+      await open(tester, 'Trip');
+      await leave(tester);
+      await tester.pumpWidget(const SizedBox());
+
+      reports.offline = true;
+      await start(tester);
+      expect(shows('connection.unreachable'), isTrue);
+      await open(tester, 'Trip');
+      await tester.enterText(find.byType(TextField), 'one\noffline');
+      await tester.pump(const Duration(seconds: 3));
+      await until(tester, () => shows('reports.problem_offline'));
+
+      reports.offline = false;
+      await tester.pump(const Duration(seconds: 31));
+      await until(tester, () => shows('reports.saved'));
+      expect(reports.textOf(1), 'one\noffline');
+      await leave(tester);
+    },
+  );
+
+  testWidgets('a report never opened says why it does not open offline', (
+    tester,
+  ) async {
+    reports.add('Trip', ['one']);
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => find.text('Trip').evaluate().isNotEmpty);
+    reports.offline = true;
+    await tester.tap(find.text('Trip'));
+    await finishTransition(tester);
+    await until(tester, () => shows('connection.unreachable'));
+
+    reports.offline = false;
+    await tester.tap(find.text(english.text('browse.reload')));
+    await until(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+    expect(field(tester).text, 'one');
+    await leave(tester);
+  });
+
+  testWidgets('renames and deletes a report', (tester) async {
+    reports.add('Trip', ['one']);
+    await start(tester);
+    await open(tester, 'Trip');
+
+    await chooseInMenu(tester, 'reports.rename');
+    await tester.enterText(find.byType(TextField).last, 'Journey');
+    await tester.pump();
+    await tester.tap(find.text(english.text('manage.save')));
+    await until(
+      tester,
+      () => find.widgetWithText(AppBar, 'Journey').evaluate().isNotEmpty,
+    );
+    await pause(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(reports.titleOf(1), 'Journey');
+
+    await chooseInMenu(tester, 'reports.delete');
+    expect(
+      find.text(english.text('reports.delete_question', {'name': 'Journey'})),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(english.text('manage.delete')));
+    await until(tester, () => shows('reports.empty'));
+    expect(reports.has(1), isFalse);
+    await leave(tester);
+  });
+
+  testWidgets('a report deleted elsewhere can only be read', (tester) async {
+    reports.add('Trip', ['one']);
+    await start(tester);
+    await open(tester, 'Trip');
+    await until(tester, () => reports.openStreams == 1);
+
+    reports.delete(1);
+    await until(tester, () => shows('reports.problem_deleted'));
+
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+    expect(field(tester).text, 'one');
+    await leave(tester);
+  });
+
+  testWidgets('restores a version from the history', (tester) async {
+    reports.add('Trip', ['one']);
+    reports.edit(1, [
+      {'type': 'edit', 'line': 'l1', 'text': 'changed'},
+    ]);
+    await start(tester);
+    await open(tester, 'Trip');
+
+    await chooseInMenu(tester, 'reports.history');
+    await until(
+      tester,
+      () => find.byIcon(Icons.history).evaluate().length == 2,
+    );
+    await tester.tap(find.byIcon(Icons.history).last);
+    await finishTransition(tester);
+    await until(tester, () => find.byType(ReportPreview).evaluate().isNotEmpty);
+    expect(find.textContaining('one', findRichText: true), findsOneWidget);
+    await tester.tap(find.byTooltip(english.text('reports.restore')));
+    await finishTransition(tester);
+    await tester.tap(find.text(english.text('reports.restore')));
+    await until(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+
+    expect(field(tester).text, 'one');
+    expect(reports.textOf(1), 'one');
+    await leave(tester);
+  });
+
+  testWidgets('the preview shows the Markdown, and Edit the text again', (
+    tester,
+  ) async {
+    reports.add('Trip', ['# Heading', '', 'Some **bold** text']);
+    await start(tester);
+    await open(tester, 'Trip');
+
+    await tester.tap(find.byTooltip(english.text('reports.preview')));
+    await tester.pump();
+    expect(find.text('Heading', findRichText: true), findsOneWidget);
+    expect(find.text('Some bold text', findRichText: true), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.tap(find.byTooltip(english.text('reports.edit')));
+    await tester.pump();
+    expect(field(tester).text, '# Heading\n\nSome **bold** text');
+    await leave(tester);
+  });
+
+  testWidgets('signing out warns of changes the server lacks', (tester) async {
+    reports.add('Trip', ['one']);
+    await start(tester);
+    await open(tester, 'Trip');
+    reports.offline = true;
+    await tester.enterText(find.byType(TextField), 'lost');
+    await tester.pump(const Duration(seconds: 3));
+    await until(tester, () => shows('reports.problem_offline'));
+    await leave(tester);
+
+    await chooseInUserMenu(tester, english, 'menu.sign_out');
+    await finishTransition(tester);
+    expect(
+      find.text(english.text('menu.sign_out_reports.one', {'count': 1})),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(english.text('menu.sign_out')),
+      ),
+    );
+    final copies = Directory('${folder.path}/reports/copies');
+    await until(tester, () => copies.listSync().isEmpty);
+    expect(shows('login.sign_in'), isTrue);
+  });
+
+  group('with changes the server lacks,', () {
+    /// Starts the app, writes into a report without a connection and leaves it.
+    Future<void> startWaiting(
+      WidgetTester tester, {
+      bool atHome = false,
+    }) async {
+      reports.add('Trip', ['one']);
+      await start(tester, atHome: atHome);
+      await open(tester, 'Trip');
+      reports.offline = true;
+      await tester.enterText(find.byType(TextField), 'waits');
+      await tester.pump(const Duration(seconds: 3));
+      await until(tester, () => shows('reports.problem_offline'));
+      await leave(tester);
+    }
+
+    testWidgets('changing the address says so, and sends them first', (
+      tester,
+    ) async {
+      await startWaiting(tester, atHome: true);
+      reports
+        ..refusal = (503, 'unavailable')
+        ..offline = false;
+      await chooseInUserMenu(tester, english, 'menu.settings');
+      final address = find.ancestor(
+        of: find.text(english.text('server.address_label')),
+        matching: find.byType(ListTile),
+      );
+      await pause(tester);
+      await tester.scrollUntilVisible(
+        address,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(address);
+      await finishTransition(tester);
+      await tester.tap(address);
+      await pause(tester);
+      expect(
+        find.textContaining(
+          english.plural('settings.change_public_reports', 1),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        'https://new.example.ts.net',
+      );
+      await tester.pump();
+      reports.refusal = null;
+      await tester.tap(find.text(english.text('settings.change_public')));
+      final copies = Directory('${folder.path}/reports/copies');
+      await until(
+        tester,
+        () => shows('login.sign_in') && copies.listSync().isEmpty,
+      );
+      expect(reports.textOf(1), 'waits');
+    });
+
+    testWidgets('changing the server from the login screen asks first', (
+      tester,
+    ) async {
+      await startWaiting(tester);
+      await tester.pumpWidget(const SizedBox());
+      // The session ended meanwhile, which leaves what waits on the device.
+      await pumpApp(
+        tester,
+        catalog: english,
+        store: MemorySessionStore()
+          ..connection = StoredConnection(server: testOrigin),
+        server: server(),
+        reportsRoot: folder,
+      );
+      await finishTransition(tester);
+
+      await tester.tap(find.text(english.text('login.change_server')));
+      await pause(tester);
+      expect(
+        find.text(english.plural('login.change_server_reports', 1)),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(english.text('login.change_server')),
+        ),
+      );
+      final copies = Directory('${folder.path}/reports/copies');
+      await until(tester, () => copies.listSync().isEmpty);
+    });
+  });
+
+  testWidgets('Home offers Reports without any library, unless switched off', (
+    tester,
+  ) async {
+    libraries = [];
+    await start(tester, followModules: true);
+    expect(shows('home.empty'), isTrue);
+    expect(cardNamed(english.text('reports.title')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    reports.off = true;
+    await start(tester, followModules: true);
+    expect(shows('home.empty'), isTrue);
+    expect(cardNamed(english.text('reports.title')), findsNothing);
+  });
+
+  testWidgets('the preview opens web links and loads no picture', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await pumpScreen(
+      tester,
+      catalog: english,
+      screen: Scaffold(
+        body: ReportPreview(
+          text:
+              '[site](https://example.com/a)\n\n[file](file:///etc/passwd)\n\n'
+              '[script](javascript:alert)\n\n![view](https://example.com/x.png)',
+          openLink: (link) async {
+            opened.add(link);
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (final name in ['site', 'file', 'script']) {
+      await tester.tapOnText(find.textRange.ofSubstring(name));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    expect(opened, [Uri.parse('https://example.com/a')]);
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('view', findRichText: true), findsOneWidget);
+  });
+}
