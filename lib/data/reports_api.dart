@@ -4,19 +4,48 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/event_stream.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/workbook.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// What the server says of a report besides its text.
 typedef ReportState = ({String title, String? file, bool fileFailed});
 
-/// What a report's file is: a Markdown text, or a Word document, which lives in its file alone.
+/// What a report's file is: a Markdown text, or a Word or Excel file, which lives in its file alone.
 enum ReportKind {
   markdown,
-  word;
+  word,
+  excel;
 
   /// A server from before Word documents says nothing.
-  static ReportKind fromJson(Object? json) =>
-      json == word.name ? word : markdown;
+  static ReportKind fromJson(Object? json) => switch (json) {
+    'word' => word,
+    'excel' => excel,
+    _ => markdown,
+  };
+}
+
+/// Why a Word or Excel file can only be read.
+enum DocumentReadOnly {
+  signed,
+  protected,
+  strict;
+
+  /// Null for a document that can be saved; a reason this app doesn't know counts as
+  /// [DocumentReadOnly.protected].
+  static DocumentReadOnly? fromJson(Object? json) => switch (json) {
+    null => null,
+    'signed' => signed,
+    'strict' => strict,
+    _ => protected,
+  };
+}
+
+/// A report that lives in its file alone, as it was opened.
+abstract interface class OfficeDocument {
+  ReportSummary get summary;
+
+  /// Null when it can be saved.
+  DocumentReadOnly? get readOnly;
 }
 
 /// A report as its library's list has it.
@@ -274,6 +303,43 @@ class ReportsApi {
       body: {
         'based_on': basedOn,
         'blocks': [for (final block in blocks) block.toJson()],
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// The Excel file [id] with one [sheet], the first when null, its numbers written as in [language].
+  Future<Workbook> workbook(
+    String sessionToken,
+    int id, {
+    int? sheet,
+    required String language,
+  }) async => Workbook.fromJson(
+    await _client.getJson(
+      Uri(
+        path: '$_path/$id/workbook',
+        queryParameters: {'sheet': ?sheet?.toString(), 'language': language},
+      ).toString(),
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Puts [changes] into the Excel file [id], opened at [basedOn]; answers it with [sheet].
+  Future<Workbook> saveWorkbook(
+    String sessionToken,
+    int id, {
+    required int basedOn,
+    required List<CellChange> changes,
+    required int sheet,
+    required String language,
+  }) async => Workbook.fromJson(
+    await _client.putJson(
+      '$_path/$id/workbook',
+      body: {
+        'based_on': basedOn,
+        'changes': [for (final change in changes) change.toJson()],
+        'sheet': sheet,
+        'language': language,
       },
       bearer: sessionToken,
     ),

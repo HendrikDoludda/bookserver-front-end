@@ -1,24 +1,8 @@
 import 'package:bookserver/data/reports_api.dart';
 import 'package:flutter/foundation.dart';
 
-/// Why a Word document can only be read.
-enum WordReadOnly {
-  signed,
-  protected,
-  strict;
-
-  /// Null for a document that can be saved; a reason this app doesn't know counts as
-  /// [WordReadOnly.protected].
-  static WordReadOnly? fromJson(Object? json) => switch (json) {
-    null => null,
-    'signed' => signed,
-    'strict' => strict,
-    _ => protected,
-  };
-}
-
 /// A Word document as its file was at [revision].
-class WordDocument {
+class WordDocument implements OfficeDocument {
   const WordDocument({
     required this.summary,
     required this.revision,
@@ -26,9 +10,11 @@ class WordDocument {
     required this.blocks,
   });
 
+  @override
   final ReportSummary summary;
   final int revision;
-  final WordReadOnly? readOnly;
+  @override
+  final DocumentReadOnly? readOnly;
   final List<WordBlock> blocks;
 
   static WordDocument fromJson(Object? json) => switch (json) {
@@ -36,7 +22,7 @@ class WordDocument {
       WordDocument(
         summary: ReportSummary.fromJson(json),
         revision: revision,
-        readOnly: WordReadOnly.fromJson(json['read_only']),
+        readOnly: DocumentReadOnly.fromJson(json['read_only']),
         blocks: [for (final block in blocks) WordBlock.fromJson(block)],
       ),
     _ => throw const FormatException('Not a Word document.'),

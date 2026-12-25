@@ -21,6 +21,12 @@ const _notTheApps = {
   'lib/ui/player/video_player_screen.dart': ['backgroundColor: Colors.black,'],
   // The shade that keeps the controls readable over any picture.
   'lib/ui/player/controls.dart': ['Color(0x99000000),', 'Color(0x00000000),'],
+  // A workbook's own colours, and what can be read on them.
+  'lib/ui/reports/sheet_grid.dart': [
+    'const _black = Color(0xFF000000);',
+    'const _white = Color(0xFFFFFFFF);',
+    'Color? _inFile(int? argb) => argb == null ? null : Color(argb);',
+  ],
   // An EPUB's own colours, read from its stylesheets.
   'lib/data/epub_layout.dart': [
     'this.color = const Color(0xFF000000),',

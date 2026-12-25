@@ -61,6 +61,7 @@ dependencies:
   wakelock_plus: ^1.8.0
   markdown: ^7.4.0
   fleather: ^1.28.0
+  two_dimensional_scrollables: ^0.5.9
 
 dev_dependencies:
   flutter_test:

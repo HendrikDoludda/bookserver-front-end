@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
@@ -130,6 +131,33 @@ void main() {
     expect(saved.blocks, const [
       WordParagraph(spans: [WordText('one')]),
     ]);
+    expect(copies(), isEmpty);
+  });
+
+  test('a new Excel file is not kept on the device', () async {
+    final (controller, _) = await start();
+
+    final created = await controller.create(
+      ReportServer.library,
+      'Costs',
+      kind: ReportKind.excel,
+    );
+    expect(created.kind, ReportKind.excel);
+    final book = await controller.workbook(created.id, language: 'en');
+    final saved = await controller.saveWorkbook(
+      created.id,
+      basedOn: book.revision,
+      changes: const [
+        CellChange(0, (row: 1, column: 1), value: TextCell('one')),
+      ],
+      sheet: 0,
+      language: 'en',
+    );
+    expect(saved.revision, book.revision + 1);
+    expect(
+      saved.sheet.cellAt((row: 1, column: 1)).value,
+      const TextCell('one'),
+    );
     expect(copies(), isEmpty);
   });
 

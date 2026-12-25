@@ -9,6 +9,7 @@ import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/workbook.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// The account reports are kept for, on its server.
@@ -203,7 +204,7 @@ class ReportsController {
   }
 
   /// A new, empty report of [kind] titled [title] in the [folder] of the library [libraryId]; it takes the
-  /// server. A Word document is never kept on the device.
+  /// server. Only a Markdown one is kept on the device.
   Future<ReportSummary> create(
     int libraryId,
     String title, {
@@ -281,6 +282,32 @@ class ReportsController {
     (api, token) =>
         ReportsApi(api)
             .saveDocument(token, id, basedOn: basedOn, blocks: blocks),
+  );
+
+  /// The Excel file [id] from the server, with one [sheet], its numbers written as in [language].
+  Future<Workbook> workbook(int id, {int? sheet, required String language}) =>
+      _session.authorized(
+        (api, token) =>
+            ReportsApi(api)
+                .workbook(token, id, sheet: sheet, language: language),
+      );
+
+  /// Saves [changes] into the Excel file [id], opened at the revision [basedOn].
+  Future<Workbook> saveWorkbook(
+    int id, {
+    required int basedOn,
+    required List<CellChange> changes,
+    required int sheet,
+    required String language,
+  }) => _session.authorized(
+    (api, token) => ReportsApi(api).saveWorkbook(
+      token,
+      id,
+      basedOn: basedOn,
+      changes: changes,
+      sheet: sheet,
+      language: language,
+    ),
   );
 
   /// The report's versions, the newest first.

@@ -34,8 +34,17 @@ class _Report {
   /// Deleted lines included.
   final lines = <_Line>[];
 
-  /// A Word document's blocks; null for a Markdown report.
+  /// A Word document's blocks; null for any other report.
   List<Object?>? blocks;
+
+  /// An Excel file's sheets, as [ReportServer.sheet] makes them; null for any other report.
+  List<Map<String, Object?>>? sheets;
+
+  String get kind => blocks != null
+      ? 'word'
+      : sheets != null
+      ? 'excel'
+      : 'markdown';
   var contents = 1;
   String? readOnly;
   final log = <Map<String, Object?>>[];
@@ -53,7 +62,7 @@ class _Report {
     'id': id,
     'library_id': libraryId,
     ...state,
-    'kind': blocks == null ? 'markdown' : 'word',
+    'kind': kind,
     'created_at': 1800000000,
     'updated_at': updatedAt,
     'can_manage': canManage,
@@ -64,6 +73,17 @@ class _Report {
     'revision': contents,
     'read_only': readOnly,
     'blocks': blocks,
+  };
+
+  Map<String, Object?> workbook(int sheet) => {
+    ...entry,
+    'revision': contents,
+    'read_only': readOnly,
+    'sheets': [
+      for (final (number, sheet) in sheets!.indexed)
+        {'sheet': number, 'name': sheet['name']},
+    ],
+    'sheet': {...sheets![sheet], 'sheet': sheet},
   };
 
   Map<String, Object?> get whole => {
@@ -161,7 +181,132 @@ class ReportServer {
     return id;
   }
 
-  /// Every save of a Word document, as sent.
+  /// An Excel file of [sheets], each made by [sheet].
+  int addExcel(
+    String title,
+    List<Map<String, Object?>> sheets, {
+    int libraryId = library,
+    String? file,
+    String? readOnly,
+  }) {
+    final id = add(title, const [], libraryId, file ?? '$title.xlsx');
+    _reports[id]!
+      ..sheets = sheets
+      ..readOnly = readOnly;
+    return id;
+  }
+
+  /// A sheet of [cells] by their address, each a text, a number or the server's own answer for it;
+  /// [more] says what else it has.
+  static Map<String, Object?> sheet(
+    String name,
+    Map<String, Object> cells, [
+    Map<String, Object?> more = const {},
+  ]) => {
+    'name': name,
+    'protected': false,
+    'frozen_rows': 0,
+    'frozen_columns': 0,
+    'default_width': null,
+    'columns': <Object?>[],
+    'rows': <Object?>[],
+    'merged': <Object?>[],
+    'locked': <Object?>[],
+    'looks': [
+      {'bold': false, 'italic': false, 'format': 'number'},
+    ],
+    'cells': [
+      for (final MapEntry(key: address, :value) in cells.entries)
+        {
+          'cell': address,
+          'look': 0,
+          ...switch (value) {
+            final num number => {
+              'value': {'type': 'number', 'number': number},
+              'shown': '$number',
+              'numeric': true,
+            },
+            final Map<String, Object?> cell => cell,
+            _ => {
+              'value': {'type': 'text', 'text': value},
+            },
+          },
+        },
+    ],
+    ...more,
+  };
+
+  /// What the cell [address] of an Excel file's sheet holds; null for an empty one.
+  Object? valueOf(int id, String address, {int sheet = 0}) => _cellsOf(
+    _reports[id]!,
+    sheet,
+  ).where((cell) => cell['cell'] == address).firstOrNull?['value'];
+
+  static List<Map<String, Object?>> _cellsOf(_Report report, int sheet) =>
+      (report.sheets![sheet]['cells']! as List).cast<Map<String, Object?>>();
+
+  /// Another program's save of the Excel file [id].
+  void rewriteSheets(int id, List<Map<String, Object?>> sheets) => _reports[id]!
+    ..sheets = sheets
+    ..contents += 1;
+
+  /// Puts the changes in and drops every formula's result, where the server drops only what
+  /// depends on them.
+  Future<http.Response> _saveCells(
+    _Report report,
+    Map<String, Object?> body,
+  ) async {
+    saves.add(body);
+    await holdsSaves;
+    if (refusal case (final status, final error)) {
+      return jsonAnswer({'error': error}, status);
+    }
+    if (body['based_on'] != report.contents) {
+      return jsonAnswer({'error': 'report_changed'}, 409);
+    }
+    for (final change
+        in (body['changes']! as List).cast<Map<String, Object?>>()) {
+      final sheet = report.sheets![change['sheet']! as int];
+      final cells = _cellsOf(report, change['sheet']! as int);
+      final looks = sheet['looks']! as List<Object?>;
+      final at = cells.indexWhere((cell) => cell['cell'] == change['cell']);
+      final old = at < 0
+          ? <String, Object?>{
+              'cell': change['cell'],
+              'value': {'type': 'empty'},
+              'look': 0,
+            }
+          : cells[at];
+      final value = change['value'] as Map<String, Object?>?;
+      final look = {
+        ...looks[old['look']! as int]! as Map<String, Object?>,
+        'bold': ?change['bold'],
+        'italic': ?change['italic'],
+      };
+      final cell = {
+        ...old,
+        'value': ?value,
+        if (value?['type'] == 'number') 'shown': '${value!['number']}',
+        if (value?['type'] == 'text') 'shown': value!['text'],
+        'look': looks.length,
+      };
+      sheet['looks'] = [...looks, look];
+      sheet['cells'] = [...cells.where((cell) => cell != old), cell];
+    }
+    for (final sheet in report.sheets!) {
+      sheet['cells'] = [
+        for (final cell
+            in (sheet['cells']! as List).cast<Map<String, Object?>>())
+          (cell['value']! as Map)['type'] == 'formula'
+              ? {...cell, 'shown': '', 'outdated': true}
+              : cell,
+      ];
+    }
+    report.contents += 1;
+    return jsonAnswer(report.workbook(body['sheet']! as int));
+  }
+
+  /// Every save of a Word or Excel file, as sent.
   final saves = <Map<String, Object?>>[];
 
   /// What saves wait for before they are answered.
@@ -215,13 +360,15 @@ class ReportServer {
     ]);
   }
 
+  static const _endings = {'markdown': 'md', 'word': 'docx', 'excel': 'xlsx'};
+
   /// Its file is renamed with it, as the server does.
   void retitle(int id, String title) {
     final report = _reports[id]!..title = title;
     if (report.file case final file?) {
       report.file = file.replaceFirst(
         RegExp(r'[^/]*$'),
-        '$title.${report.blocks == null ? 'md' : 'docx'}',
+        '$title.${_endings[report.kind]}',
       );
     }
     _send(report, 'title', report.state);
@@ -301,6 +448,15 @@ class ReportServer {
         );
         return Future.value(jsonAnswer(_reports[id]!.whole, 201));
       }
+      if (request.method == 'POST' && body['kind'] == 'excel') {
+        final id = addExcel(
+          body['title']! as String,
+          [sheet('Sheet1', const {})],
+          libraryId: libraryId,
+          file: [?body['folder'], '${body['title']}.xlsx'].join('/'),
+        );
+        return Future.value(jsonAnswer(_reports[id]!.whole, 201));
+      }
       return Future.value(switch (request.method) {
         'POST' => jsonAnswer(
           _reports[add(
@@ -333,6 +489,15 @@ class ReportServer {
         return Future.value(jsonAnswer(report.document));
       case ('PUT', ['document']):
         return _save(report, body);
+      case ('GET', ['workbook']) when report.sheets != null:
+        final sheet = int.parse(request.url.queryParameters['sheet'] ?? '0');
+        return Future.value(
+          sheet < report.sheets!.length
+              ? jsonAnswer(report.workbook(sheet))
+              : _notFound,
+        );
+      case ('PUT', ['workbook']) when report.sheets != null:
+        return _saveCells(report, body);
       case ('PATCH', []):
         retitle(report.id, body['title']! as String);
         return Future.value(jsonAnswer(report.entry));

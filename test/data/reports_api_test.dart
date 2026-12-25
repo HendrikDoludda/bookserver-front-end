@@ -4,6 +4,7 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/workbook.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -57,13 +58,14 @@ void main() {
     expect(request.headers['authorization'], 'Bearer session-1');
   });
 
-  test('a report is Markdown unless the server says Word', () {
+  test('a report is Markdown unless the server says otherwise', () {
     ReportKind of(Object? kind) =>
         ReportSummary.fromJson({...entry, 'kind': kind}).kind;
 
     expect(ReportSummary.fromJson(entry).kind, ReportKind.markdown);
     expect(of('markdown'), ReportKind.markdown);
     expect(of('word'), ReportKind.word);
+    expect(of('excel'), ReportKind.excel);
   });
 
   test('asks for a Word document only when told to', () async {
@@ -140,11 +142,129 @@ void main() {
     });
   });
 
+  test('reads and saves an Excel file', () async {
+    const workbook = {
+      ...entry,
+      'kind': 'excel',
+      'revision': 4,
+      'read_only': 'signed',
+      'sheets': [
+        {'sheet': 1, 'name': 'Costs'},
+      ],
+      'sheet': {
+        'sheet': 1,
+        'protected': true,
+        'frozen_rows': 1,
+        'frozen_columns': 0,
+        'default_width': 10,
+        'columns': [
+          {'first': 1, 'last': 2, 'width': 12.5, 'hidden': false},
+        ],
+        'rows': [
+          {'row': 3, 'height': null, 'hidden': true},
+        ],
+        'merged': ['A1:C1'],
+        'locked': [
+          {'area': 'B2', 'why': 'pivot'},
+        ],
+        'looks': [
+          {
+            'bold': true,
+            'italic': false,
+            'color': '#ff0000',
+            'fill': null,
+            'align': 'center',
+            'format': 'percent',
+          },
+        ],
+        'cells': [
+          {
+            'cell': 'A1',
+            'value': {'type': 'text', 'text': 'Title'},
+            'look': 0,
+          },
+          {
+            'cell': 'B2',
+            'value': {'type': 'number', 'number': 1},
+            'shown': '100%',
+            'look': 0,
+            'numeric': true,
+          },
+          {
+            'cell': 'C2',
+            'value': {'type': 'formula', 'formula': 'B2'},
+            'shown': '',
+            'look': 0,
+            'outdated': true,
+          },
+        ],
+      },
+    };
+    final (read, reading) = await asked(
+      workbook,
+      (api) => api.workbook('session-1', 7, sheet: 1, language: 'de'),
+    );
+    expect(
+      '${reading.method} ${reading.url.path}?${reading.url.query}',
+      'GET /api/v1/reports/7/workbook?sheet=1&language=de',
+    );
+    expect((read.revision, read.readOnly), (4, DocumentReadOnly.signed));
+    expect(read.sheets, [(number: 1, name: 'Costs')]);
+    final sheet = read.sheet;
+    expect((sheet.number, sheet.protected, sheet.frozenRows), (1, true, 1));
+    expect(sheet.columns, [(first: 1, last: 2, width: 12.5, hidden: false)]);
+    expect(sheet.rows, [(row: 3, height: null, hidden: true)]);
+    expect(sheet.mergedAt((row: 1, column: 3))?.first, (row: 1, column: 1));
+    expect(sheet.lockAt((row: 2, column: 2)), CellLock.pivot);
+    final title = sheet.cellAt((row: 1, column: 1));
+    expect((title.shown, title.look.color), ('Title', 0xFFFF0000));
+    expect(
+      (title.look.bold, title.look.align, title.look.format),
+      (true, CellAlign.center, CellFormat.percent),
+    );
+    final number = sheet.cellAt((row: 2, column: 2));
+    expect((number.value, number.shown), (const NumberCell(1), '100%'));
+    expect(sheet.cellAt((row: 2, column: 3)).outdated, isTrue);
+    expect(sheet.cellAt((row: 9, column: 9)).value, const EmptyCell());
+
+    final (_, saving) = await asked(
+      workbook,
+      (api) => api.saveWorkbook(
+        'session-1',
+        7,
+        basedOn: 4,
+        changes: const [
+          CellChange(1, (row: 2, column: 27), value: DateCell('2026-12-24')),
+          CellChange(1, (row: 1, column: 1), bold: false),
+        ],
+        sheet: 1,
+        language: 'de',
+      ),
+    );
+    expect(
+      '${saving.method} ${saving.url.path}',
+      'PUT /api/v1/reports/7/workbook',
+    );
+    expect(jsonDecode(saving.body), {
+      'based_on': 4,
+      'changes': [
+        {
+          'sheet': 1,
+          'cell': 'AA2',
+          'value': {'type': 'date', 'date': '2026-12-24'},
+        },
+        {'sheet': 1, 'cell': 'A1', 'bold': false},
+      ],
+      'sheet': 1,
+      'language': 'de',
+    });
+  });
+
   test('a document is read-only for whatever reason is given', () {
-    expect(WordReadOnly.fromJson(null), isNull);
-    expect(WordReadOnly.fromJson('signed'), WordReadOnly.signed);
-    expect(WordReadOnly.fromJson('strict'), WordReadOnly.strict);
-    expect(WordReadOnly.fromJson('new reason'), WordReadOnly.protected);
+    expect(DocumentReadOnly.fromJson(null), isNull);
+    expect(DocumentReadOnly.fromJson('signed'), DocumentReadOnly.signed);
+    expect(DocumentReadOnly.fromJson('strict'), DocumentReadOnly.strict);
+    expect(DocumentReadOnly.fromJson('new reason'), DocumentReadOnly.protected);
   });
 
   test('creates, reads, renames and deletes one', () async {

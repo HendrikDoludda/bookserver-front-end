@@ -17,6 +17,7 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/directory_form_screen.dart';
 import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/reports/report_screen.dart';
+import 'package:bookserver/ui/reports/sheet_screen.dart';
 import 'package:bookserver/ui/reports/word_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -77,6 +78,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       report: report,
     ),
     ReportKind.word => WordScreen(reports: widget.reports, report: report),
+    ReportKind.excel => SheetScreen(reports: widget.reports, report: report),
   });
 
   Future<void> _openFolder(String name) => _show(
@@ -132,11 +134,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
   static IconData _iconOf(ReportKind kind) => switch (kind) {
     ReportKind.markdown => Icons.description,
     ReportKind.word => Icons.article,
+    ReportKind.excel => Icons.table_chart,
   };
 
   static String _nameOf(ReportKind kind) => switch (kind) {
     ReportKind.markdown => 'reports.kind_markdown',
     ReportKind.word => 'reports.kind_word',
+    ReportKind.excel => 'reports.kind_excel',
   };
 
   Future<void> _create(Library library) async {
