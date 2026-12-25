@@ -15,6 +15,8 @@ import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
+import 'package:bookserver/ui/reports/reports_scope.dart';
+import 'package:bookserver/ui/reports/reports_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -144,12 +146,13 @@ class LibrarySidebar extends StatelessWidget {
 
   List<Widget> _bookLibraries(BuildContext context) => [
     for (final library in libraries)
-      ListTile(
-        contentPadding: _underHeading,
-        title: Text(library.name),
-        selected: library.id == current?.id,
-        onTap: () => _choose(context, library),
-      ),
+      if (ReportsScope.opens(context, library))
+        ListTile(
+          contentPadding: _underHeading,
+          title: Text(library.name),
+          selected: library.id == current?.id,
+          onTap: () => _choose(context, library),
+        ),
   ];
 
   /// Record [record]'s libraries as the app last loaded them, or why there are none.
@@ -238,6 +241,17 @@ class LibrarySidebar extends StatelessWidget {
         libraries: libraries,
       ),
       LibraryType.photos => PhotoLibraryScreen(
+        session: session,
+        catalogs: catalogs,
+        account: account,
+        downloads: downloads,
+        audiobooks: audiobooks,
+        mediaServers: mediaServers,
+        library: library,
+        libraries: libraries,
+      ),
+      LibraryType.reports => ReportsScreen(
+        reports: ReportsScope.read(context)!,
         session: session,
         catalogs: catalogs,
         account: account,

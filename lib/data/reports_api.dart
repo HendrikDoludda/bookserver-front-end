@@ -5,26 +5,48 @@ import 'package:bookserver/data/event_stream.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
-/// A report as the user's list has it.
+/// A report as its library's list has it.
 @immutable
 class ReportSummary {
   const ReportSummary({
     required this.id,
+    required this.libraryId,
     required this.title,
     required this.updatedAt,
+    required this.canManage,
   });
 
   final int id;
+  final int libraryId;
   final String title;
   final DateTime updatedAt;
+
+  /// Whether the user may rename and delete it.
+  final bool canManage;
+
+  ReportSummary changed({String? title, DateTime? updatedAt}) => ReportSummary(
+    id: id,
+    libraryId: libraryId,
+    title: title ?? this.title,
+    updatedAt: updatedAt ?? this.updatedAt,
+    canManage: canManage,
+  );
 
   static ReportSummary fromJson(Object? json) => switch (json) {
     {
       'id': final int id,
+      'library_id': final int libraryId,
       'title': final String title,
       'updated_at': final int updatedAt,
+      'can_manage': final bool canManage,
     } =>
-      ReportSummary(id: id, title: title, updatedAt: _time(updatedAt)),
+      ReportSummary(
+        id: id,
+        libraryId: libraryId,
+        title: title,
+        updatedAt: _time(updatedAt),
+        canManage: canManage,
+      ),
     _ => throw const FormatException('Not a report.'),
   };
 }
@@ -127,7 +149,7 @@ final class ReportDeleted extends ReportEvent {
 /// A point in a report's history that can be read and restored.
 typedef ReportVersion = ({int revision, DateTime createdAt});
 
-/// The user's own reports on the book server.
+/// The reports on the book server, in its libraries of reports.
 class ReportsApi {
   const ReportsApi(this._client);
 
@@ -141,23 +163,31 @@ class ReportsApi {
 
   final ApiClient _client;
 
-  /// The user's reports, the last changed first.
-  Future<List<ReportSummary>> reports(String sessionToken) async =>
-      switch (await _client.getJson(_path, bearer: sessionToken)) {
+  static String _of(int libraryId) => '$_path/libraries/$libraryId/items';
+
+  /// The library's reports, the last changed first.
+  Future<List<ReportSummary>> reports(
+    String sessionToken,
+    int libraryId,
+  ) async =>
+      switch (await _client.getJson(_of(libraryId), bearer: sessionToken)) {
         final List<Object?> reports => [
           for (final report in reports) ReportSummary.fromJson(report),
         ],
         _ => throw const FormatException('Not a list of reports.'),
       };
 
-  Future<ReportContent> create(String sessionToken, String title) async =>
-      ReportContent.fromJson(
-        await _client.postJson(
-          _path,
-          body: {'title': title},
-          bearer: sessionToken,
-        ),
-      );
+  Future<ReportContent> create(
+    String sessionToken,
+    int libraryId,
+    String title,
+  ) async => ReportContent.fromJson(
+    await _client.postJson(
+      _of(libraryId),
+      body: {'title': title},
+      bearer: sessionToken,
+    ),
+  );
 
   Future<ReportContent> report(String sessionToken, int id) async =>
       ReportContent.fromJson(

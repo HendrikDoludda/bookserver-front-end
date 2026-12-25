@@ -148,10 +148,14 @@ class _BookserverAppState extends State<BookserverApp> {
                     audiobooks: widget.audiobooks,
                     mediaServers: widget.mediaServers,
                   ),
-                  UpdateNeeded(:final problem) => UpdateNeededScreen(
-                    session: widget.session,
-                    problem: problem,
-                  ),
+                  UpdateNeeded(:final server, :final problem) =>
+                    UpdateNeededScreen(
+                      session: widget.session,
+                      problem: problem,
+                      server: server,
+                      downloads: widget.downloads,
+                      mediaServers: widget.mediaServers,
+                    ),
                 },
               ),
             ),

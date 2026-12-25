@@ -21,10 +21,11 @@ enum ReportProblem {
   /// The server refused the edits; tried again at the next one.
   refused,
 
-  /// The server doesn't know the report: it was deleted, or reports are switched off.
+  /// The server doesn't know the report: it was deleted, the user no longer sees its library, or
+  /// reports are switched off.
   missing,
 
-  /// Another device deleted the report.
+  /// The report was deleted elsewhere.
   deleted,
 }
 
@@ -61,8 +62,10 @@ class ReportCopy {
 
   Map<String, Object?> toJson() => {
     'id': summary.id,
+    'library_id': summary.libraryId,
     'title': summary.title,
     'updated_at': summary.updatedAt.millisecondsSinceEpoch ~/ 1000,
+    'can_manage': summary.canManage,
     'revision': revision,
     'lines': [for (final line in lines) line.toJson()],
     'text': text,
@@ -234,11 +237,7 @@ class ReportSync extends ChangeNotifier {
     }
     _text = written;
     _dirty = true;
-    _summary = ReportSummary(
-      id: _summary.id,
-      title: _summary.title,
-      updatedAt: DateTime.now(),
-    );
+    _summary = _summary.changed(updatedAt: DateTime.now());
     _refusals = 0;
     if (_problem
         case ReportProblem.full ||
@@ -608,13 +607,7 @@ class ReportSync extends ChangeNotifier {
     switch (event) {
       case ReportTitled(:final title):
         if (title != _summary.title) {
-          retitled(
-            ReportSummary(
-              id: _summary.id,
-              title: title,
-              updatedAt: _summary.updatedAt,
-            ),
-          );
+          retitled(_summary.changed(title: title));
         }
       case ReportEdited(:final changes):
         _news.add(changes);

@@ -16,7 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A report to write in, saved as it is typed, and other devices' changes as they make them; or
-/// its preview. The menu holds its history, Rename and Delete.
+/// its preview. The menu holds its history, and Rename and Delete for
+/// who may.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key, required this.reports, required this.report});
 
@@ -174,10 +175,13 @@ class _ReportScreenState extends State<ReportScreen> {
                 tooltip: context.t('player.more'),
                 onSelected: (entry) => _choose(entry, report),
                 itemBuilder: (context) => [
-                  for (final (entry, key) in const [
+                  for (final (entry, key) in [
                     (_Entry.history, 'reports.history'),
-                    (_Entry.rename, 'reports.rename'),
-                    (_Entry.delete, 'reports.delete'),
+                    // As the list just had it: the device's copy may be older.
+                    if (widget.report.canManage) ...const [
+                      (_Entry.rename, 'reports.rename'),
+                      (_Entry.delete, 'reports.delete'),
+                    ],
                   ])
                     PopupMenuItem(value: entry, child: Text(context.t(key))),
                 ],

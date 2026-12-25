@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:bookserver/app.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/report_preview.dart';
@@ -31,6 +33,7 @@ void main() {
     reports = ReportServer();
     libraries = [
       {'id': 3, 'name': 'Manga', 'series_count': 1},
+      {'id': ReportServer.library, 'name': 'Notes', 'library_type': 'reports'},
     ];
   });
   tearDown(() => folder.deleteSync(recursive: true));
@@ -109,8 +112,12 @@ void main() {
   }
 
   Future<void> openReports(WidgetTester tester) async {
-    await tester.ensureVisible(cardNamed(english.text('reports.title')));
-    await tester.tap(cardNamed(english.text('reports.title')));
+    // Without a connection, the kept reports' card is there in place of the library's.
+    final card = cardNamed(
+      reports.offline ? english.text('reports.title') : 'Notes',
+    );
+    await tester.ensureVisible(card);
+    await tester.tap(card);
     await finishTransition(tester);
   }
 
@@ -132,6 +139,17 @@ void main() {
     await runFilesUntil(tester, () => reports.openStreams == 0);
     await pause(tester);
     await tester.pump(const Duration(minutes: 1));
+  }
+
+  /// Ends the app as if quit, once its reports have settled: a write still on its way would bring
+  /// a copy back that the next app on the same folder deletes.
+  Future<void> quit(WidgetTester tester) async {
+    final app = tester.widget<BookserverApp>(find.byType(BookserverApp));
+    await tester.pumpWidget(const SizedBox());
+    var settled = false;
+    unawaited(app.reports!.sendWaiting().whenComplete(() => settled = true));
+    await until(tester, () => settled);
+    app.reports!.dispose();
   }
 
   Future<void> chooseInMenu(WidgetTester tester, String key) async {
@@ -261,7 +279,7 @@ void main() {
       await start(tester);
       await open(tester, 'Trip');
       await leave(tester);
-      await tester.pumpWidget(const SizedBox());
+      await quit(tester);
 
       reports.offline = true;
       await start(tester);
@@ -481,7 +499,7 @@ void main() {
       tester,
     ) async {
       await startWaiting(tester);
-      await tester.pumpWidget(const SizedBox());
+      await quit(tester);
       // The session ended meanwhile, which leaves what waits on the device.
       await pumpApp(
         tester,
@@ -510,19 +528,66 @@ void main() {
     });
   });
 
-  testWidgets('Home offers Reports without any library, unless switched off', (
+  testWidgets("another's report has its history, but no Rename and no Delete", (
     tester,
   ) async {
-    libraries = [];
-    await start(tester, followModules: true);
-    expect(shows('home.empty'), isTrue);
-    expect(cardNamed(english.text('reports.title')), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
+    reports
+      ..add('Trip', ['one'])
+      ..giveAway(1);
+    await start(tester);
+    await open(tester, 'Trip');
 
-    reports.off = true;
-    await start(tester, followModules: true);
-    expect(shows('home.empty'), isTrue);
-    expect(cardNamed(english.text('reports.title')), findsNothing);
+    await tester.enterText(find.byType(TextField), 'one!');
+    await tester.tap(find.byTooltip(english.text('player.more')));
+    await finishTransition(tester);
+    expect(shows('reports.history'), isTrue);
+    expect(shows('reports.rename'), isFalse);
+    expect(shows('reports.delete'), isFalse);
+
+    await tester.tapAt(Offset.zero);
+    await finishTransition(tester);
+    await tester.pump(const Duration(seconds: 3));
+    await until(tester, () => reports.textOf(1) == 'one!');
+    await leave(tester);
+  });
+
+  testWidgets(
+    'Home drops the copies of a library taken away, not while reports are off',
+    (tester) async {
+      reports.add('Trip', ['one']);
+      final copies = Directory('${folder.path}/reports/copies');
+      await start(tester, followModules: true);
+      await open(tester, 'Trip');
+      await leave(tester);
+      await quit(tester);
+      libraries.removeLast();
+
+      reports.off = true;
+      await start(tester, followModules: true);
+      await pause(tester);
+      expect(find.text('Manga'), findsOneWidget);
+      expect(copies.listSync(), hasLength(1));
+      await quit(tester);
+
+      reports.off = false;
+      await start(tester, followModules: true);
+      await until(tester, () => copies.listSync().isEmpty);
+      expect(cardNamed('Notes'), findsNothing);
+    },
+  );
+
+  testWidgets('without the app keeping reports, their library is not offered', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: server(),
+    );
+    await finishTransition(tester);
+    expect(cardNamed('Manga'), findsOneWidget);
+    expect(cardNamed('Notes'), findsNothing);
   });
 
   testWidgets('the preview opens web links and loads no picture', (

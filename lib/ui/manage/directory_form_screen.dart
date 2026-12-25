@@ -29,7 +29,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
 
   /// Books' first type while books is on, else the first of a module that is.
   late var _type = LibraryType.values.firstWhere(
-    (type) => ModulesScope.read(context).isOn(type.module),
+    (type) => type.readsFolders && ModulesScope.read(context).isOn(type.module),
     orElse: () => LibraryType.books,
   );
 
@@ -181,7 +181,8 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                       items: [
                         for (final type in LibraryType.values)
                           if (type == _type ||
-                              ModulesScope.of(context).isOn(type.module))
+                              (type.readsFolders &&
+                                  ModulesScope.of(context).isOn(type.module)))
                             DropdownMenuItem(
                               value: type,
                               child: Text(context.t(typeTextKey(type))),

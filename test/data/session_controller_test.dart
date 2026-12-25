@@ -1061,6 +1061,22 @@ void main() {
     expect(session.stage, isA<NeedsServer>());
   });
 
+  test(
+    'forgetServer while signed in signs out first, and tells the server',
+    () async {
+      final session = await signedIn();
+      final stages = <Type>[];
+      session.addListener(() => stages.add(session.stage.runtimeType));
+
+      await session.forgetServer();
+      await pumpEventQueue();
+
+      expect(stages, [LoggedOut, NeedsServer]);
+      expect(store.connection, isNull);
+      expect(server.bearersOf('/api/v1/auth/logout'), ['refresh-1']);
+    },
+  );
+
   group('authorized', () {
     test(
       'calls with the session token while more than a minute is left',

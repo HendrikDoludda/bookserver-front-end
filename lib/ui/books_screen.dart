@@ -556,9 +556,10 @@ String booksHeadingKey(LibraryType type) => switch (type) {
   LibraryType.manga ||
   LibraryType.documents ||
   LibraryType.others ||
-  // A music or a photo library never opens a series; they count as the rest.
+  // These never open a series; they count as the rest.
   LibraryType.music ||
-  LibraryType.photos => 'browse.volumes',
+  LibraryType.photos ||
+  LibraryType.reports => 'browse.volumes',
 };
 
 /// The top of a series' screen: its cover beside its name, [scores] and what is known about it —

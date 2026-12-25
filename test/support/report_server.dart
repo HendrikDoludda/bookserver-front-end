@@ -15,9 +15,11 @@ class _Line {
 }
 
 class _Report {
-  _Report(this.id, this.title, this.updatedAt);
+  _Report(this.id, this.libraryId, this.title, this.updatedAt);
 
   final int id;
+  final int libraryId;
+  var canManage = true;
   String title;
   int updatedAt;
 
@@ -36,9 +38,11 @@ class _Report {
 
   Map<String, Object?> get entry => {
     'id': id,
+    'library_id': libraryId,
     'title': title,
     'created_at': 1800000000,
     'updated_at': updatedAt,
+    'can_manage': canManage,
   };
 
   Map<String, Object?> get whole => {
@@ -90,9 +94,22 @@ class ReportServer {
 
   var _clock = 1800000000;
 
-  int add(String title, [List<String> lines = const []]) {
+  /// The library [add] fills unless told otherwise.
+  static const library = 9;
+
+  /// The libraries the user no longer sees.
+  final hidden = <int>{};
+
+  /// Another's report from now on, which the user only writes in.
+  void giveAway(int id) => _reports[id]!.canManage = false;
+
+  int add(
+    String title, [
+    List<String> lines = const [],
+    int libraryId = library,
+  ]) {
     final id = _reports.length + 1;
-    final report = _reports[id] = _Report(id, title, _clock++);
+    final report = _reports[id] = _Report(id, libraryId, title, _clock++);
     if (lines.isNotEmpty) {
       edit(id, [
         for (final (i, text) in lines.indexed)
@@ -162,22 +179,26 @@ class ReportServer {
         ? const <String, Object?>{}
         : jsonDecode(request.body) as Map<String, Object?>;
     final segments = request.url.pathSegments.skip(3).toList();
-    if (segments.isEmpty) {
+    if (segments case ['libraries', final of, 'items']) {
+      final libraryId = int.parse(of);
+      if (hidden.contains(libraryId)) {
+        return Future.value(_notFound);
+      }
       return Future.value(switch (request.method) {
         'POST' => jsonAnswer(
-          _reports[add(body['title']! as String)]!.whole,
+          _reports[add(body['title']! as String, const [], libraryId)]!.whole,
           201,
         ),
         _ => jsonAnswer([
           for (final report
               in _reports.values.toList()
                 ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
-            report.entry,
+            if (report.libraryId == libraryId) report.entry,
         ]),
       });
     }
-    final report = _reports[int.parse(segments.first)];
-    if (report == null) {
+    final report = _reports[int.tryParse(segments.first)];
+    if (report == null || hidden.contains(report.libraryId)) {
       return Future.value(_notFound);
     }
     switch ((request.method, segments.skip(1).toList())) {
@@ -225,7 +246,8 @@ class ReportServer {
     if (_offline) {
       return Future.error(http.ClientException('Connection refused'));
     }
-    final report = off ? null : _reports[int.parse(segments[3])];
+    final asked = off ? null : _reports[int.parse(segments[3])];
+    final report = hidden.contains(asked?.libraryId) ? null : asked;
     final after = int.parse(request.url.queryParameters['after']!);
     if (report == null || after > report.revision) {
       return Future.value(

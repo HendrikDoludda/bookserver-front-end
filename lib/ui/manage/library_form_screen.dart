@@ -695,4 +695,5 @@ String typeTextKey(LibraryType type) => switch (type) {
   LibraryType.others => 'manage.type_others',
   LibraryType.music => 'manage.type_music',
   LibraryType.photos => 'manage.type_photos',
+  LibraryType.reports => 'manage.type_reports',
 };

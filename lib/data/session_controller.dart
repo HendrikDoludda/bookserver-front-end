@@ -394,11 +394,18 @@ class SessionController extends ChangeNotifier {
     await _endOnServer(connection.server, tokens);
   }
 
-  /// Forgets the server, so the app asks for one again.
+  /// Forgets the server, so the app asks for one again. A session still running is signed out
+  /// first, and the server told meanwhile: one that doesn't answer holds nothing up.
   Future<void> forgetServer() async {
+    final forgotten = _connection;
     _connection = null;
     _routes?.use(null, null);
     await _store.delete();
+    if (forgotten case StoredConnection(:final server, :final tokens?)) {
+      // What follows the session lets go of an account only when it is signed out.
+      _show(LoggedOut(server));
+      unawaited(_endOnServer(server, tokens));
+    }
     _show(const NeedsServer());
   }
 

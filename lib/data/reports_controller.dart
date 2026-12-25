@@ -13,7 +13,7 @@ import 'package:path_provider/path_provider.dart';
 /// The account reports are kept for, on its server.
 typedef _Owner = ({String server, int userId});
 
-/// The signed-in user's reports. Each one opened is kept on the device, for its account, so that
+/// The reports of the libraries the signed-in user sees. Each one opened is kept on the device, for its account, so that
 /// it opens and is edited without the server; what is written then goes out once it answers. The
 /// copies go as the session does, but for one with edits the server lacks: only the user's own
 /// sign-out, which warns of it, deletes that.
@@ -123,26 +123,43 @@ class ReportsController {
     }
   }
 
-  /// The user's reports, the last changed first; while the server can't be reached, those kept on
-  /// the device, if there are any.
-  Future<List<ReportSummary>> reports() async {
+  /// The reports kept on the device, of every library, the last changed first.
+  List<ReportSummary> get kept =>
+      _newestFirst(_kept.where((kept) => kept.owner == _owner));
+
+  static List<ReportSummary> _newestFirst(Iterable<_Kept> reports) =>
+      [for (final kept in reports) kept.summary]
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+  /// The user sees only the libraries [libraryIds]: the copies of any other's reports go, but for
+  /// those with edits the server lacks.
+  Future<void> keepOnly(Set<int> libraryIds) => _forget(
+    (kept) =>
+        kept.owner == _owner &&
+        !libraryIds.contains(kept.summary.libraryId) &&
+        !kept.waiting &&
+        !_active.containsKey(kept.summary.id),
+  );
+
+  /// The reports of the library [libraryId], the last changed first; while the server can't be
+  /// reached, those kept on the device, if there are any.
+  Future<List<ReportSummary>> reports(int libraryId) async {
     unawaited(sendWaiting());
     final owner = _owner;
     final before = {
       for (final kept in _kept)
-        if (kept.owner == owner) kept,
+        if (kept.owner == owner && kept.summary.libraryId == libraryId) kept,
     };
     final List<ReportSummary> reports;
     try {
       reports = await _session.authorized(
-        (api, token) => ReportsApi(api).reports(token),
+        (api, token) => ReportsApi(api).reports(token, libraryId),
       );
     } on ConnectionException {
       if (before.isEmpty) {
         rethrow;
       }
-      return [for (final kept in before) kept.summary]
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return _newestFirst(before);
     }
     final there = {for (final report in reports) report.id};
     await _forget(
@@ -151,11 +168,11 @@ class ReportsController {
     return reports;
   }
 
-  /// A new, empty report titled [title]; it takes the server.
-  Future<ReportSummary> create(String title) async {
+  /// A new, empty report titled [title] in the library [libraryId]; it takes the server.
+  Future<ReportSummary> create(int libraryId, String title) async {
     final owner = await _namedOwner();
     final content = await _callFor(owner)(
-      (api, token) => api.create(token, title),
+      (api, token) => api.create(token, libraryId, title),
     );
     await _keep(owner, content.summary.id, ReportCopy.of(content));
     return content.summary;

@@ -102,6 +102,16 @@ void main() {
     ]);
   });
 
+  testWidgets('a folder gets no library of reports', (tester) async {
+    await newFolder(tester, ManageServer(), '/music/Records');
+
+    await tester.tap(find.text(english.text('manage.type_books')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(english.text('manage.type_music')), findsWidgets);
+    expect(find.text(english.text('manage.type_reports')), findsNothing);
+  });
+
   testWidgets("a module switched off has none of its types on offer, and the first type on offer is the "
       "first of one that is on", (tester) async {
     final server = ManageServer(

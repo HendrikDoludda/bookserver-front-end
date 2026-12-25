@@ -93,11 +93,14 @@ void main() {
   test('a new report is on the server and opens empty', () async {
     final (controller, _) = await start();
 
-    final created = await controller.create('Trip');
+    final created = await controller.create(ReportServer.library, 'Trip');
     await write(controller, created.id, 'one\ntwo');
 
     expect(reports.textOf(created.id), 'one\ntwo');
-    expect((await controller.reports()).single.title, 'Trip');
+    expect(
+      (await controller.reports(ReportServer.library)).single.title,
+      'Trip',
+    );
     expect(controller.waitingCount, 0);
     expect(reports.openStreams, 0);
   });
@@ -112,7 +115,10 @@ void main() {
 
       reports.offline = true;
       final (controller, _) = await start();
-      expect((await controller.reports()).single.title, 'Trip');
+      expect(
+        (await controller.reports(ReportServer.library)).single.title,
+        'Trip',
+      );
       await write(controller, id, 'one\noffline');
       expect(controller.waitingCount, 1);
       await expectLater(
@@ -135,7 +141,7 @@ void main() {
     reports.offline = true;
 
     await expectLater(
-      controller.reports(),
+      controller.reports(ReportServer.library),
       throwsA(isA<ConnectionException>()),
     );
   });
@@ -148,7 +154,10 @@ void main() {
     await controller.rename(id, 'Journey');
     expect(reports.titleOf(id), 'Journey');
     reports.offline = true;
-    expect((await controller.reports()).single.title, 'Journey');
+    expect(
+      (await controller.reports(ReportServer.library)).single.title,
+      'Journey',
+    );
     reports.offline = false;
 
     await controller.delete(id);
@@ -165,8 +174,64 @@ void main() {
     expect(copies(), hasLength(1));
 
     reports.delete(id);
-    expect(await controller.reports(), isEmpty);
+    expect(await controller.reports(ReportServer.library), isEmpty);
 
+    expect(copies(), isEmpty);
+  });
+
+  test("one library's list leaves another's copies alone", () async {
+    final here = reports.add('Here', ['one']);
+    final there = reports.add('There', ['two'], 10);
+    final (controller, _) = await start();
+    await controller.close(await controller.open(here));
+    await controller.close(await controller.open(there));
+
+    expect((await controller.reports(10)).single.title, 'There');
+    expect(copies(), hasLength(2));
+
+    reports.offline = true;
+    expect((await controller.reports(ReportServer.library)).single.id, here);
+    expect((await controller.reports(10)).single.id, there);
+    expect([for (final one in controller.kept) one.id], [there, here]);
+  });
+
+  test(
+    'the copies of a library no longer seen go, unsent edits stay',
+    () async {
+      final read = reports.add('Read', ['one']);
+      final written = reports.add('Written', ['two']);
+      final other = reports.add('Other', ['three'], 10);
+      final (controller, _) = await start();
+      for (final id in [read, written, other]) {
+        await controller.close(await controller.open(id));
+      }
+      reports.hidden.add(ReportServer.library);
+      await write(controller, written, 'two\nunsent');
+
+      await controller.keepOnly({10});
+
+      expect({for (final one in controller.kept) one.id}, {written, other});
+      expect(copies(), hasLength(2));
+      expect(controller.waitingCount, 1);
+
+      reports.hidden.clear();
+      await controller.sendWaiting();
+      expect(reports.textOf(written), 'two\nunsent');
+    },
+  );
+
+  test('a copy from before reports had libraries is dropped', () async {
+    final id = reports.add('Trip', ['one']);
+    final (first, _) = await start();
+    await first.close(await first.open(id));
+    final copy = copies().single;
+    copy.writeAsStringSync(
+      copy.readAsStringSync().replaceFirst('"library_id":9,', ''),
+    );
+
+    final (controller, _) = await start();
+
+    expect(controller.kept, isEmpty);
     expect(copies(), isEmpty);
   });
 
@@ -176,7 +241,10 @@ void main() {
     await controller.close(await controller.open(id));
     reports.off = true;
 
-    await expectLater(controller.reports(), throwsA(isA<ApiException>()));
+    await expectLater(
+      controller.reports(ReportServer.library),
+      throwsA(isA<ApiException>()),
+    );
     await write(controller, id, 'one!');
     expect(controller.waitingCount, 1);
 
@@ -228,7 +296,7 @@ void main() {
     reports.offline = false;
     ended = true;
     await expectLater(
-      controller.reports(),
+      controller.reports(ReportServer.library),
       throwsA(isA<SessionEndedException>()),
     );
     await controller.close(report);
@@ -313,7 +381,7 @@ void main() {
     reports.offline = true;
     final (controller, _) = await start();
 
-    expect((await controller.reports()).single.id, id);
+    expect((await controller.reports(ReportServer.library)).single.id, id);
     expect(copies(), hasLength(1));
   });
 

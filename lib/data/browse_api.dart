@@ -948,11 +948,11 @@ class BrowseApi {
         _ => null,
       },
     ),
-    // Music and photos add no fields of their own to their libraries; their routes are their own.
+    // Music, photos and reports add no fields of their own to their libraries; their routes are their own.
     {
       'id': int id,
       'name': String name,
-      'library_type': final String type && ('music' || 'photos'),
+      'library_type': final String type && ('music' || 'photos' || 'reports'),
     } =>
       Library(
         id: id,

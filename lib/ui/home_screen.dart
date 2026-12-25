@@ -107,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (reports != null &&
                 reports.keepsAny &&
                 ModulesScope.of(context).isOn('reports'))
-              _reportsCard(context, reports),
+              _keptReportsCard(context, reports),
           ];
           final withMedia = widget.mediaServers.servers.isNotEmpty;
           if (cards.isEmpty && !withMedia) {
@@ -164,10 +164,11 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget _reportsCard(BuildContext context, ReportsController reports) =>
+  /// Opens the reports kept on the device, whichever library they are from.
+  Widget _keptReportsCard(BuildContext context, ReportsController reports) =>
       CoverCard(
-        cover: ShortcutCover(icon: Shortcut.reports.icon),
-        name: Shortcut.reports.title(context),
+        cover: const ShortcutCover(icon: Icons.description),
+        name: context.t('reports.title'),
         onTap: () => _open(
           ReportsScreen(
             reports: reports,
@@ -183,54 +184,48 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The libraries as a page of their own, [libraries] the book server's: the shortcuts and its
   /// libraries' cards, or the text that it has none; the media servers' sections after them.
-  Widget _libraries(BuildContext context, List<Library> libraries) =>
-      ListenableBuilder(
-        listenable: widget.mediaServers,
-        builder: (context, _) {
-          final withMedia = widget.mediaServers.servers.isNotEmpty;
-          final shortcuts = Shortcut.shownIn(context);
-          // The one shortcut that needs no library.
-          final onlyReports =
-              libraries.isEmpty && shortcuts.contains(Shortcut.reports);
-          final count = libraries.isEmpty
-              ? (onlyReports ? 1 : 0)
-              : shortcuts.length + libraries.length;
-          Widget card(BuildContext context, int index) => onlyReports
-              ? _reportsCard(context, ReportsScope.read(context)!)
-              : _card(context, libraries, index);
-          final empty = Text(
-            context.t('home.empty'),
-            textAlign: TextAlign.center,
-          );
-          if (!withMedia) {
-            return count == 0
-                ? Notice(text: context.t('home.empty'))
-                : CoverGrid(
-                    header: libraries.isEmpty ? empty : null,
-                    itemCount: count,
-                    withDetail: true,
-                    itemBuilder: card,
-                  );
-          }
-          final padding = coverPagePadding(context);
-          return _withMediaSections(context, [
-            if (libraries.isEmpty)
-              SliverPadding(
-                padding: padding.copyWith(bottom: 0),
-                sliver: SliverToBoxAdapter(child: empty),
-              ),
-            if (count > 0)
-              SliverPadding(
-                padding: padding.copyWith(bottom: 0),
-                sliver: SliverCoverGrid(
-                  itemCount: count,
-                  withDetail: true,
-                  itemBuilder: card,
-                ),
-              ),
-          ]);
-        },
-      );
+  Widget _libraries(
+    BuildContext context,
+    List<Library> all,
+  ) => ListenableBuilder(
+    listenable: widget.mediaServers,
+    builder: (context, _) {
+      final withMedia = widget.mediaServers.servers.isNotEmpty;
+      final libraries = [
+        for (final library in all)
+          if (ReportsScope.opens(context, library)) library,
+      ];
+      final count = libraries.isEmpty
+          ? 0
+          : Shortcut.shownIn(context).length + libraries.length;
+      Widget card(BuildContext context, int index) =>
+          _card(context, libraries, index);
+      if (!withMedia) {
+        return count == 0
+            ? Notice(text: context.t('home.empty'))
+            : CoverGrid(itemCount: count, withDetail: true, itemBuilder: card);
+      }
+      final padding = coverPagePadding(context);
+      return _withMediaSections(context, [
+        if (libraries.isEmpty)
+          SliverPadding(
+            padding: padding.copyWith(bottom: 0),
+            sliver: SliverToBoxAdapter(
+              child: Text(context.t('home.empty'), textAlign: TextAlign.center),
+            ),
+          ),
+        if (count > 0)
+          SliverPadding(
+            padding: padding.copyWith(bottom: 0),
+            sliver: SliverCoverGrid(
+              itemCount: count,
+              withDetail: true,
+              itemBuilder: card,
+            ),
+          ),
+      ]);
+    },
+  );
 
   /// The card at [index] of the book server's grid: a shortcut, then each of [libraries].
   Widget _card(BuildContext context, List<Library> libraries, int index) {
@@ -288,6 +283,23 @@ class _HomeScreenState extends State<HomeScreen> {
             libraries: libraries,
           ),
         );
+      case LibraryType.reports:
+        return _iconCard(
+          context,
+          library,
+          Icons.description,
+          () => ReportsScreen(
+            reports: ReportsScope.read(context)!,
+            session: widget.session,
+            catalogs: widget.catalogs,
+            account: widget.account,
+            downloads: widget.downloads,
+            audiobooks: widget.audiobooks,
+            mediaServers: widget.mediaServers,
+            library: library,
+            libraries: libraries,
+          ),
+        );
       default:
     }
     final read = finishedShare(library.finishedCount, library.bookCount);
@@ -328,8 +340,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The card of a music or a photo [library], opening [screen]: the server keeps no cover for one,
-  /// and it has no series to count.
+  /// The card of a music, a photo or a reports [library], opening [screen]: the server keeps no
+  /// cover for one, and it has no series to count.
   Widget _iconCard(
     BuildContext context,
     Library library,
@@ -408,12 +420,23 @@ class _HomeScreenState extends State<HomeScreen> {
       load: () async {
         unawaited(widget.mediaServers.loadLibraries());
         final timeLog = TimeLogScope.read(context);
+        final reports = ReportsScope.read(context);
+        final modules = ModulesScope.read(context);
         final libraries = await session.authorized(
           (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
         );
         _bookLibraries = libraries;
         unawaited(widget.downloads.sendWaiting());
         unawaited(timeLog?.send());
+        // Switched off, reports' libraries are missing for everyone, and come back.
+        if (reports != null && modules.isOn('reports')) {
+          unawaited(
+            reports.keepOnly({
+              for (final library in libraries)
+                if (library.type == LibraryType.reports) library.id,
+            }),
+          );
+        }
         return libraries;
       },
       buildEmpty: true,

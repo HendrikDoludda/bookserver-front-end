@@ -21,9 +21,11 @@ void main() {
 
   const entry = {
     'id': 7,
+    'library_id': 9,
     'title': 'Trip',
     'created_at': 1800000000,
     'updated_at': 1800000060,
+    'can_manage': false,
   };
   const whole = {
     ...entry,
@@ -36,26 +38,34 @@ void main() {
   test('lists the reports', () async {
     final (reports, request) = await asked([
       entry,
-    ], (api) => api.reports('session-1'));
+    ], (api) => api.reports('session-1', 9));
 
     expect((reports.single.id, reports.single.title), (7, 'Trip'));
     expect(
       reports.single.updatedAt,
       DateTime.fromMillisecondsSinceEpoch(1800000060000),
     );
-    expect('${request.method} ${request.url.path}', 'GET /api/v1/reports');
+    expect(reports.single.libraryId, 9);
+    expect(reports.single.canManage, isFalse);
+    expect(
+      '${request.method} ${request.url.path}',
+      'GET /api/v1/reports/libraries/9/items',
+    );
     expect(request.headers['authorization'], 'Bearer session-1');
   });
 
   test('creates, reads, renames and deletes one', () async {
     final (created, creation) = await asked(
       whole,
-      (api) => api.create('session-1', 'Trip'),
+      (api) => api.create('session-1', 9, 'Trip'),
       status: 201,
     );
     expect(created.revision, 3);
     expect(created.lines, const [ReportLine('a', 'one')]);
-    expect(creation.method, 'POST');
+    expect(
+      '${creation.method} ${creation.url.path}',
+      'POST /api/v1/reports/libraries/9/items',
+    );
     expect(creation.body, '{"title":"Trip"}');
 
     final (read, reading) = await asked(
@@ -152,7 +162,7 @@ void main() {
       const {'id': 7},
     ]) {
       expect(
-        asked(body, (api) => api.reports('session-1')),
+        asked(body, (api) => api.reports('session-1', 9)),
         throwsFormatException,
       );
       expect(
