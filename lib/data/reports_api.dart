@@ -3,10 +3,21 @@ import 'dart:convert';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/event_stream.dart';
 import 'package:bookserver/data/report_text.dart';
+import 'package:bookserver/data/word_document.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// What the server says of a report besides its text.
 typedef ReportState = ({String title, String? file, bool fileFailed});
+
+/// What a report's file is: a Markdown text, or a Word document, which lives in its file alone.
+enum ReportKind {
+  markdown,
+  word;
+
+  /// A server from before Word documents says nothing.
+  static ReportKind fromJson(Object? json) =>
+      json == word.name ? word : markdown;
+}
 
 /// A report as its library's list has it.
 @immutable
@@ -17,6 +28,7 @@ class ReportSummary {
     required this.title,
     required this.updatedAt,
     required this.canManage,
+    this.kind = ReportKind.markdown,
     this.file,
     this.fileFailed = false,
   });
@@ -28,6 +40,8 @@ class ReportSummary {
 
   /// Whether the user may rename and delete it.
   final bool canManage;
+
+  final ReportKind kind;
 
   /// Its file's path inside its library's folder, `/` between the names; null while it has none.
   final String? file;
@@ -50,6 +64,7 @@ class ReportSummary {
     title: title,
     updatedAt: updatedAt,
     canManage: canManage,
+    kind: kind,
     file: file,
     fileFailed: fileFailed,
   );
@@ -61,6 +76,7 @@ class ReportSummary {
     title: state.title,
     updatedAt: updatedAt,
     canManage: canManage,
+    kind: kind,
     file: state.file,
     fileFailed: state.fileFailed,
   );
@@ -81,6 +97,7 @@ class ReportSummary {
         title: title,
         updatedAt: _time(updatedAt),
         canManage: canManage,
+        kind: ReportKind.fromJson(json['kind']),
         // A copy kept by an app from before reports had files lacks both.
         file: json['file'] as String?,
         fileFailed: json['file_failed'] == true,
@@ -215,16 +232,21 @@ class ReportsApi {
         _ => throw const FormatException('Not a list of reports.'),
       };
 
-  /// A new report, its file in [folder], a path inside the library's folder.
+  /// A new report of [kind], its file in [folder], a path inside the library's folder.
   Future<ReportContent> create(
     String sessionToken,
     int libraryId,
     String title, {
     String folder = '',
+    ReportKind kind = ReportKind.markdown,
   }) async => ReportContent.fromJson(
     await _client.postJson(
       _of(libraryId),
-      body: {'title': title, if (folder.isNotEmpty) 'folder': folder},
+      body: {
+        'title': title,
+        if (folder.isNotEmpty) 'folder': folder,
+        if (kind != ReportKind.markdown) 'kind': kind.name,
+      },
       bearer: sessionToken,
     ),
   );
@@ -233,6 +255,29 @@ class ReportsApi {
       ReportContent.fromJson(
         await _client.getJson('$_path/$id', bearer: sessionToken),
       );
+
+  /// The Word document [id], read from its file.
+  Future<WordDocument> document(String sessionToken, int id) async =>
+      WordDocument.fromJson(
+        await _client.getJson('$_path/$id/document', bearer: sessionToken),
+      );
+
+  /// Puts [blocks] into the file of the Word document [id], opened at [basedOn].
+  Future<WordDocument> saveDocument(
+    String sessionToken,
+    int id, {
+    required int basedOn,
+    required List<WordBlock> blocks,
+  }) async => WordDocument.fromJson(
+    await _client.putJson(
+      '$_path/$id/document',
+      body: {
+        'based_on': basedOn,
+        'blocks': [for (final block in blocks) block.toJson()],
+      },
+      bearer: sessionToken,
+    ),
+  );
 
   Future<ReportSummary> rename(
     String sessionToken,

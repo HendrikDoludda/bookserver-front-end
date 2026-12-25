@@ -17,6 +17,7 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/directory_form_screen.dart';
 import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/reports/report_screen.dart';
+import 'package:bookserver/ui/reports/word_screen.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,8 +71,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
     super.dispose();
   }
 
-  Future<void> _open(ReportSummary report) =>
-      _show(ReportScreen(reports: widget.reports, report: report));
+  Future<void> _open(ReportSummary report) => _show(switch (report.kind) {
+    ReportKind.markdown => ReportScreen(
+      reports: widget.reports,
+      report: report,
+    ),
+    ReportKind.word => WordScreen(reports: widget.reports, report: report),
+  });
 
   Future<void> _openFolder(String name) => _show(
     ReportsScreen(
@@ -103,13 +109,51 @@ class _ReportsScreenState extends State<ReportsScreen> {
   /// What the paths of everything in the folder start with.
   String get _inside => widget.folder.isEmpty ? '' : '${widget.folder}/';
 
+  Future<ReportKind?> _askKind() => showDialog<ReportKind>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text(context.t('reports.new')),
+      children: [
+        for (final kind in ReportKind.values)
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(kind),
+            child: Row(
+              spacing: Spacing.medium,
+              children: [
+                Icon(_iconOf(kind)),
+                Expanded(child: Text(context.t(_nameOf(kind)))),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
+  static IconData _iconOf(ReportKind kind) => switch (kind) {
+    ReportKind.markdown => Icons.description,
+    ReportKind.word => Icons.article,
+  };
+
+  static String _nameOf(ReportKind kind) => switch (kind) {
+    ReportKind.markdown => 'reports.kind_markdown',
+    ReportKind.word => 'reports.kind_word',
+  };
+
   Future<void> _create(Library library) async {
+    final kind = await _askKind();
+    if (kind == null || !mounted) {
+      return;
+    }
     final created = await askName<ReportSummary>(
       context,
       title: context.t('reports.new'),
       labelKey: 'reports.name',
-      save: (title) =>
-          widget.reports.create(library.id, title, folder: widget.folder),
+      save: (title) => widget.reports.create(
+        library.id,
+        title,
+        folder: widget.folder,
+        kind: kind,
+      ),
     );
     if (created != null && mounted) {
       await _open(created);
@@ -255,7 +299,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
   );
 
   Widget _tile(BuildContext context, ReportSummary report) => ListTile(
-    leading: const Icon(Icons.description),
+    leading: Icon(
+      _iconOf(report.kind),
+      semanticLabel: context.t(_nameOf(report.kind)),
+    ),
     title: Text(report.title),
     subtitle: Text(
       context.t('reports.changed', {

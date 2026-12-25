@@ -6,7 +6,10 @@ import 'package:bookserver/data/session.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/report_preview.dart';
 import 'package:bookserver/ui/reports/report_screen.dart';
+import 'package:bookserver/ui/reports/word_screen.dart';
+import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:fleather/fleather.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -134,6 +137,11 @@ void main() {
     await finishTransition(tester);
   }
 
+  Future<void> tapText(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text));
+    await finishTransition(tester);
+  }
+
   Future<void> openReports(WidgetTester tester) async {
     // Without a connection, the kept reports' card is there in place of the library's.
     final card = cardNamed(
@@ -199,6 +207,7 @@ void main() {
 
     await tester.tap(find.byTooltip(english.text('reports.new')));
     await finishTransition(tester);
+    await tapText(tester, english.text('reports.kind_markdown'));
     await tester.enterText(find.byType(TextField), 'Trip');
     await tester.pump();
     await tester.tap(find.text(english.text('manage.save')));
@@ -367,11 +376,6 @@ void main() {
     await leave(tester);
   });
 
-  Future<void> tapText(WidgetTester tester, String text) async {
-    await tester.tap(find.text(text));
-    await finishTransition(tester);
-  }
-
   testWidgets('folders are browsed, and a new report goes into the open one', (
     tester,
   ) async {
@@ -410,6 +414,7 @@ void main() {
     await until(tester, () => find.text('Rome').evaluate().isNotEmpty);
     await tester.tap(find.byTooltip(english.text('reports.new')));
     await finishTransition(tester);
+    await tapText(tester, english.text('reports.kind_markdown'));
     await tester.enterText(find.byType(TextField), 'Milan');
     await tester.pump();
     await tester.tap(find.text(english.text('manage.save')));
@@ -803,5 +808,298 @@ void main() {
     expect(opened, [Uri.parse('https://example.com/a')]);
     expect(find.byType(Image), findsNothing);
     expect(find.text('view', findRichText: true), findsOneWidget);
+  });
+
+  group('a Word document', () {
+    Map<String, Object?> says(String text) => {
+      'type': 'paragraph',
+      'heading': null,
+      'list': null,
+      'spans': [
+        if (text.isNotEmpty)
+          {'type': 'text', 'text': text, 'bold': false, 'italic': false},
+      ],
+    };
+    const table = {'type': 'kept', 'kept': 0, 'kind': 'table', 'text': 'cell'};
+
+    WordController editor(WidgetTester tester) =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).controller
+            as WordController;
+
+    Future<void> openWord(WidgetTester tester, String title) async {
+      await openReports(tester);
+      await until(tester, () => find.text(title).evaluate().isNotEmpty);
+      await tapText(tester, title);
+      await until(
+        tester,
+        () => find.byType(FleatherEditor).evaluate().isNotEmpty,
+      );
+    }
+
+    bool canSave(WidgetTester tester) => tester
+        .widget<TextButton>(
+          find.widgetWithText(TextButton, english.text('reports.save')),
+        )
+        .enabled;
+
+    Future<void> insert(WidgetTester tester, int at, String text) async {
+      editor(tester).replaceText(
+        at,
+        0,
+        text,
+        selection: TextSelection.collapsed(offset: at + text.length),
+      );
+      await tester.pump();
+    }
+
+    /// Lets Fleather's undo history and cursor timers run out.
+    Future<void> end(WidgetTester tester) async {
+      await leave(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('is written in, and only Save changes its file', (
+      tester,
+    ) async {
+      final id = reports.addWord('Letter', [says('Dear Bob'), table]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+      expect(shows('reports.kept_table'), isTrue);
+      expect(find.text('cell'), findsOneWidget);
+      expect(canSave(tester), isFalse);
+
+      await insert(tester, 8, 'by');
+      expect(shows('reports.unsaved'), isTrue);
+      expect(reports.saves, isEmpty);
+
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => shows('reports.saved'));
+      expect(reports.saves.single['based_on'], 1);
+      expect(reports.blocksOf(id).first, says('Dear Bobby'));
+      expect(canSave(tester), isFalse);
+
+      await insert(tester, 0, 'My ');
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => shows('reports.saved'));
+      expect(reports.saves.last['based_on'], 2);
+      expect(reports.blocksOf(id).first, says('My Dear Bobby'));
+      await end(tester);
+    });
+
+    testWidgets('is formatted with the toolbar', (tester) async {
+      reports.addWord('Letter', [says('one'), says('two')]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+
+      editor(tester)
+          .updateSelection(const TextSelection(baseOffset: 0, extentOffset: 3));
+      await tester.pump();
+      Future<void> press(String key) async {
+        final button = find.byTooltip(english.text(key));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await finishTransition(tester);
+      }
+
+      await press('reports.word_bold');
+      await press('reports.word_style');
+      await tester.tap(
+        find.text(english.text('reports.word_heading', {'level': 2})),
+      );
+      await finishTransition(tester);
+      editor(tester).updateSelection(const TextSelection.collapsed(offset: 5));
+      await tester.pump();
+      await press('reports.word_numbers');
+      await press('reports.word_indent');
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => shows('reports.saved'));
+
+      expect(reports.saves.single['blocks'], [
+        {
+          'type': 'paragraph',
+          'heading': 2,
+          'list': null,
+          'spans': [
+            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+          ],
+        },
+        {
+          ...says('two'),
+          'list': {'kind': 'number', 'level': 1},
+        },
+      ]);
+      await end(tester);
+    });
+
+    testWidgets('keeps what is typed while a save removes a table', (
+      tester,
+    ) async {
+      final id = reports.addWord('Letter', [
+        table,
+        says('text'),
+        {...table, 'kept': 1, 'text': 'second'},
+      ]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+
+      final answered = Completer<void>();
+      reports.holdsSaves = answered.future;
+      editor(tester).replaceText(
+        0,
+        2,
+        '',
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      await tester.pump();
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => reports.saves.isNotEmpty);
+      expect(shows('reports.saving'), isTrue);
+      await insert(tester, 0, 'more ');
+      answered.complete();
+      await until(tester, () => shows('reports.unsaved'));
+
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => shows('reports.saved'));
+      expect(reports.saves.last['blocks'], [
+        says('more text'),
+        {'type': 'kept', 'kept': 0},
+      ]);
+      expect(reports.blocksOf(id), hasLength(2));
+      await end(tester);
+    });
+
+    testWidgets('keeps the text when the file changed, until reloaded', (
+      tester,
+    ) async {
+      final id = reports.addWord('Letter', [says('mine')]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+      reports.rewrite(id, [says('theirs')]);
+      await insert(tester, 0, 'still ');
+      await tapText(tester, english.text('reports.save'));
+      await until(
+        tester,
+        () => find
+            .text(english.text('errors.report_changed'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(reports.blocksOf(id), [says('theirs')]);
+      expect(editor(tester).document.toPlainText(), 'still mine\n');
+
+      await tapText(tester, english.text('reports.reload'));
+      await tapText(tester, english.text('manage.cancel'));
+      expect(editor(tester).document.toPlainText(), 'still mine\n');
+      await tapText(tester, english.text('reports.reload'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(english.text('reports.reload')),
+        ),
+      );
+      await until(tester, () => shows('reports.saved'));
+      expect(editor(tester).document.toPlainText(), 'theirs\n');
+      await end(tester);
+    });
+
+    testWidgets('is left with unsaved changes only once confirmed', (
+      tester,
+    ) async {
+      final id = reports.addWord('Letter', [says('text')]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+      await insert(tester, 0, 'new ');
+
+      await tester.tap(find.byType(BackButton));
+      await finishTransition(tester);
+      expect(shows('reports.leave_question'), isTrue);
+      await tapText(tester, english.text('manage.cancel'));
+      expect(find.byType(WordScreen), findsOneWidget);
+
+      await tester.tap(find.byType(BackButton));
+      await finishTransition(tester);
+      await tapText(tester, english.text('reports.leave'));
+      expect(find.byType(WordScreen), findsNothing);
+      expect(reports.blocksOf(id), [says('text')]);
+      await end(tester);
+    });
+
+    testWidgets('that can only be read says why and has no Save', (
+      tester,
+    ) async {
+      reports.addWord('Contract', [says('text')], readOnly: 'signed');
+      await start(tester);
+      await openWord(tester, 'Contract');
+
+      expect(shows('reports.read_only_signed'), isTrue);
+      expect(shows('reports.save'), isFalse);
+      expect(find.byTooltip(english.text('reports.word_bold')), findsNothing);
+      expect(
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly,
+        isTrue,
+      );
+      await end(tester);
+    });
+
+    testWidgets('is made with New, renamed and deleted', (tester) async {
+      await start(tester);
+      await openReports(tester);
+      await until(tester, () => shows('reports.empty'));
+      await tester.tap(find.byTooltip(english.text('reports.new')));
+      await finishTransition(tester);
+      await tapText(tester, english.text('reports.kind_word'));
+      await tester.enterText(find.byType(TextField), 'Letter');
+      await tester.pump();
+      await tapText(tester, english.text('manage.save'));
+      await until(
+        tester,
+        () => find.byType(FleatherEditor).evaluate().isNotEmpty,
+      );
+      expect(reports.fileOf(1), 'Letter.docx');
+
+      Future<void> choose(String key) async {
+        await tester.tap(find.byTooltip(english.text('player.more')).last);
+        await finishTransition(tester);
+        await tapText(tester, english.text(key));
+      }
+
+      await choose('reports.rename');
+      await tester.enterText(find.byType(TextField), 'Invoice');
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('manage.save')),
+      );
+      await until(
+        tester,
+        () => find.widgetWithText(AppBar, 'Invoice').evaluate().isNotEmpty,
+      );
+      expect(reports.fileOf(1), 'Invoice.docx');
+
+      // Unsaved changes don't keep a deleted document open.
+      await insert(tester, 0, 'text');
+      await choose('reports.delete');
+      await tapText(tester, english.text('manage.delete'));
+      await until(tester, () => !reports.has(1));
+      expect(find.byType(WordScreen), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('that fails to open can be tried again', (tester) async {
+      reports.addWord('Letter', [says('text')]);
+      await start(tester);
+      await openReports(tester);
+      await until(tester, () => find.text('Letter').evaluate().isNotEmpty);
+      reports.offline = true;
+      await tapText(tester, 'Letter');
+      await until(tester, () => shows('browse.reload'));
+      reports.offline = false;
+      await tapText(tester, english.text('browse.reload'));
+      await until(
+        tester,
+        () => find.byType(FleatherEditor).evaluate().isNotEmpty,
+      );
+      await end(tester);
+    });
   });
 }

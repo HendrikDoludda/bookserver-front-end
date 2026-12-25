@@ -6,9 +6,8 @@ import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/reports_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
-import 'package:bookserver/ui/manage/confirm_delete.dart';
-import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/notice.dart';
+import 'package:bookserver/ui/reports/report_actions.dart';
 import 'package:bookserver/ui/reports/report_history_screen.dart';
 import 'package:bookserver/ui/reports/report_preview.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -105,42 +104,6 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
-  Future<void> _rename(ReportSummary report) => askName<ReportSummary>(
-    context,
-    title: context.t('reports.rename'),
-    labelKey: 'reports.name',
-    name: report.title,
-    save: (name) => widget.reports.rename(report.id, name),
-  );
-
-  Future<void> _delete(ReportSummary report) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final catalog = CatalogScope.of(context);
-    if (!await confirmDelete(
-      context,
-      titleKey: 'reports.delete_question',
-      explanationKey: report.file == null
-          ? 'reports.delete_explanation'
-          : 'reports.delete_file_explanation',
-      values: {'name': report.title, 'file': ?report.file},
-    )) {
-      return;
-    }
-    try {
-      await widget.reports.delete(report.id);
-      if (mounted) {
-        navigator.pop();
-      }
-    } on Exception catch (error) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
-        );
-    }
-  }
-
   void _choose(_Entry entry, ReportSync report) {
     switch (entry) {
       case _Entry.history:
@@ -153,9 +116,9 @@ class _ReportScreenState extends State<ReportScreen> {
           ),
         );
       case _Entry.rename:
-        unawaited(_rename(report.summary));
+        unawaited(renameReport(context, widget.reports, report.summary));
       case _Entry.delete:
-        unawaited(_delete(report.summary));
+        unawaited(deleteReport(context, widget.reports, report.summary));
     }
   }
 

@@ -33,6 +33,11 @@ class _Report {
 
   /// Deleted lines included.
   final lines = <_Line>[];
+
+  /// A Word document's blocks; null for a Markdown report.
+  List<Object?>? blocks;
+  var contents = 1;
+  String? readOnly;
   final log = <Map<String, Object?>>[];
   final opIds = <String, int>{};
   final streams = <StreamController<List<int>>>[];
@@ -48,9 +53,17 @@ class _Report {
     'id': id,
     'library_id': libraryId,
     ...state,
+    'kind': blocks == null ? 'markdown' : 'word',
     'created_at': 1800000000,
     'updated_at': updatedAt,
     'can_manage': canManage,
+  };
+
+  Map<String, Object?> get document => {
+    ...entry,
+    'revision': contents,
+    'read_only': readOnly,
+    'blocks': blocks,
   };
 
   Map<String, Object?> get whole => {
@@ -133,6 +146,67 @@ class ReportServer {
     return report.id;
   }
 
+  /// A Word document of [blocks], as the server sends them.
+  int addWord(
+    String title,
+    List<Object?> blocks, {
+    int libraryId = library,
+    String? file,
+    String? readOnly,
+  }) {
+    final id = add(title, const [], libraryId, file ?? '$title.docx');
+    _reports[id]!
+      ..blocks = blocks
+      ..readOnly = readOnly;
+    return id;
+  }
+
+  /// Every save of a Word document, as sent.
+  final saves = <Map<String, Object?>>[];
+
+  /// What saves wait for before they are answered.
+  Future<void>? holdsSaves;
+
+  List<Object?> blocksOf(int id) => _reports[id]!.blocks!;
+
+  /// Another program's save of the Word document [id].
+  void rewrite(int id, List<Object?> blocks) => _reports[id]!
+    ..blocks = blocks
+    ..contents += 1;
+
+  Future<http.Response> _save(_Report report, Map<String, Object?> body) async {
+    saves.add(body);
+    await holdsSaves;
+    if (body['based_on'] != report.contents) {
+      return jsonAnswer({'error': 'report_changed'}, 409);
+    }
+    rewrite(report.id, _countedAnew(body['blocks']! as List<Object?>));
+    return jsonAnswer(report.document);
+  }
+
+  /// [blocks] with their kept elements numbered from 0, as the server reads the file it wrote.
+  static List<Object?> _countedAnew(List<Object?> blocks) {
+    var next = 0;
+    Object? count(Object? sent) {
+      final part = sent! as Map<String, Object?>;
+      return switch (part) {
+        {'type': 'kept'} => {
+          ...part,
+          'kept': next++,
+          'kind': 'table',
+          'text': 'kept',
+        },
+        {'spans': final List<Object?> spans} => {
+          ...part,
+          'spans': [for (final span in spans) count(span)],
+        },
+        _ => part,
+      };
+    }
+
+    return [for (final block in blocks) count(block)];
+  }
+
   /// Another device's [ops], made on the report as it is.
   void edit(int id, List<Map<String, Object?>> ops) {
     final report = _reports[id]!;
@@ -145,7 +219,10 @@ class ReportServer {
   void retitle(int id, String title) {
     final report = _reports[id]!..title = title;
     if (report.file case final file?) {
-      report.file = file.replaceFirst(RegExp(r'[^/]*$'), '$title.md');
+      report.file = file.replaceFirst(
+        RegExp(r'[^/]*$'),
+        '$title.${report.blocks == null ? 'md' : 'docx'}',
+      );
     }
     _send(report, 'title', report.state);
   }
@@ -213,6 +290,17 @@ class ReportServer {
       if (hidden.contains(libraryId)) {
         return Future.value(_notFound);
       }
+      if (request.method == 'POST' && body['kind'] == 'word') {
+        final id = addWord(
+          body['title']! as String,
+          [
+            {'type': 'paragraph', 'spans': <Object?>[]},
+          ],
+          libraryId: libraryId,
+          file: [?body['folder'], '${body['title']}.docx'].join('/'),
+        );
+        return Future.value(jsonAnswer(_reports[id]!.whole, 201));
+      }
       return Future.value(switch (request.method) {
         'POST' => jsonAnswer(
           _reports[add(
@@ -241,6 +329,10 @@ class ReportServer {
     switch ((request.method, segments.skip(1).toList())) {
       case ('GET', []):
         return Future.value(jsonAnswer(report.whole));
+      case ('GET', ['document']):
+        return Future.value(jsonAnswer(report.document));
+      case ('PUT', ['document']):
+        return _save(report, body);
       case ('PATCH', []):
         retitle(report.id, body['title']! as String);
         return Future.value(jsonAnswer(report.entry));

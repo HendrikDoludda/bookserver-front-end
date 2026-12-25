@@ -8,6 +8,7 @@ import 'package:bookserver/data/report_sync.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/word_document.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// The account reports are kept for, on its server.
@@ -201,18 +202,22 @@ class ReportsController {
     }
   }
 
-  /// A new, empty report titled [title] in the [folder] of the library [libraryId]; it takes the
-  /// server.
+  /// A new, empty report of [kind] titled [title] in the [folder] of the library [libraryId]; it takes the
+  /// server. A Word document is never kept on the device.
   Future<ReportSummary> create(
     int libraryId,
     String title, {
     String folder = '',
+    ReportKind kind = ReportKind.markdown,
   }) async {
     final owner = await _namedOwner();
     final content = await _callFor(owner)(
-      (api, token) => api.create(token, libraryId, title, folder: folder),
+      (api, token) =>
+          api.create(token, libraryId, title, folder: folder, kind: kind),
     );
-    await _keep(owner, content.summary.id, ReportCopy.of(content));
+    if (kind == ReportKind.markdown) {
+      await _keep(owner, content.summary.id, ReportCopy.of(content));
+    }
     return content.summary;
   }
 
@@ -262,6 +267,21 @@ class ReportsController {
       _active.remove(id);
     }
   }
+
+  /// The Word document [id], from the server.
+  Future<WordDocument> document(int id) =>
+      _session.authorized((api, token) => ReportsApi(api).document(token, id));
+
+  /// Saves [blocks] into the Word document [id], opened at the revision [basedOn].
+  Future<WordDocument> saveDocument(
+    int id, {
+    required int basedOn,
+    required List<WordBlock> blocks,
+  }) => _session.authorized(
+    (api, token) =>
+        ReportsApi(api)
+            .saveDocument(token, id, basedOn: basedOn, blocks: blocks),
+  );
 
   /// The report's versions, the newest first.
   Future<List<ReportVersion>> versions(int id) =>

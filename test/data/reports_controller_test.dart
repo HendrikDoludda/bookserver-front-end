@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/reports_controller.dart';
@@ -103,6 +105,32 @@ void main() {
     );
     expect(controller.waitingCount, 0);
     expect(reports.openStreams, 0);
+  });
+
+  test('a new Word document is not kept on the device', () async {
+    final (controller, _) = await start();
+
+    final created = await controller.create(
+      ReportServer.library,
+      'Letter',
+      kind: ReportKind.word,
+    );
+    expect(created.kind, ReportKind.word);
+    expect(copies(), isEmpty);
+
+    final document = await controller.document(created.id);
+    final saved = await controller.saveDocument(
+      created.id,
+      basedOn: document.revision,
+      blocks: const [
+        WordParagraph(spans: [WordText('one')]),
+      ],
+    );
+    expect(saved.revision, document.revision + 1);
+    expect(saved.blocks, const [
+      WordParagraph(spans: [WordText('one')]),
+    ]);
+    expect(copies(), isEmpty);
   });
 
   test(

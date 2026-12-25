@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/reports_api.dart';
+import 'package:bookserver/data/word_document.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -52,6 +55,96 @@ void main() {
       'GET /api/v1/reports/libraries/9/items',
     );
     expect(request.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('a report is Markdown unless the server says Word', () {
+    ReportKind of(Object? kind) =>
+        ReportSummary.fromJson({...entry, 'kind': kind}).kind;
+
+    expect(ReportSummary.fromJson(entry).kind, ReportKind.markdown);
+    expect(of('markdown'), ReportKind.markdown);
+    expect(of('word'), ReportKind.word);
+  });
+
+  test('asks for a Word document only when told to', () async {
+    final (_, word) = await asked(
+      whole,
+      (api) => api.create('session-1', 9, 'Trip', kind: ReportKind.word),
+      status: 201,
+    );
+    expect(word.body, '{"title":"Trip","kind":"word"}');
+  });
+
+  test('reads and saves a Word document', () async {
+    const document = {
+      ...entry,
+      'kind': 'word',
+      'revision': 4,
+      'read_only': null,
+      'blocks': [
+        {
+          'type': 'paragraph',
+          'heading': null,
+          'list': {'kind': 'number', 'level': 2},
+          'spans': [
+            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+            {'type': 'kept', 'kept': 0, 'kind': 'link', 'text': 'there'},
+          ],
+        },
+        {'type': 'kept', 'kept': 1, 'kind': 'table', 'text': 'cell'},
+      ],
+    };
+    final (read, reading) = await asked(
+      document,
+      (api) => api.document('session-1', 7),
+    );
+    expect(
+      '${reading.method} ${reading.url.path}',
+      'GET /api/v1/reports/7/document',
+    );
+    expect((read.revision, read.readOnly), (4, null));
+    expect(read.summary.kind, ReportKind.word);
+    expect(read.blocks, const [
+      WordParagraph(
+        list: (numbered: true, level: 2),
+        spans: [WordText('one', bold: true), WordKept(0)],
+      ),
+      WordKept(1),
+    ]);
+    final table = read.blocks.last as WordKept;
+    expect((table.kind, table.text), ('table', 'cell'));
+
+    final (_, saving) = await asked(
+      document,
+      (api) =>
+          api.saveDocument('session-1', 7, basedOn: 4, blocks: read.blocks),
+    );
+    expect(
+      '${saving.method} ${saving.url.path}',
+      'PUT /api/v1/reports/7/document',
+    );
+    expect(jsonDecode(saving.body), {
+      'based_on': 4,
+      'blocks': [
+        {
+          'type': 'paragraph',
+          'heading': null,
+          'list': {'kind': 'number', 'level': 2},
+          'spans': [
+            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+            {'type': 'kept', 'kept': 0},
+          ],
+        },
+        {'type': 'kept', 'kept': 1},
+      ],
+    });
+  });
+
+  test('a document is read-only for whatever reason is given', () {
+    expect(WordReadOnly.fromJson(null), isNull);
+    expect(WordReadOnly.fromJson('signed'), WordReadOnly.signed);
+    expect(WordReadOnly.fromJson('strict'), WordReadOnly.strict);
+    expect(WordReadOnly.fromJson('new reason'), WordReadOnly.protected);
   });
 
   test('creates, reads, renames and deletes one', () async {
