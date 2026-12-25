@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/event_stream.dart';
+import 'package:bookserver/data/presentation.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/data/workbook.dart';
@@ -10,21 +11,27 @@ import 'package:flutter/foundation.dart' show immutable;
 /// What the server says of a report besides its text.
 typedef ReportState = ({String title, String? file, bool fileFailed});
 
-/// What a report's file is: a Markdown text, or a Word or Excel file, which lives in its file alone.
+/// What a report's file is: a Markdown text, or a Word, Excel or PowerPoint file, which lives in its
+/// file alone.
 enum ReportKind {
   markdown,
   word,
-  excel;
+  excel,
+  powerpoint;
+
+  /// Whether the server makes new ones.
+  bool get startsEmpty => this != powerpoint;
 
   /// A server from before Word documents says nothing.
   static ReportKind fromJson(Object? json) => switch (json) {
     'word' => word,
     'excel' => excel,
+    'powerpoint' => powerpoint,
     _ => markdown,
   };
 }
 
-/// Why a Word or Excel file can only be read.
+/// Why a Word, Excel or PowerPoint file can only be read.
 enum DocumentReadOnly {
   signed,
   protected,
@@ -344,6 +351,33 @@ class ReportsApi {
       bearer: sessionToken,
     ),
   );
+
+  /// The PowerPoint file [id].
+  Future<Presentation> presentation(String sessionToken, int id) async =>
+      Presentation.fromJson(
+        await _client.getJson('$_path/$id/presentation', bearer: sessionToken),
+      );
+
+  /// Puts [changes] into the PowerPoint file [id], opened at [basedOn].
+  Future<Presentation> savePresentation(
+    String sessionToken,
+    int id, {
+    required int basedOn,
+    required List<TextChange> changes,
+  }) async => Presentation.fromJson(
+    await _client.putJson(
+      '$_path/$id/presentation',
+      body: {
+        'based_on': basedOn,
+        'changes': [for (final change in changes) change.toJson()],
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Where the picture [number] of the PowerPoint file [id] is, as the file is at [revision].
+  static String picturePath(int id, int number, int revision) =>
+      '$_path/$id/presentation/pictures/$number?revision=$revision';
 
   Future<ReportSummary> rename(
     String sessionToken,

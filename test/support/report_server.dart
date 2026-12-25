@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'fake_server.dart';
+import 'images.dart';
+import 'slides.dart' as slides;
 
 class _Line {
   _Line(this.id, this.text, this.revision);
@@ -40,7 +42,12 @@ class _Report {
   /// An Excel file's sheets, as [ReportServer.sheet] makes them; null for any other report.
   List<Map<String, Object?>>? sheets;
 
-  String get kind => blocks != null
+  /// A PowerPoint file's slides, as `slides.dart` makes them; null for any other report.
+  List<Map<String, Object?>>? slides;
+
+  String get kind => slides != null
+      ? 'powerpoint'
+      : blocks != null
       ? 'word'
       : sheets != null
       ? 'excel'
@@ -84,6 +91,16 @@ class _Report {
         {'sheet': number, 'name': sheet['name']},
     ],
     'sheet': {...sheets![sheet], 'sheet': sheet},
+  };
+
+  Map<String, Object?> get presentation => {
+    ...entry,
+    'revision': contents,
+    'read_only': readOnly,
+    'width': 960.0,
+    'height': 540.0,
+    'backdrops': [<Object?>[]],
+    'slides': slides,
   };
 
   Map<String, Object?> get whole => {
@@ -306,7 +323,46 @@ class ReportServer {
     return jsonAnswer(report.workbook(body['sheet']! as int));
   }
 
-  /// Every save of a Word or Excel file, as sent.
+  /// A new PowerPoint file, answering its id.
+  int addPowerPoint(
+    String title,
+    List<Map<String, Object?>> slides, {
+    String? readOnly,
+  }) {
+    final id = add(title, const [], library, '$title.pptx');
+    _reports[id]!
+      ..slides = slides
+      ..readOnly = readOnly;
+    return id;
+  }
+
+  /// Another program's save of the PowerPoint file [id].
+  void redraw(int id, List<Map<String, Object?>> slides) => _reports[id]!
+    ..slides = slides
+    ..contents += 1;
+
+  Future<http.Response> _saveTexts(
+    _Report report,
+    Map<String, Object?> body,
+  ) async {
+    saves.add(body);
+    await holdsSaves;
+    if (body['based_on'] != report.contents) {
+      return jsonAnswer({'error': 'report_changed'}, 409);
+    }
+    for (final change
+        in (body['changes']! as List).cast<Map<String, Object?>>()) {
+      final slide = report.slides![change['slide']! as int];
+      slides.rewriteText(
+        slides.textsOf(slide)[change['text']]!,
+        change['paragraphs']! as List<Object?>,
+      );
+    }
+    report.contents += 1;
+    return jsonAnswer(report.presentation);
+  }
+
+  /// Every save of a Word, Excel or PowerPoint file, as sent.
   final saves = <Map<String, Object?>>[];
 
   /// What saves wait for before they are answered.
@@ -498,6 +554,12 @@ class ReportServer {
         );
       case ('PUT', ['workbook']) when report.sheets != null:
         return _saveCells(report, body);
+      case ('GET', ['presentation']) when report.slides != null:
+        return Future.value(jsonAnswer(report.presentation));
+      case ('PUT', ['presentation']) when report.slides != null:
+        return _saveTexts(report, body);
+      case ('GET', ['presentation', 'pictures', _]):
+        return Future.value(http.Response.bytes(onePixelPng, 200));
       case ('PATCH', []):
         retitle(report.id, body['title']! as String);
         return Future.value(jsonAnswer(report.entry));

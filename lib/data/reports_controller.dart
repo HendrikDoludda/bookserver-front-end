@@ -9,6 +9,7 @@ import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/presentation.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -309,6 +310,25 @@ class ReportsController {
       language: language,
     ),
   );
+
+  /// The PowerPoint file [id], from the server.
+  Future<Presentation> presentation(int id) => _session.authorized(
+    (api, token) => ReportsApi(api).presentation(token, id),
+  );
+
+  /// Saves [changes] into the PowerPoint file [id], opened at the revision [basedOn].
+  Future<Presentation> savePresentation(
+    int id, {
+    required int basedOn,
+    required List<TextChange> changes,
+  }) => _session.authorized(
+    (api, token) =>
+        ReportsApi(api)
+            .savePresentation(token, id, basedOn: basedOn, changes: changes),
+  );
+
+  /// What the pictures of a presentation are loaded with.
+  SessionController get session => _session;
 
   /// The report's versions, the newest first.
   Future<List<ReportVersion>> versions(int id) =>

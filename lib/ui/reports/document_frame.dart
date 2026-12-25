@@ -11,7 +11,7 @@ import 'package:bookserver/ui/reports/report_actions.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A Word or Excel file to edit, saved by Save alone: until then its changes are only on the
+/// A Word, Excel or PowerPoint file to edit, saved by Save alone: until then its changes are only on the
 /// screen, and leaving asks first. The menu holds Rename and Delete for who may.
 abstract class DocumentScreen extends StatefulWidget {
   const DocumentScreen({

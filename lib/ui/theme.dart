@@ -14,6 +14,9 @@ abstract final class Widths {
   /// The widest a column of running text gets, so its lines stay easy to follow.
   static const double reading = 720;
 
+  /// The widest a slide gets: as large as PowerPoint's own points on a common screen.
+  static const double slide = 960;
+
   /// The widest a QR code gets: large enough for a phone camera across a desk.
   static const double qrCode = 240;
 

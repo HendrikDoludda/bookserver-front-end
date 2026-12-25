@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/document_frame.dart';
+import 'package:bookserver/ui/reports/office_toolbar.dart';
 import 'package:bookserver/ui/reports/word_kept.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -84,9 +85,16 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (canEdit) _Toolbar(editor: _editor!, focus: _focus),
+      if (canEdit) _toolbar(_editor!),
       Expanded(child: _text(context, _editor!, readOnly: !canEdit)),
     ],
+  );
+
+  Widget _toolbar(WordController editor) => OfficeToolbar(
+    editor: editor,
+    focus: _focus,
+    lists: true,
+    styles: _Styles(editor: editor, focus: _focus),
   );
 
   Widget _text(
@@ -113,99 +121,18 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
   );
 }
 
-/// What a Word document is formatted with, for the selection of [editor].
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({required this.editor, required this.focus});
+/// Chooses between plain text and the headings, for the selection of [editor].
+class _Styles extends StatelessWidget {
+  const _Styles({required this.editor, required this.focus});
 
   final WordController editor;
   final FocusNode focus;
 
   @override
-  Widget build(BuildContext context) => TextFieldTapRegion(
-    child: ListenableBuilder(
-      listenable: editor,
-      builder: (context, _) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: Spacing.small),
-        child: Row(
-          children: [
-            _button(
-              context,
-              Icons.undo,
-              'reports.word_undo',
-              editor.canUndo ? editor.undo : null,
-            ),
-            _button(
-              context,
-              Icons.redo,
-              'reports.word_redo',
-              editor.canRedo ? editor.redo : null,
-            ),
-            _styles(context),
-            for (final (icon, key, attribute) in [
-              (Icons.format_bold, 'reports.word_bold', ParchmentAttribute.bold),
-              (
-                Icons.format_italic,
-                'reports.word_italic',
-                ParchmentAttribute.italic,
-              ),
-              (
-                Icons.format_list_bulleted,
-                'reports.word_bullets',
-                ParchmentAttribute.ul,
-              ),
-              (
-                Icons.format_list_numbered,
-                'reports.word_numbers',
-                ParchmentAttribute.ol,
-              ),
-            ])
-              _button(
-                context,
-                icon,
-                key,
-                () => editor.toggle(attribute),
-                isOn: editor.isOn(attribute),
-              ),
-            _button(
-              context,
-              Icons.format_indent_decrease,
-              'reports.word_outdent',
-              editor.inList && editor.level > 0
-                  ? () => editor.indent(-1)
-                  : null,
-            ),
-            _button(
-              context,
-              Icons.format_indent_increase,
-              'reports.word_indent',
-              editor.canIndent ? () => editor.indent(1) : null,
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: editor, builder: _build);
 
-  Widget _button(
-    BuildContext context,
-    IconData icon,
-    String key,
-    VoidCallback? onPressed, {
-    bool? isOn,
-  }) => IconButton(
-    icon: Icon(icon),
-    tooltip: context.t(key),
-    isSelected: isOn,
-    onPressed: onPressed == null
-        ? null
-        : () {
-            onPressed();
-            focus.requestFocus();
-          },
-  );
-
-  Widget _styles(BuildContext context) {
+  Widget _build(BuildContext context, Widget? _) {
     String nameOf(int level) => level == 0
         ? context.t('reports.word_text')
         : context.t('reports.word_heading', {'level': level});

@@ -17,20 +17,7 @@ ParchmentDocument toEditor(List<WordBlock> blocks) {
           ..insert(BlockEmbed(_kept, data: _dataOf(block)).toJson())
           ..insert('\n');
       case WordParagraph(:final heading, :final list, :final spans):
-        for (final span in spans) {
-          switch (span) {
-            case WordKept():
-              delta.insert(SpanEmbed(_kept, data: _dataOf(span)).toJson());
-            case WordText(:final text, :final bold, :final italic):
-              delta.insert(
-                text,
-                _orNone({
-                  if (bold) ..._json(ParchmentAttribute.bold),
-                  if (italic) ..._json(ParchmentAttribute.italic),
-                }),
-              );
-          }
-        }
+        insertSpans(delta, spans);
         delta.insert(
           '\n',
           _orNone({
@@ -48,6 +35,24 @@ ParchmentDocument toEditor(List<WordBlock> blocks) {
   return ParchmentDocument.fromDelta(
     delta.isEmpty ? (delta..insert('\n')) : delta,
   );
+}
+
+/// Puts a paragraph's [spans] at the end of [delta].
+void insertSpans(Delta delta, List<WordSpan> spans) {
+  for (final span in spans) {
+    switch (span) {
+      case WordKept():
+        delta.insert(SpanEmbed(_kept, data: _dataOf(span)).toJson());
+      case WordText(:final text, :final bold, :final italic):
+        delta.insert(
+          text,
+          _orNone({
+            if (bold) ..._json(ParchmentAttribute.bold),
+            if (italic) ..._json(ParchmentAttribute.italic),
+          }),
+        );
+    }
+  }
 }
 
 /// To Parchment, text with no attributes and text with an empty map of them are different, and it
@@ -78,8 +83,20 @@ WordKept? keptIn(EmbeddableObject embed) => switch (embed.data) {
 };
 
 /// What the editor holds, as blocks.
-List<WordBlock> fromEditor(ParchmentDocument document) {
-  final blocks = <WordBlock>[];
+List<WordBlock> fromEditor(ParchmentDocument document) => [
+  for (final line in editorLines(document))
+    line.between ?? _paragraph(line.attributes, line.spans),
+];
+
+/// A line of the editor: its own attributes and its pieces, or what stands there instead of text.
+typedef EditorLine = ({
+  Map<String, Object?> attributes,
+  List<WordSpan> spans,
+  WordKept? between,
+});
+
+List<EditorLine> editorLines(ParchmentDocument document) {
+  final lines = <EditorLine>[];
   var spans = <WordSpan>[];
   WordKept? between;
   for (final operation in document.toDelta().toList()) {
@@ -99,7 +116,7 @@ List<WordBlock> fromEditor(ParchmentDocument document) {
     }
     for (final (index, line) in data.split('\n').indexed) {
       if (index > 0) {
-        blocks.add(between ?? _paragraph(attributes, spans));
+        lines.add((attributes: attributes, spans: spans, between: between));
         spans = [];
         between = null;
       }
@@ -115,10 +132,10 @@ List<WordBlock> fromEditor(ParchmentDocument document) {
       }
     }
   }
-  return blocks;
+  return lines;
 }
 
-/// What no Word file can hold, and the character a copied embed becomes in plain text.
+/// What no Office file can hold, and the character a copied embed becomes in plain text.
 final _unwritable = RegExp('[\u0000-\u0008\u000a-\u001f\ufffc\ufffe\uffff]');
 
 WordParagraph _paragraph(
@@ -185,20 +202,36 @@ Iterable<WordKept> _keptOf(List<WordBlock> blocks) sync* {
 bool keepsAll(List<WordBlock> blocks, List<WordBlock> before) =>
     _keptOf(blocks).length == _keptOf(before).length;
 
-/// Fleather's controller, for only what a Word document is saved with: its shortcuts would also
+/// Fleather's controller, for only what an Office file is saved with: its shortcuts would also
 /// underline, and indent any paragraph, which a save would silently drop.
-class WordController extends FleatherController {
-  WordController(List<WordBlock> blocks)
-    : super(
-        document: toEditor(blocks),
-        autoFormats: AutoFormats(autoFormats: const []),
-      );
+abstract class OfficeTextController extends FleatherController {
+  OfficeTextController({required super.document})
+    : super(autoFormats: AutoFormats(autoFormats: const []));
 
   bool isOn(ParchmentAttribute<Object?> attribute) =>
       getSelectionStyle().containsSame(attribute);
 
   void toggle(ParchmentAttribute<Object?> attribute) =>
       formatSelection(isOn(attribute) ? attribute.unset : attribute);
+
+  int get level =>
+      getSelectionStyle().get(ParchmentAttribute.indent)?.value ?? 0;
+
+  bool get canIndent;
+  bool get canOutdent;
+
+  void indent(int by) {
+    final level = this.level + by;
+    formatSelection(
+      level <= 0
+          ? ParchmentAttribute.indent.unset
+          : ParchmentAttribute.indent.withLevel(level),
+    );
+  }
+}
+
+class WordController extends OfficeTextController {
+  WordController(List<WordBlock> blocks) : super(document: toEditor(blocks));
 
   /// 1 to 6; null for text.
   void setHeading(int? level) => formatSelection(switch (level) {
@@ -216,19 +249,11 @@ class WordController extends FleatherController {
 
   bool get inList => isOn(ParchmentAttribute.ul) || isOn(ParchmentAttribute.ol);
 
-  int get level =>
-      getSelectionStyle().get(ParchmentAttribute.indent)?.value ?? 0;
-
+  @override
   bool get canIndent => inList && level < _deepestLevel;
 
-  void indent(int by) {
-    final level = this.level + by;
-    formatSelection(
-      level <= 0
-          ? ParchmentAttribute.indent.unset
-          : ParchmentAttribute.indent.withLevel(level),
-    );
-  }
+  @override
+  bool get canOutdent => inList && level > 0;
 
   @override
   void formatText(

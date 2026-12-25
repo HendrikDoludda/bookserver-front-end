@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/report_text.dart';
+import 'package:bookserver/data/presentation.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/data/workbook.dart';
@@ -66,6 +67,7 @@ void main() {
     expect(of('markdown'), ReportKind.markdown);
     expect(of('word'), ReportKind.word);
     expect(of('excel'), ReportKind.excel);
+    expect(of('powerpoint'), ReportKind.powerpoint);
   });
 
   test('asks for a Word document only when told to', () async {
@@ -140,6 +142,46 @@ void main() {
         {'type': 'kept', 'kept': 1},
       ],
     });
+  });
+
+  test('reads and saves a PowerPoint file', () async {
+    const presentation = {
+      ...entry,
+      'kind': 'powerpoint',
+      'revision': 4,
+      'read_only': 'strict',
+      'width': 960,
+      'height': 540,
+      'backdrops': <Object?>[],
+      'slides': <Object?>[],
+    };
+    final (read, reading) = await asked(
+      presentation,
+      (api) => api.presentation('session-1', 7),
+    );
+    expect(reading.url.path, '/api/v1/reports/7/presentation');
+    expect((read.revision, read.readOnly), (4, DocumentReadOnly.strict));
+    final (_, saving) = await asked(
+      presentation,
+      (api) => api.savePresentation(
+        'session-1',
+        7,
+        basedOn: 4,
+        changes: [
+          TextChange((slide: 2, text: 1), [SlideParagraph(1, const [])]),
+        ],
+      ),
+    );
+    expect(saving.method, 'PUT');
+    expect(
+      saving.body,
+      '{"based_on":4,"changes":[{"slide":2,"text":1,'
+      '"paragraphs":[{"level":1,"spans":[]}]}]}',
+    );
+    expect(
+      ReportsApi.picturePath(7, 12, 4),
+      '/api/v1/reports/7/presentation/pictures/12?revision=4',
+    );
   });
 
   test('reads and saves an Excel file', () async {

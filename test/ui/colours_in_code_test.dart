@@ -27,6 +27,11 @@ const _notTheApps = {
     'const _white = Color(0xFFFFFFFF);',
     'Color? _inFile(int? argb) => argb == null ? null : Color(argb);',
   ],
+  // A presentation's own colours, and a grey for what stands on its slides in their place.
+  'lib/ui/reports/slide_view.dart': [
+    'const _grey = Color(0xFF808080);',
+    'Color _inFile(int argb) => Color(argb);',
+  ],
   // An EPUB's own colours, read from its stylesheets.
   'lib/data/epub_layout.dart': [
     'this.color = const Color(0xFF000000),',
