@@ -42,7 +42,8 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   late var _type =
       widget.library?.type ??
       LibraryType.values.firstWhere(
-        (type) => ModulesScope.read(context).isOn(type.module),
+        (type) =>
+            !type.hasOneFolder && ModulesScope.read(context).isOn(type.module),
         orElse: () => LibraryType.books,
       );
   late var _sensitive = widget.library?.sensitive ?? false;
@@ -484,7 +485,9 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
               decoration: InputDecoration(labelText: context.t('manage.type')),
               items: [
                 for (final type in LibraryType.values)
-                  if (type == _type || modules.isOn(type.module))
+                  if (type == _type ||
+                      type == _saved?.type ||
+                      (!type.hasOneFolder && modules.isOn(type.module)))
                     DropdownMenuItem(
                       value: type,
                       child: Text(context.t(typeTextKey(type))),

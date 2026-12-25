@@ -66,6 +66,8 @@ class ReportCopy {
     'title': summary.title,
     'updated_at': summary.updatedAt.millisecondsSinceEpoch ~/ 1000,
     'can_manage': summary.canManage,
+    'file': summary.file,
+    'file_failed': summary.fileFailed,
     'revision': revision,
     'lines': [for (final line in lines) line.toJson()],
     'text': text,
@@ -237,7 +239,7 @@ class ReportSync extends ChangeNotifier {
     }
     _text = written;
     _dirty = true;
-    _summary = _summary.changed(updatedAt: DateTime.now());
+    _summary = _summary.at(DateTime.now());
     _refusals = 0;
     if (_problem
         case ReportProblem.full ||
@@ -262,10 +264,12 @@ class ReportSync extends ChangeNotifier {
     await _stored;
   }
 
-  /// The report's new title, as the server took it.
-  void retitled(ReportSummary summary) {
-    _summary = summary;
-    _changed();
+  /// The server says [state] of the report.
+  void restate(ReportState state) {
+    if (state != _summary.state) {
+      _summary = _summary.inState(state);
+      _changed();
+    }
   }
 
   /// The report is gone from the server, or the account from the device.
@@ -605,10 +609,8 @@ class ReportSync extends ChangeNotifier {
 
   void _hear(ReportEvent event) {
     switch (event) {
-      case ReportTitled(:final title):
-        if (title != _summary.title) {
-          retitled(_summary.changed(title: title));
-        }
+      case ReportStated(:final state):
+        restate(state);
       case ReportEdited(:final changes):
         _news.add(changes);
         unawaited(_sync());

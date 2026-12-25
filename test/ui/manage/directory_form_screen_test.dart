@@ -102,14 +102,26 @@ void main() {
     ]);
   });
 
-  testWidgets('a folder gets no library of reports', (tester) async {
-    await newFolder(tester, ManageServer(), '/music/Records');
+  testWidgets('a folder can get a library of reports', (tester) async {
+    final server = ManageServer();
+    await newFolder(tester, server, '/home/Notes');
 
     await tester.tap(find.text(english.text('manage.type_books')));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text(english.text('manage.type_reports')).last,
+      50,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text(english.text('manage.type_reports')).last);
+    await tester.pumpAndSettle();
+    await add(tester);
 
-    expect(find.text(english.text('manage.type_music')), findsWidgets);
-    expect(find.text(english.text('manage.type_reports')), findsNothing);
+    expect(server.changes, [
+      'POST /api/v1/directories '
+          '{"path":"/home/Notes","scanned":true,"create_library":true,"library_type":"reports",'
+          '"library_name":"Notes"}',
+    ]);
   });
 
   testWidgets("a module switched off has none of its types on offer, and the first type on offer is the "

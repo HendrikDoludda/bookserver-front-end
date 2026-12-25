@@ -4,6 +4,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/reports_controller.dart';
@@ -13,14 +14,18 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/manage/directory_form_screen.dart';
 import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/reports/report_screen.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The reports of [library], the last changed first, with the [libraries] beside them if they are
-/// known, and New report, which opens the one it makes; without a [library], the reports kept on
-/// the device. The list loads again as a report closes.
+/// What lies in the [folder] of [library]: its folders by name, then its reports, the last changed
+/// first, with the [libraries] beside them if they are known, and New report, which makes one there
+/// and opens it. Without a [library], the reports kept on the device, in the folders of all their
+/// libraries. Admins can give a library without a folder its one. The list loads again as a report
+/// or a folder closes.
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({
     super.key,
@@ -33,6 +38,7 @@ class ReportsScreen extends StatefulWidget {
     required this.mediaServers,
     this.library,
     this.libraries,
+    this.folder = '',
   });
 
   final ReportsController reports;
@@ -45,6 +51,9 @@ class ReportsScreen extends StatefulWidget {
   final Library? library;
   final List<Library>? libraries;
 
+  /// A path inside the library's folder, `/` between the names; empty for that one itself.
+  final String folder;
+
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
 }
@@ -52,43 +61,122 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen> {
   final _reloads = ValueNotifier(0);
 
+  /// Whether the library has no folder, as far as an admin's app found out.
+  var _lacksFolder = false;
+
   @override
   void dispose() {
     _reloads.dispose();
     super.dispose();
   }
 
-  Future<void> _open(ReportSummary report) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReportScreen(reports: widget.reports, report: report),
-      ),
-    );
+  Future<void> _open(ReportSummary report) =>
+      _show(ReportScreen(reports: widget.reports, report: report));
+
+  Future<void> _openFolder(String name) => _show(
+    ReportsScreen(
+      reports: widget.reports,
+      session: widget.session,
+      catalogs: widget.catalogs,
+      account: widget.account,
+      downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
+      mediaServers: widget.mediaServers,
+      library: widget.library,
+      libraries: widget.libraries,
+      folder: '$_inside$name',
+    ),
+  );
+
+  Future<void> _addFolder(Library library) => _show(
+    DirectoryFormScreen(session: widget.session, libraryId: library.id),
+  );
+
+  Future<void> _show(Widget screen) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => screen));
     if (mounted) {
       _reloads.value++;
     }
   }
+
+  /// What the paths of everything in the folder start with.
+  String get _inside => widget.folder.isEmpty ? '' : '${widget.folder}/';
 
   Future<void> _create(Library library) async {
     final created = await askName<ReportSummary>(
       context,
       title: context.t('reports.new'),
       labelKey: 'reports.name',
-      save: (title) => widget.reports.create(library.id, title),
+      save: (title) =>
+          widget.reports.create(library.id, title, folder: widget.folder),
     );
     if (created != null && mounted) {
       await _open(created);
     }
   }
 
-  Future<List<ReportSummary>> _load() async => switch (widget.library) {
-    final library? => await widget.reports.reports(library.id),
-    null => widget.reports.kept,
+  /// The reports in the folder and in those inside it.
+  Future<List<ReportSummary>> _load() async {
+    final library = widget.library;
+    if (library == null) {
+      return _within(widget.reports.kept);
+    }
+    final reports = await widget.reports.reports(library.id);
+    final lacksFolder =
+        widget.account.isAdmin &&
+        reports.every((report) => report.file == null) &&
+        await _hasNoFolder(library);
+    if (mounted) {
+      setState(() => _lacksFolder = lacksFolder);
+    }
+    return _within(reports);
+  }
+
+  List<ReportSummary> _within(List<ReportSummary> reports) => [
+    for (final report in reports)
+      if ('${report.folder}/'.startsWith(_inside)) report,
+  ];
+
+  Future<bool> _hasNoFolder(Library library) async {
+    try {
+      final folders = await widget.session.authorized(
+        (api, token) => ManageApi(api).directories(token),
+      );
+      return folders.every((folder) => folder.libraryId != library.id);
+    } on Exception {
+      // The reports are there to read all the same.
+      return false;
+    }
+  }
+
+  /// The names of the folders in this one that hold [reports], in order.
+  List<String> _foldersOf(List<ReportSummary> reports) => {
+    for (final report in reports)
+      if (report.folder != widget.folder)
+        report.folder.substring(_inside.length).split('/').first,
+  }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+  Widget? _folderNotice(BuildContext context) => switch (widget.library) {
+    final library? when _lacksFolder => Column(
+      spacing: Spacing.small,
+      children: [
+        Text(context.t('reports.no_folder'), textAlign: TextAlign.center),
+        FilledButton.tonal(
+          onPressed: () => unawaited(_addFolder(library)),
+          child: Text(context.t('manage.add_folder')),
+        ),
+      ],
+    ),
+    _ => null,
   };
 
   @override
   Widget build(BuildContext context) => ListScreen<ReportSummary>(
-    title: widget.library?.name ?? context.t('reports.title'),
+    title: widget.folder.isEmpty
+        ? widget.library?.name ?? context.t('reports.title')
+        : widget.folder.split('/').last,
+    emptyHeader: _folderNotice(context),
     emptyKey: 'reports.empty',
     emptyAction: switch (widget.library) {
       final library? => TextButton(
@@ -128,22 +216,52 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ),
       null => null,
     },
-    builder: (context, reports) => ListView.builder(
-      padding: MediaQuery.paddingOf(context),
-      itemCount: reports.length,
-      itemBuilder: (context, index) {
-        final report = reports[index];
-        return ListTile(
-          leading: const Icon(Icons.description),
-          title: Text(report.title),
-          subtitle: Text(
-            context.t('reports.changed', {
-              'date': dateTimeText(context, report.updatedAt),
-            }),
+    builder: (context, reports) {
+      final notice = _folderNotice(context);
+      final folders = _foldersOf(reports);
+      final here = [
+        for (final report in reports)
+          if (report.folder == widget.folder) report,
+      ];
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: MediaQuery.paddingOf(context),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (notice != null)
+                  SliverPadding(
+                    padding: const EdgeInsets.all(Spacing.medium),
+                    sliver: SliverToBoxAdapter(child: notice),
+                  ),
+                SliverList.builder(
+                  itemCount: folders.length,
+                  itemBuilder: (_, index) => ListTile(
+                    leading: const Icon(Icons.folder),
+                    title: Text(folders[index]),
+                    onTap: () => unawaited(_openFolder(folders[index])),
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: here.length,
+                  itemBuilder: (context, index) => _tile(context, here[index]),
+                ),
+              ],
+            ),
           ),
-          onTap: () => unawaited(_open(report)),
-        );
-      },
+        ],
+      );
+    },
+  );
+
+  Widget _tile(BuildContext context, ReportSummary report) => ListTile(
+    leading: const Icon(Icons.description),
+    title: Text(report.title),
+    subtitle: Text(
+      context.t('reports.changed', {
+        'date': dateTimeText(context, report.updatedAt),
+      }),
     ),
+    onTap: () => unawaited(_open(report)),
   );
 }

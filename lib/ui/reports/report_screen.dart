@@ -120,8 +120,10 @@ class _ReportScreenState extends State<ReportScreen> {
     if (!await confirmDelete(
       context,
       titleKey: 'reports.delete_question',
-      explanationKey: 'reports.delete_explanation',
-      values: {'name': report.title},
+      explanationKey: report.file == null
+          ? 'reports.delete_explanation'
+          : 'reports.delete_file_explanation',
+      values: {'name': report.title, 'file': ?report.file},
     )) {
       return;
     }
@@ -243,7 +245,7 @@ class _ReportScreenState extends State<ReportScreen> {
   );
 }
 
-/// Whether the server has what was written, or why not.
+/// Whether the server, and the report's file, have what was written, or why not.
 class _Status extends StatelessWidget {
   const _Status({required this.report});
 
@@ -252,6 +254,7 @@ class _Status extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final problem = report.problem;
+    final fileFailed = report.summary.fileFailed;
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -267,11 +270,12 @@ class _Status extends StatelessWidget {
           ReportProblem.missing => 'reports.problem_missing',
           ReportProblem.deleted => 'reports.problem_deleted',
           null when report.waiting => 'reports.saving',
+          null when fileFailed => 'reports.file_failed',
           null => 'reports.saved',
         }),
         textAlign: TextAlign.center,
         style: theme.textTheme.bodySmall?.copyWith(
-          color: problem == null
+          color: problem == null && !fileFailed
               ? theme.colorScheme.onSurfaceVariant
               : theme.colorScheme.error,
         ),

@@ -28,7 +28,15 @@ void main() {
   late Directory folder;
   late ReportServer reports;
   late List<Object?> libraries;
+
+  /// The folders an admin's app is told of; a member's never asks.
+  late List<Object?> directories;
+  late String role;
+  late List<String> added;
   setUp(() {
+    directories = [];
+    role = 'member';
+    added = [];
     folder = Directory.systemTemp.createTempSync('report_screens');
     reports = ReportServer();
     libraries = [
@@ -41,13 +49,14 @@ void main() {
   FakeServer server() => bookServerWith(
     reports,
     (path) => switch (path) {
+      '/api/v1/directories' => jsonAnswer(directories),
       '/api/v1/libraries' => jsonAnswer(libraries),
       '/api/v1/account' => jsonAnswer({
         'id': 1,
         'username': 'alice',
         'email': 'alice@example.com',
         'email_verified': true,
-        'role': 'member',
+        'role': role,
         'created_at': 1700000000,
         'last_login': null,
       }),
@@ -67,6 +76,20 @@ void main() {
       }),
       '/api/v1/auth/logout' => http.Response('', 204),
       _ => notFound(),
+    },
+    change: (request) {
+      if (request.url.path != '/api/v1/directories') {
+        return null;
+      }
+      added.add(request.body);
+      final folder = {
+        'id': 2,
+        'path': '/home/Notes',
+        'library_id': ReportServer.library,
+        'scanned': true,
+      };
+      directories.add(folder);
+      return jsonAnswer(folder, 201);
     },
   );
 
@@ -341,6 +364,167 @@ void main() {
     await tester.tap(find.text(english.text('manage.delete')));
     await until(tester, () => shows('reports.empty'));
     expect(reports.has(1), isFalse);
+    await leave(tester);
+  });
+
+  Future<void> tapText(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text));
+    await finishTransition(tester);
+  }
+
+  testWidgets('folders are browsed, and a new report goes into the open one', (
+    tester,
+  ) async {
+    const library = ReportServer.library;
+    reports
+      ..withFolder.add(library)
+      ..add('Rome', ['one'], library, 'Trips/Italy/Rome.md')
+      ..add('Packing', [], library, 'Trips/Packing.md')
+      ..add('Attic', [], library, 'attic/Attic.md')
+      ..add('Todo', [], library, 'Todo.md');
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => find.text('Todo').evaluate().isNotEmpty);
+    List<String> rows() => [
+      for (final tile in tester.widgetList<ListTile>(
+        find.ancestor(
+          of: find.byWidgetPredicate(
+            (widget) =>
+                widget is Icon &&
+                (widget.icon == Icons.folder ||
+                    widget.icon == Icons.description),
+          ),
+          matching: find.byType(ListTile),
+        ),
+      ))
+        (tile.title! as Text).data!,
+    ];
+    expect(rows(), ['attic', 'Trips', 'Todo']);
+
+    await tapText(tester, 'Trips');
+    await until(tester, () => find.text('Packing').evaluate().isNotEmpty);
+    expect(find.widgetWithText(AppBar, 'Trips'), findsOneWidget);
+    expect(rows(), ['Italy', 'Packing']);
+
+    await tapText(tester, 'Italy');
+    await until(tester, () => find.text('Rome').evaluate().isNotEmpty);
+    await tester.tap(find.byTooltip(english.text('reports.new')));
+    await finishTransition(tester);
+    await tester.enterText(find.byType(TextField), 'Milan');
+    await tester.pump();
+    await tester.tap(find.text(english.text('manage.save')));
+    await until(tester, () => shows('reports.hint'));
+    expect(reports.fileOf(5), 'Trips/Italy/Milan.md');
+
+    await tester.tap(find.byType(BackButton));
+    await finishTransition(tester);
+    await until(tester, () => find.text('Milan').evaluate().isNotEmpty);
+    expect(rows(), ['Milan', 'Rome']);
+    await leave(tester);
+  });
+
+  testWidgets('without a connection, kept reports lie in their folders', (
+    tester,
+  ) async {
+    reports.add('Rome', ['one'], ReportServer.library, 'Trips/Rome.md');
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => find.text('Trips').evaluate().isNotEmpty);
+    await tapText(tester, 'Trips');
+    await until(tester, () => find.text('Rome').evaluate().isNotEmpty);
+    await tapText(tester, 'Rome');
+    await until(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+    await leave(tester);
+    await quit(tester);
+
+    reports.offline = true;
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => find.text('Trips').evaluate().isNotEmpty);
+    expect(find.text('Rome'), findsNothing);
+    await tapText(tester, 'Trips');
+    await until(tester, () => find.text('Rome').evaluate().isNotEmpty);
+    await tapText(tester, 'Rome');
+    await until(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+    expect(field(tester).text, 'one');
+    await leave(tester);
+  });
+
+  testWidgets('deleting names the file that goes', (tester) async {
+    reports.add('Rome', ['one'], ReportServer.library, 'Rome.md');
+    await start(tester);
+    await open(tester, 'Rome');
+
+    await chooseInMenu(tester, 'reports.delete');
+    expect(
+      find.text(
+        english.text('reports.delete_file_explanation', {'file': 'Rome.md'}),
+      ),
+      findsOneWidget,
+    );
+    await tapText(tester, english.text('manage.cancel'));
+    expect(reports.has(1), isTrue);
+    await leave(tester);
+  });
+
+  testWidgets('says while the file lacks what the server has', (tester) async {
+    reports.add('Rome', ['one'], ReportServer.library, 'Rome.md');
+    await start(tester);
+    await open(tester, 'Rome');
+    await until(tester, () => reports.openStreams == 1);
+    expect(shows('reports.saved'), isTrue);
+
+    reports.failFile(1, failed: true);
+    await until(tester, () => shows('reports.file_failed'));
+    reports.failFile(1, failed: false);
+    await until(tester, () => shows('reports.saved'));
+    await leave(tester);
+  });
+
+  testWidgets('an admin gives a library without a folder its one', (
+    tester,
+  ) async {
+    role = 'admin';
+    directories = [
+      {'id': 1, 'path': '/manga', 'library_id': 3, 'scanned': true},
+    ];
+    reports.add('Old', ['one']);
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => shows('reports.no_folder'));
+    expect(find.text('Old'), findsOneWidget);
+
+    await tapText(tester, english.text('manage.add_folder'));
+    expect(shows('manage.scan_for_books'), isFalse);
+    expect(shows('manage.own_library'), isFalse);
+    expect(shows('manage.type'), isFalse);
+    await tester.enterText(find.byType(TextField), '/home/Notes');
+    await tapText(tester, english.text('manage.add'));
+    await until(tester, () => !shows('manage.folder_path'));
+    expect(added, [
+      '{"path":"/home/Notes","scanned":true,"create_library":false,"library_id":9}',
+    ]);
+
+    await until(tester, () => !shows('reports.no_folder'));
+    expect(find.text('Old'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('an empty library without a folder offers it too, but only to '
+      'admins', (tester) async {
+    role = 'admin';
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => shows('reports.no_folder'));
+    expect(shows('reports.empty'), isTrue);
+    await leave(tester);
+    await quit(tester);
+
+    role = 'member';
+    await start(tester);
+    await openReports(tester);
+    await until(tester, () => shows('reports.empty'));
+    expect(shows('reports.no_folder'), isFalse);
     await leave(tester);
   });
 

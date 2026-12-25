@@ -15,13 +15,21 @@ class _Line {
 }
 
 class _Report {
-  _Report(this.id, this.libraryId, this.title, this.updatedAt);
+  _Report(this.id, this.libraryId, this.title, this.updatedAt, this.file);
 
   final int id;
   final int libraryId;
   var canManage = true;
   String title;
   int updatedAt;
+  String? file;
+  var fileFailed = false;
+
+  Map<String, Object?> get state => {
+    'title': title,
+    'file': file,
+    'file_failed': fileFailed,
+  };
 
   /// Deleted lines included.
   final lines = <_Line>[];
@@ -39,7 +47,7 @@ class _Report {
   Map<String, Object?> get entry => {
     'id': id,
     'library_id': libraryId,
-    'title': title,
+    ...state,
     'created_at': 1800000000,
     'updated_at': updatedAt,
     'can_manage': canManage,
@@ -107,9 +115,10 @@ class ReportServer {
     String title, [
     List<String> lines = const [],
     int libraryId = library,
+    String? file,
   ]) {
     final id = _reports.length + 1;
-    final report = _reports[id] = _Report(id, libraryId, title, _clock++);
+    final report = _reports[id] = _Report(id, libraryId, title, _clock++, file);
     if (lines.isNotEmpty) {
       edit(id, [
         for (final (i, text) in lines.indexed)
@@ -132,10 +141,30 @@ class ReportServer {
     ]);
   }
 
+  /// Its file is renamed with it, as the server does.
   void retitle(int id, String title) {
-    _reports[id]!.title = title;
-    _send(_reports[id]!, 'title', {'title': title});
+    final report = _reports[id]!..title = title;
+    if (report.file case final file?) {
+      report.file = file.replaceFirst(RegExp(r'[^/]*$'), '$title.md');
+    }
+    _send(report, 'title', report.state);
   }
+
+  /// The report's file is at [file] from now on.
+  void move(int id, String file) {
+    final report = _reports[id]!..file = file;
+    _send(report, 'title', report.state);
+  }
+
+  void failFile(int id, {required bool failed}) {
+    final report = _reports[id]!..fileFailed = failed;
+    _send(report, 'title', report.state);
+  }
+
+  /// The libraries with a folder, where a new report gets a file.
+  final withFolder = <int>{};
+
+  String? fileOf(int id) => _reports[id]!.file;
 
   void delete(int id) {
     final report = _reports.remove(id)!;
@@ -186,7 +215,15 @@ class ReportServer {
       }
       return Future.value(switch (request.method) {
         'POST' => jsonAnswer(
-          _reports[add(body['title']! as String, const [], libraryId)]!.whole,
+          _reports[add(
+                body['title']! as String,
+                const [],
+                libraryId,
+                withFolder.contains(libraryId)
+                    ? [?body['folder'], '${body['title']}.md'].join('/')
+                    : null,
+              )]!
+              .whole,
           201,
         ),
         _ => jsonAnswer([
@@ -266,7 +303,7 @@ class ReportServer {
     }
     final body = StreamController<List<int>>();
     report.streams.add(body);
-    body.add(_event('title', {'title': report.title}));
+    body.add(_event('title', report.state));
     if (report.revision > after) {
       body.add(_event('ops', _news(report, after)));
     }
@@ -469,16 +506,19 @@ class ReportServer {
 }
 
 /// A book server with [reports]; [others] answers the paths of everything else, and nothing does
-/// while the reports are offline.
+/// while the reports are offline. [change] answers first what isn't a GET, when it gives an answer.
 FakeServer bookServerWith(
   ReportServer reports,
-  http.Response Function(String path) others,
-) => FakeServer((request) async {
+  http.Response Function(String path) others, {
+  http.Response? Function(http.Request request)? change,
+}) => FakeServer((request) async {
   if (reports.offline) {
     throw http.ClientException('Connection refused');
   }
   if (request.url.path == '/api/v1/server') {
     return serverInfoAnswer();
   }
-  return await reports.answer(request) ?? others(request.url.path);
+  return await reports.answer(request) ??
+      (request.method == 'GET' ? null : change?.call(request)) ??
+      others(request.url.path);
 }, streamed: reports.streamed);

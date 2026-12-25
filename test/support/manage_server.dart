@@ -762,7 +762,7 @@ class ManageServer {
     if (scanned == false && body['create_library'] == true) {
       return jsonAnswer({'error': 'invalid_request'}, 400);
     }
-    Object? libraryId;
+    var libraryId = body['library_id'];
     if (body['create_library'] == true) {
       libraryId = _nextLibraryId++;
       libraries.add({

@@ -641,6 +641,43 @@ void main() {
     expect(find.text(english.text('manage.type_music')), findsNothing);
   });
 
+  testWidgets('reports are offered only to a library that holds them', (
+    tester,
+  ) async {
+    final server = ManageServer(
+      libraries: [
+        libraryJson(1, 'Novels'),
+        libraryJson(2, 'Notes', type: 'reports'),
+      ],
+    );
+    Future<void> openTypes(String shown) async {
+      await tester.tap(find.text(english.text(shown)));
+      await tester.pumpAndSettle();
+    }
+
+    await openLibraries(tester, server);
+    await newLibrary(tester, 'More notes');
+    await openTypes('manage.type_books');
+    expect(find.text(english.text('manage.type_photos')), findsWidgets);
+    expect(find.text(english.text('manage.type_reports')), findsNothing);
+    await tester.tap(find.text(english.text('manage.type_photos')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    await openTypes('manage.type_reports');
+    await tester.tap(find.text(english.text('manage.type_photos')).last);
+    await tester.pumpAndSettle();
+    await openTypes('manage.type_photos');
+    expect(
+      find.text(english.text('manage.type_reports')),
+      findsWidgets,
+      reason: 'the way back to what it is',
+    );
+  });
+
   testWidgets('manga can be picked as a new library\'s type', (tester) async {
     final server = mangaServer();
     await openLibraries(tester, server);

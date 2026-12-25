@@ -155,6 +155,34 @@ void main() {
     );
   });
 
+  test("reads a report's file, and none from an answer without it", () async {
+    Future<ReportSummary> read(Map<String, Object?> more) async {
+      final (reports, _) = await asked([
+        {...entry, ...more},
+      ], (api) => api.reports('session-1', 9));
+      return reports.single;
+    }
+
+    final deep = await read({'file': 'Trips/Italy/Rome.md'});
+    expect(
+      (deep.file, deep.folder, deep.fileFailed),
+      ('Trips/Italy/Rome.md', 'Trips/Italy', false),
+    );
+    final top = await read({'file': 'Rome.md', 'file_failed': true});
+    expect((top.folder, top.fileFailed), ('', true));
+    final none = await read(const {});
+    expect((none.file, none.folder, none.fileFailed), (null, '', false));
+  });
+
+  test('creates one in a folder of the library', () async {
+    final (_, creation) = await asked(
+      whole,
+      (api) => api.create('session-1', 9, 'Rome', folder: 'Trips/Italy'),
+      status: 201,
+    );
+    expect(creation.body, '{"title":"Rome","folder":"Trips/Italy"}');
+  });
+
   test('refuses answers that are something else', () {
     for (final body in <Object?>[
       null,

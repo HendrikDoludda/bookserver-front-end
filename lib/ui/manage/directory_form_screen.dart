@@ -11,11 +11,13 @@ import 'package:material_ui/material_ui.dart';
 /// Adds a folder: its full path on the server, whether the server scans it for books — one it
 /// doesn't holds another media server's files, uploaded into it — and whether a scanned one gets a
 /// library of its own, of the type chosen, named after the folder unless another name is typed.
+/// For the library [libraryId], a library of reports without a folder, only the path is asked.
 /// Adding closes the form with `true`.
 class DirectoryFormScreen extends StatefulWidget {
-  const DirectoryFormScreen({super.key, required this.session});
+  const DirectoryFormScreen({super.key, required this.session, this.libraryId});
 
   final SessionController session;
+  final int? libraryId;
 
   @override
   State<DirectoryFormScreen> createState() => _DirectoryFormScreenState();
@@ -29,7 +31,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
 
   /// Books' first type while books is on, else the first of a module that is.
   late var _type = LibraryType.values.firstWhere(
-    (type) => type.readsFolders && ModulesScope.read(context).isOn(type.module),
+    (type) => ModulesScope.read(context).isOn(type.module),
     orElse: () => LibraryType.books,
   );
 
@@ -57,7 +59,8 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
     final path = _path.text;
     final name = _name.text.trim();
     final scanned = _scanned;
-    final type = scanned && _ownLibrary ? _type : null;
+    final libraryId = widget.libraryId;
+    final type = scanned && _ownLibrary && libraryId == null ? _type : null;
     setState(() {
       _busy = true;
       _errorKey = null;
@@ -71,6 +74,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
           libraryType: type,
           // Without one, the server names the library after the folder.
           libraryName: type != null && name.isNotEmpty ? name : null,
+          libraryId: libraryId,
         ),
       );
       if (mounted) {
@@ -92,6 +96,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final asksLibrary = widget.libraryId == null;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.t('manage.add_folder')),
@@ -130,23 +135,25 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                       helperMaxLines: 2,
                     ),
                   ),
-                  const SizedBox(height: Spacing.medium),
-                  SwitchListTile(
-                    value: _scanned,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.t('manage.scan_for_books')),
-                    subtitle: Text(
-                      context.t(
-                        _scanned
-                            ? 'manage.scan_for_books_on'
-                            : 'manage.scan_for_books_off',
+                  if (asksLibrary) ...[
+                    const SizedBox(height: Spacing.medium),
+                    SwitchListTile(
+                      value: _scanned,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.t('manage.scan_for_books')),
+                      subtitle: Text(
+                        context.t(
+                          _scanned
+                              ? 'manage.scan_for_books_on'
+                              : 'manage.scan_for_books_off',
+                        ),
                       ),
+                      onChanged: _busy
+                          ? null
+                          : (on) => setState(() => _scanned = on),
                     ),
-                    onChanged: _busy
-                        ? null
-                        : (on) => setState(() => _scanned = on),
-                  ),
-                  if (_scanned)
+                  ],
+                  if (asksLibrary && _scanned)
                     SwitchListTile(
                       value: _ownLibrary,
                       contentPadding: EdgeInsets.zero,
@@ -162,7 +169,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                           ? null
                           : (on) => setState(() => _ownLibrary = on),
                     ),
-                  if (_scanned && _ownLibrary) ...[
+                  if (asksLibrary && _scanned && _ownLibrary) ...[
                     const SizedBox(height: Spacing.medium),
                     TextField(
                       controller: _name,
@@ -181,8 +188,7 @@ class _DirectoryFormScreenState extends State<DirectoryFormScreen> {
                       items: [
                         for (final type in LibraryType.values)
                           if (type == _type ||
-                              (type.readsFolders &&
-                                  ModulesScope.of(context).isOn(type.module)))
+                              ModulesScope.of(context).isOn(type.module))
                             DropdownMenuItem(
                               value: type,
                               child: Text(context.t(typeTextKey(type))),

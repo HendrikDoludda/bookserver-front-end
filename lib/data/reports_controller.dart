@@ -161,18 +161,56 @@ class ReportsController {
       }
       return _newestFirst(before);
     }
-    final there = {for (final report in reports) report.id};
+    final there = {for (final report in reports) report.id: report.state};
     await _forget(
-      (kept) => before.contains(kept) && !there.contains(kept.summary.id),
+      (kept) => before.contains(kept) && !there.containsKey(kept.summary.id),
     );
+    if (owner != null) {
+      await _restate(owner, there);
+    }
     return reports;
   }
 
-  /// A new, empty report titled [title] in the library [libraryId]; it takes the server.
-  Future<ReportSummary> create(int libraryId, String title) async {
+  /// Makes the copies on the device say what the server says of their reports, by [states], so
+  /// that they lie in the right folders without it. Reports on screen hear it themselves, and
+  /// one with edits to send says it once they are out.
+  Future<void> _restate(_Owner owner, Map<int, ReportState> states) async {
+    for (final kept in [..._kept]) {
+      final id = kept.summary.id;
+      final state = states[id];
+      if (kept.owner != owner ||
+          state == null ||
+          state == kept.summary.state ||
+          kept.waiting ||
+          _active.containsKey(id)) {
+        continue;
+      }
+      final fromDevice = await _fromDevice(owner, id);
+      if (owner != _owner) {
+        return;
+      }
+      if (fromDevice == null) {
+        continue;
+      }
+      // Opened meanwhile, the report on screen is the one to write its copy.
+      final report = _active.putIfAbsent(id, () => fromDevice)..restate(state);
+      await report.send();
+      if (!report.shown && identical(_active[id], report)) {
+        _active.remove(id);
+      }
+    }
+  }
+
+  /// A new, empty report titled [title] in the [folder] of the library [libraryId]; it takes the
+  /// server.
+  Future<ReportSummary> create(
+    int libraryId,
+    String title, {
+    String folder = '',
+  }) async {
     final owner = await _namedOwner();
     final content = await _callFor(owner)(
-      (api, token) => api.create(token, libraryId, title),
+      (api, token) => api.create(token, libraryId, title, folder: folder),
     );
     await _keep(owner, content.summary.id, ReportCopy.of(content));
     return content.summary;
@@ -184,7 +222,7 @@ class ReportsController {
       (api, token) => api.rename(token, id, title),
     );
     final kept = await _fromDevice(owner, id);
-    (_active[id] ?? kept)?.retitled(summary);
+    (_active[id] ?? kept)?.restate(summary.state);
     return summary;
   }
 

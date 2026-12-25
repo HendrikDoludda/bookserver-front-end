@@ -874,12 +874,12 @@ void main() {
         path: '/media/movies',
         scanned: false,
       );
+      await api.addDirectory('session-1', path: '/home/Notes', libraryId: 9);
 
       expect((added.id, added.libraryId), (7, 3));
-      expect(
-        [for (final request in server.requests) request.method],
-        ['POST', 'POST', 'POST', 'POST'],
-      );
+      expect([
+        for (final request in server.requests) request.method,
+      ], List.filled(5, 'POST'));
       expect(
         [for (final request in server.requests) jsonDecode(request.body)],
         [
@@ -898,6 +898,12 @@ void main() {
           },
           {'path': '/books/inbox', 'scanned': true, 'create_library': false},
           {'path': '/media/movies', 'scanned': false, 'create_library': false},
+          {
+            'path': '/home/Notes',
+            'scanned': true,
+            'create_library': false,
+            'library_id': 9,
+          },
         ],
       );
     },

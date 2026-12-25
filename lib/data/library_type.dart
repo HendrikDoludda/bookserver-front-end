@@ -16,8 +16,8 @@ enum LibraryType {
   static LibraryType fromServer(String value) =>
       values.asNameMap()[value] ?? others;
 
-  /// Whether libraries of this type are filled from folders; reports are written in the app.
-  bool get readsFolders => this != reports;
+  /// Whether a library of this type is made by adding its one folder, never without it.
+  bool get hasOneFolder => this == reports;
 
   /// The server module a library of this type belongs to.
   String get module => switch (this) {

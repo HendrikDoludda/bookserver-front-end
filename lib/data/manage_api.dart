@@ -819,13 +819,15 @@ class ManageApi {
   /// Adds the folder at [path], a full path on the server, and answers it; the server then scans
   /// it in the background, unless [scanned] is false. With [libraryType], a new library of that
   /// type receives its series, named [libraryName] or, without one, after the folder; a folder that
-  /// isn't scanned takes none, refused with `invalid_request`.
+  /// isn't scanned takes none, refused with `invalid_request`. With [libraryId] in its place, the
+  /// folder goes to that library of reports, refused with `library_has_directories` if it has one.
   Future<ManagedDirectory> addDirectory(
     String sessionToken, {
     required String path,
     bool scanned = true,
     LibraryType? libraryType,
     String? libraryName,
+    int? libraryId,
   }) async => _directory(
     await _client.postJson(
       '/api/v1/directories',
@@ -835,6 +837,7 @@ class ManageApi {
         'create_library': libraryType != null,
         'library_type': ?libraryType?.name,
         'library_name': ?libraryName,
+        'library_id': ?libraryId,
       },
       bearer: sessionToken,
     ),

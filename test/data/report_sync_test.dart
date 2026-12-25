@@ -94,6 +94,34 @@ void main() {
     await tester.pump(settled);
   }
 
+  testWidgets('hears where its file is and whether it holds the edits', (
+    tester,
+  ) async {
+    final id = server.add('Trip', ['one'], 9, 'Trip.md');
+    final device = await _Device.on(server, id);
+    await tester.pump();
+    ReportState state() => device.sync.summary.state;
+    expect(state(), (title: 'Trip', file: 'Trip.md', fileFailed: false));
+
+    server
+      ..failFile(id, failed: true)
+      ..move(id, 'Trips/Rome.md');
+    await tester.pump();
+    expect(state(), (title: 'Trip', file: 'Trips/Rome.md', fileFailed: true));
+    expect(device.kept!.summary.state, state());
+
+    // It works again while the device has no stream.
+    server
+      ..offline = true
+      ..failFile(id, failed: false);
+    await tester.pump();
+    server.offline = false;
+    await tester.pump(settled);
+    expect(state().fileFailed, isFalse);
+    expect(device.kept!.summary.fileFailed, isFalse);
+    await leave(tester, [device]);
+  });
+
   testWidgets('sends what was typed two seconds after the last key', (
     tester,
   ) async {

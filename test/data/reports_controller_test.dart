@@ -167,6 +167,56 @@ void main() {
     await controller.delete(id);
   });
 
+  test('the list tells the copies where their files are now', () async {
+    final moved = reports.add('Moved', ['one'], ReportServer.library, 'M.md');
+    final waits = reports.add('Waits', ['two'], ReportServer.library, 'W.md');
+    final (first, _) = await start();
+    for (final id in [moved, waits]) {
+      await first.close(await first.open(id));
+    }
+    reports
+      ..move(moved, 'Trips/M.md')
+      ..offline = true;
+    await write(first, waits, 'two\nunsent');
+    reports.offline = false;
+
+    await first.reports(ReportServer.library);
+    await first.sendWaiting();
+    expect(reports.textOf(waits), 'two\nunsent');
+
+    reports.offline = true;
+    final (controller, _) = await start();
+    final kept = await controller.reports(ReportServer.library);
+    expect(
+      {for (final one in kept) one.title: one.folder},
+      {'Moved': 'Trips', 'Waits': ''},
+    );
+    final opened = await controller.open(moved);
+    expect(opened.text, 'one');
+    await controller.close(opened);
+  });
+
+  test('a copy from before reports had files still opens', () async {
+    final id = reports.add('Trip', ['one'], ReportServer.library, 'Trip.md');
+    final (first, _) = await start();
+    await first.close(await first.open(id));
+    final copy = copies().single;
+    copy.writeAsStringSync(
+      copy.readAsStringSync().replaceFirst(
+        '"file":"Trip.md","file_failed":false,',
+        '',
+      ),
+    );
+    reports.offline = true;
+
+    final (controller, _) = await start();
+
+    expect(controller.kept.single.file, isNull);
+    final report = await controller.open(id);
+    expect(report.text, 'one');
+    await controller.close(report);
+  });
+
   test('a copy goes once the list no longer has its report', () async {
     final id = reports.add('Trip', ['one']);
     final (controller, _) = await start();

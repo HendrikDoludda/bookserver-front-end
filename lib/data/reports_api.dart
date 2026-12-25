@@ -5,6 +5,9 @@ import 'package:bookserver/data/event_stream.dart';
 import 'package:bookserver/data/report_text.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
+/// What the server says of a report besides its text.
+typedef ReportState = ({String title, String? file, bool fileFailed});
+
 /// A report as its library's list has it.
 @immutable
 class ReportSummary {
@@ -14,6 +17,8 @@ class ReportSummary {
     required this.title,
     required this.updatedAt,
     required this.canManage,
+    this.file,
+    this.fileFailed = false,
   });
 
   final int id;
@@ -24,13 +29,43 @@ class ReportSummary {
   /// Whether the user may rename and delete it.
   final bool canManage;
 
-  ReportSummary changed({String? title, DateTime? updatedAt}) => ReportSummary(
+  /// Its file's path inside its library's folder, `/` between the names; null while it has none.
+  final String? file;
+
+  /// Whether the server couldn't write the last edits into [file].
+  final bool fileFailed;
+
+  /// The folder [file] is in, inside its library's; empty for that one itself.
+  String get folder => switch (file) {
+    final file? when file.contains('/') => file.substring(
+      0,
+      file.lastIndexOf('/'),
+    ),
+    _ => '',
+  };
+
+  ReportSummary at(DateTime updatedAt) => ReportSummary(
     id: id,
     libraryId: libraryId,
-    title: title ?? this.title,
-    updatedAt: updatedAt ?? this.updatedAt,
+    title: title,
+    updatedAt: updatedAt,
     canManage: canManage,
+    file: file,
+    fileFailed: fileFailed,
   );
+
+  /// It with what the server now says of its title and its file.
+  ReportSummary inState(ReportState state) => ReportSummary(
+    id: id,
+    libraryId: libraryId,
+    title: state.title,
+    updatedAt: updatedAt,
+    canManage: canManage,
+    file: state.file,
+    fileFailed: state.fileFailed,
+  );
+
+  ReportState get state => (title: title, file: file, fileFailed: fileFailed);
 
   static ReportSummary fromJson(Object? json) => switch (json) {
     {
@@ -46,6 +81,9 @@ class ReportSummary {
         title: title,
         updatedAt: _time(updatedAt),
         canManage: canManage,
+        // A copy kept by an app from before reports had files lacks both.
+        file: json['file'] as String?,
+        fileFailed: json['file_failed'] == true,
       ),
     _ => throw const FormatException('Not a report.'),
   };
@@ -130,10 +168,10 @@ sealed class ReportEvent {
   const ReportEvent();
 }
 
-final class ReportTitled extends ReportEvent {
-  const ReportTitled(this.title);
+final class ReportStated extends ReportEvent {
+  const ReportStated(this.state);
 
-  final String title;
+  final ReportState state;
 }
 
 final class ReportEdited extends ReportEvent {
@@ -177,14 +215,16 @@ class ReportsApi {
         _ => throw const FormatException('Not a list of reports.'),
       };
 
+  /// A new report, its file in [folder], a path inside the library's folder.
   Future<ReportContent> create(
     String sessionToken,
     int libraryId,
-    String title,
-  ) async => ReportContent.fromJson(
+    String title, {
+    String folder = '',
+  }) async => ReportContent.fromJson(
     await _client.postJson(
       _of(libraryId),
-      body: {'title': title},
+      body: {'title': title, if (folder.isNotEmpty) 'folder': folder},
       bearer: sessionToken,
     ),
   );
@@ -228,8 +268,8 @@ class ReportsApi {
     ),
   );
 
-  /// Opens the report's event stream, once its answer's head has come. It starts with the title
-  /// and the log after the revision [after]; it ends with the report or the session's token.
+  /// Opens the report's event stream, once its answer's head has come. It starts with the title,
+  /// the state of its file and the log after the revision [after]; it ends with the report or the session's token.
   Future<Stream<ReportEvent>> events(
     String sessionToken,
     int id, {
@@ -290,7 +330,12 @@ class ReportsApi {
 
 ReportEvent? _event(String name, String data) => switch (name) {
   'title' => switch (jsonDecode(data)) {
-    {'title': final String title} => ReportTitled(title),
+    {
+      'title': final String title,
+      'file': final String? file,
+      'file_failed': final bool fileFailed,
+    } =>
+      ReportStated((title: title, file: file, fileFailed: fileFailed)),
     _ => throw const FormatException("Not a report's title."),
   },
   'ops' => ReportEdited(ReportChanges.fromJson(jsonDecode(data))),
