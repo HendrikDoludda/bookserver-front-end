@@ -370,6 +370,10 @@ class ReportServer {
 
   List<Object?> blocksOf(int id) => _reports[id]!.blocks!;
 
+  /// What a download of the file [id] answers: it tells which save it holds.
+  List<int> bytesOf(int id) =>
+      utf8.encode('file $id, contents ${_reports[id]!.contents}');
+
   /// Another program's save of the Word document [id].
   void rewrite(int id, List<Object?> blocks) => _reports[id]!
     ..blocks = blocks
@@ -558,6 +562,8 @@ class ReportServer {
         return Future.value(jsonAnswer(report.presentation));
       case ('PUT', ['presentation']) when report.slides != null:
         return _saveTexts(report, body);
+      case ('GET', ['file']) when report.kind != 'markdown':
+        return Future.value(http.Response.bytes(bytesOf(report.id), 200));
       case ('GET', ['presentation', 'pictures', _]):
         return Future.value(http.Response.bytes(onePixelPng, 200));
       case ('PATCH', []):

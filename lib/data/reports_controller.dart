@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
@@ -326,6 +327,10 @@ class ReportsController {
         ReportsApi(api)
             .savePresentation(token, id, basedOn: basedOn, changes: changes),
   );
+
+  /// The Word, Excel or PowerPoint file [id] as it is on the server, without unsaved changes.
+  Future<Uint8List> file(int id) =>
+      _session.authorized((api, token) => ReportsApi(api).file(token, id));
 
   /// What the pictures of a presentation are loaded with.
   SessionController get session => _session;

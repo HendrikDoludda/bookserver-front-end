@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bookserver/app.dart';
 import 'package:bookserver/data/session.dart';
@@ -9,6 +10,7 @@ import 'package:bookserver/ui/reports/report_screen.dart';
 import 'package:bookserver/ui/reports/word_screen.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:bookserver/ui/settings_screen.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +21,37 @@ import '../../support/fake_server.dart';
 import '../../support/memory_session_store.dart';
 import '../../support/report_server.dart';
 import '../../support/screens.dart';
+
+/// The system's dialog for saving a file: it takes one, is closed, or throws [failure].
+class _FakeSaver extends FilePickerPlatform {
+  final saved = <(String, List<int>)>[];
+  var asked = 0;
+  var closed = false;
+  Exception? failure;
+
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    asked++;
+    if (failure case final failure?) {
+      throw failure;
+    }
+    if (closed) {
+      return null;
+    }
+    saved.add((fileName, bytes));
+    return Uri.file('/chosen/$fileName');
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1083,6 +1116,129 @@ void main() {
       await until(tester, () => !reports.has(1));
       expect(find.byType(WordScreen), findsNothing);
       await end(tester);
+    });
+
+    group('is downloaded', () {
+      late FilePickerPlatform original;
+      late _FakeSaver saver;
+      setUp(() {
+        original = FilePickerPlatform.instance;
+        FilePickerPlatform.instance = saver = _FakeSaver();
+      });
+      tearDown(() => FilePickerPlatform.instance = original);
+
+      Future<void> openMenu(WidgetTester tester) async {
+        await tester.tap(find.byTooltip(english.text('player.more')).last);
+        await finishTransition(tester);
+      }
+
+      Future<void> download(WidgetTester tester) async {
+        await openMenu(tester);
+        await tapText(tester, english.text('reports.download'));
+      }
+
+      testWidgets('under its own name, by who may not manage it too', (
+        tester,
+      ) async {
+        final id = reports.addWord(
+          'Letter',
+          [says('text')],
+          file: 'Post/Letter.docx',
+          readOnly: 'signed',
+        );
+        reports.giveAway(id);
+        await start(tester);
+        await openReports(tester);
+        await until(tester, () => find.text('Post').evaluate().isNotEmpty);
+        await tapText(tester, 'Post');
+        await tapText(tester, 'Letter');
+        await until(
+          tester,
+          () => find.byType(FleatherEditor).evaluate().isNotEmpty,
+        );
+
+        await openMenu(tester);
+        expect(shows('reports.rename'), isFalse);
+        expect(shows('reports.delete'), isFalse);
+        await tapText(tester, english.text('reports.download'));
+        await until(tester, () => shows('reports.download_done'));
+        final (name, bytes) = saver.saved.single;
+        expect(name, 'Letter.docx');
+        expect(bytes, reports.bytesOf(id));
+        expect(shows('reports.read_only_signed'), isTrue);
+        await end(tester);
+      });
+
+      testWidgets('with unsaved changes only after asking', (tester) async {
+        final id = reports.addWord('Letter', [says('text')]);
+        final before = reports.bytesOf(id);
+        await start(tester);
+        await openWord(tester, 'Letter');
+        await insert(tester, 0, 'new ');
+
+        await download(tester);
+        await tapText(tester, english.text('manage.cancel'));
+        await pause(tester);
+        expect(saver.asked, 0);
+
+        await download(tester);
+        await tapText(tester, english.text('reports.download_unsaved'));
+        await until(tester, () => saver.saved.isNotEmpty);
+        expect(saver.saved.single.$2, before);
+        expect(reports.saves, isEmpty);
+        expect(shows('reports.unsaved'), isTrue);
+
+        await download(tester);
+        await tapText(tester, english.text('reports.download_save'));
+        await until(tester, () => saver.saved.length == 2);
+        expect(reports.blocksOf(id), [says('new text')]);
+        expect(saver.saved.last.$2, reports.bytesOf(id));
+        expect(saver.saved.last.$2, isNot(before));
+        await end(tester);
+      });
+
+      testWidgets('not when the save before it fails', (tester) async {
+        final id = reports.addWord('Letter', [says('mine')]);
+        await start(tester);
+        await openWord(tester, 'Letter');
+        reports.rewrite(id, [says('theirs')]);
+        await insert(tester, 0, 'still ');
+        await download(tester);
+        await tapText(tester, english.text('reports.download_save'));
+        await until(tester, () => shows('errors.report_changed'));
+        await pause(tester);
+        expect(saver.asked, 0);
+
+        await tester.tap(find.byType(BackButton));
+        await finishTransition(tester);
+        await tapText(tester, english.text('reports.leave'));
+        await end(tester);
+      });
+
+      testWidgets('or it says why not, unless the dialog was closed', (
+        tester,
+      ) async {
+        reports.addWord('Letter', [says('text')]);
+        await start(tester);
+        await openWord(tester, 'Letter');
+
+        saver.closed = true;
+        await download(tester);
+        await until(tester, () => saver.asked == 1);
+        await pause(tester);
+        expect(find.byType(SnackBar), findsNothing);
+
+        saver.failure = const FileSystemException('full');
+        await download(tester);
+        await until(tester, () => shows('reports.download_not_written'));
+
+        reports.offline = true;
+        await download(tester);
+        await until(tester, () => shows('connection.unreachable'));
+        expect(saver.asked, 2);
+        reports.offline = false;
+        await end(tester);
+      });
     });
 
     testWidgets('that fails to open can be tried again', (tester) async {

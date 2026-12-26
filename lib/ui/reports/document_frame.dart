@@ -12,7 +12,7 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A Word, Excel or PowerPoint file to edit, saved by Save alone: until then its changes are only on the
-/// screen, and leaving asks first. The menu holds Rename and Delete for who may.
+/// screen, and leaving asks first. The menu holds Download, and Rename and Delete for who may.
 abstract class DocumentScreen extends StatefulWidget {
   const DocumentScreen({
     super.key,
@@ -24,7 +24,7 @@ abstract class DocumentScreen extends StatefulWidget {
   final ReportSummary report;
 }
 
-enum _Entry { rename, delete }
+enum _Entry { download, rename, delete }
 
 /// What the screens of all kinds of files share; each kind loads, shows and sends its own.
 abstract class DocumentScreenState<
@@ -45,6 +45,7 @@ abstract class DocumentScreenState<
   Exception? _problem;
   var _unsaved = false;
   var _saving = false;
+  var _downloading = false;
 
   bool get saving => _saving;
   D? get document => _document;
@@ -116,9 +117,10 @@ abstract class DocumentScreenState<
     }
   }
 
-  Future<void> _save() async {
+  /// Answers whether the changes are in the file.
+  Future<bool> _save() async {
     if (!readyToSave()) {
-      return;
+      return false;
     }
     setState(() {
       _saving = true;
@@ -134,6 +136,7 @@ abstract class DocumentScreenState<
           then();
         });
       }
+      return true;
     } on Exception catch (error) {
       if (mounted) {
         setState(() {
@@ -141,10 +144,31 @@ abstract class DocumentScreenState<
           _unsaved = true;
         });
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _saving = false);
       }
+    }
+  }
+
+  Future<void> _download() async {
+    if (_unsaved) {
+      final choice = await askUnsavedDownload(context);
+      if (choice == null || !mounted) {
+        return;
+      }
+      if (choice == UnsavedDownload.save && !await _save()) {
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+    }
+    setState(() => _downloading = true);
+    await downloadReport(context, widget.reports, _summary);
+    if (mounted) {
+      setState(() => _downloading = false);
     }
   }
 
@@ -175,6 +199,8 @@ abstract class DocumentScreenState<
 
   Future<void> _choose(_Entry entry) async {
     switch (entry) {
+      case _Entry.download:
+        await _download();
       case _Entry.rename:
         final renamed = await renameReport(context, widget.reports, _summary);
         if (renamed != null && mounted) {
@@ -207,17 +233,26 @@ abstract class DocumentScreenState<
                     : null,
                 child: Text(context.t('reports.save')),
               ),
-            // As the list just had it.
-            if (document != null && widget.report.canManage)
+            if (document != null)
               PopupMenuButton<_Entry>(
                 tooltip: context.t('player.more'),
                 onSelected: (entry) => unawaited(_choose(entry)),
                 itemBuilder: (context) => [
-                  for (final (entry, key) in const [
-                    (_Entry.rename, 'reports.rename'),
-                    (_Entry.delete, 'reports.delete'),
+                  for (final (entry, key) in [
+                    (_Entry.download, 'reports.download'),
+                    // As the list just had it.
+                    if (widget.report.canManage) ...const [
+                      (_Entry.rename, 'reports.rename'),
+                      (_Entry.delete, 'reports.delete'),
+                    ],
                   ])
-                    PopupMenuItem(value: entry, child: Text(context.t(key))),
+                    PopupMenuItem(
+                      value: entry,
+                      enabled:
+                          entry != _Entry.download ||
+                          (!_saving && !_downloading),
+                      child: Text(context.t(key)),
+                    ),
                 ],
               ),
           ],
@@ -266,6 +301,7 @@ abstract class DocumentScreenState<
         children: [
           Text(
             context.t(switch (document.readOnly) {
+              _ when _downloading => 'reports.downloading',
               DocumentReadOnly.signed => 'reports.read_only_signed',
               DocumentReadOnly.protected => 'reports.read_only_protected',
               DocumentReadOnly.strict => 'reports.read_only_strict',
@@ -279,7 +315,7 @@ abstract class DocumentScreenState<
             }),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: problem == null || _saving
+              color: problem == null || _saving || _downloading
                   ? theme.colorScheme.onSurfaceVariant
                   : theme.colorScheme.error,
             ),

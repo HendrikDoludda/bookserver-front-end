@@ -8,6 +8,7 @@ import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../support/fake_server.dart';
 import '../support/screens.dart';
@@ -39,6 +40,36 @@ void main() {
       {'id': 'a', 'text': 'one'},
     ],
   };
+
+  test('a file that comes slowly but steadily outlasts the timeout', () async {
+    // Each gap is far below the timeout, all of them together far above it.
+    Stream<List<int>> slowly() async* {
+      for (var byte = 0; byte < 10; byte++) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        yield [byte];
+      }
+    }
+
+    http.BaseRequest? asked;
+    final client = MockClient.streaming((request, _) async {
+      asked = request;
+      return http.StreamedResponse(slowly(), 200);
+    });
+    final api = ReportsApi(
+      ApiClient(client, testOrigin, timeout: const Duration(milliseconds: 200)),
+    );
+
+    expect(await api.file('session-1', 7), [for (var i = 0; i < 10; i++) i]);
+    expect(asked!.url.path, '/api/v1/reports/7/file');
+    expect(asked!.headers['authorization'], 'Bearer session-1');
+  });
+
+  test('a refused file is an error, not its answer', () async {
+    await expectLater(
+      asked({'error': 'not_found'}, (api) => api.file('s', 7), status: 404),
+      throwsA(isA<ApiException>().having((e) => e.status, 'status', 404)),
+    );
+  });
 
   test('lists the reports', () async {
     final (reports, request) = await asked([

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/event_stream.dart';
@@ -378,6 +379,16 @@ class ReportsApi {
   /// Where the picture [number] of the PowerPoint file [id] is, as the file is at [revision].
   static String picturePath(int id, int number, int revision) =>
       '$_path/$id/presentation/pictures/$number?revision=$revision';
+
+  /// The Word, Excel or PowerPoint file [id] as it is on the server.
+  Future<Uint8List> file(String sessionToken, int id) async {
+    // Not `getBytes`: its timeout covers the whole answer, too short for a large file.
+    final answer = await _client.stream(
+      '$_path/$id/file',
+      bearer: sessionToken,
+    );
+    return answer.stream.toBytes();
+  }
 
   Future<ReportSummary> rename(
     String sessionToken,
