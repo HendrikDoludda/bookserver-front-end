@@ -2,16 +2,25 @@ import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/office_colors.dart';
 import 'package:bookserver/ui/reports/office_toolbar.dart';
+import 'package:bookserver/ui/reports/word_table_panel.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The formats of a Word document, for the selection of [editor].
 class WordToolbar extends StatelessWidget {
-  const WordToolbar({super.key, required this.editor, required this.focus});
+  const WordToolbar({
+    super.key,
+    required this.editor,
+    required this.focus,
+    this.onTable,
+  });
 
   final WordController editor;
   final FocusNode focus;
+
+  /// Puts a table of so many rows and columns into the text; null where none can stand.
+  final void Function(int rows, int columns)? onTable;
 
   /// Fonts most Office programs have.
   static const _fonts = [
@@ -91,6 +100,7 @@ class WordToolbar extends StatelessWidget {
       ),
     ),
     looks: [
+      if (onTable case final onTable?) NewTableButton(onChosen: onTable),
       ListenableBuilder(
         listenable: editor,
         builder: (context, _) => Row(
@@ -134,10 +144,17 @@ class WordToolbar extends StatelessWidget {
   List<String> get _offered => {
     ..._fonts,
     for (final style in editor.styles.all) ?style.look.font,
-    for (final line in editorLines(editor.document))
-      for (final span in line.spans)
-        if (span case WordText(:final font?)) font,
+    for (final line in editorLines(editor.document)) ...[
+      ..._fontsIn(line.spans),
+      if (line.between case final WordTable table)
+        for (final cell in table.cells)
+          for (final block in cell.blocks)
+            if (block case WordParagraph(:final spans)) ..._fontsIn(spans),
+    ],
   }.toList()..sort();
+
+  static Iterable<String> _fontsIn(List<WordSpan> spans) =>
+      spans.whereType<WordText>().map((text) => text.font).nonNulls;
 
   Widget _menu<T>(
     BuildContext context, {

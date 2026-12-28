@@ -1,4 +1,5 @@
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/word_table_edits.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter/services.dart';
@@ -140,12 +141,106 @@ void main() {
       WordParagraph(spans: [WordKept(3)]),
       WordKept(5),
     ];
-    expect(renumbered(now, saved), const [
+    expect(Renumbering(saved).of(now), const [
       WordParagraph(spans: [WordKept(0), WordText('x')]),
       WordKept(1),
     ]);
-    expect(keepsAll(saved, now), isFalse);
-    expect(keepsAll(now, now), isTrue);
+    expect(Renumbering(saved).changes(now), isTrue);
+    expect(Renumbering(now).changes(now), isFalse);
+  });
+
+  group('a table', () {
+    const inner = WordKept(1, kind: 'table');
+    const table = WordTable(
+      number: 1,
+      columns: [100, 200],
+      rows: [
+        WordRow(
+          number: 0,
+          cells: [
+            WordCell(
+              number: 0,
+              rows: 2,
+              fill: red,
+              blocks: [
+                WordParagraph(spans: [WordKept(0)]),
+              ],
+            ),
+            WordCell(number: 1, blocks: [inner, empty]),
+          ],
+        ),
+        WordRow(
+          number: 1,
+          cells: [
+            WordCell(number: 2, blocks: [one]),
+          ],
+        ),
+      ],
+    );
+
+    test('comes back from the editor as it went in', () {
+      for (final blocks in const [
+        [WordKept(0), table, one],
+        [table],
+        [one, table, table],
+      ]) {
+        expect(fromEditor(toEditor(blocks), styles), blocks);
+      }
+    });
+
+    test('has its rows, cells and what is kept in them counted anew', () {
+      const row = WordRow(
+        number: -7,
+        cells: [
+          WordCell(number: -8, blocks: [empty]),
+          WordCell(number: -9, blocks: [empty]),
+        ],
+      );
+      final [first, second] = table.rows;
+      WordTable of(int number, List<WordRow> rows) =>
+          WordTable(number: number, columns: table.columns, rows: rows);
+      // A new row went in, and the first paragraph's kept thing out.
+      final saved = [
+        of(1, [
+          WordRow(
+            number: 0,
+            cells: [
+              first.cells[0].copyWith(blocks: const [empty]),
+              first.cells[1],
+            ],
+          ),
+          second,
+          row,
+        ]),
+        of(-5, [row]),
+      ];
+      final numbers = Renumbering(saved);
+      expect(numbers.changes(const [table]), isTrue);
+      final [one as WordTable, two as WordTable] = numbers.of(saved);
+      expect((one.number, two.number), (0, 1));
+      expect(one.rows.map((row) => row.number), [0, 1, 2]);
+      expect(one.cells.map((cell) => cell.number), [0, 1, 2, 3, 4]);
+      expect(
+        one.rows.first.cells[1].blocks.first,
+        const WordKept(0, kind: 'table'),
+      );
+      expect((numbers.ofTable(-5), numbers.ofCell(-5, -9)), (1, 1));
+      expect(Renumbering([one, two]).changes([one, two]), isFalse);
+
+      // What an undo brought back since: the kept thing is gone, the rest is new.
+      final back = numbers.of([
+        of(1, [first, second]),
+        of(9, [second]),
+      ]);
+      final [again as WordTable, lost as WordTable] = back;
+      expect(again.rows.first.cells.first.blocks, const [empty]);
+      expect(lost.number, isNegative);
+      expect(lost.rows.single.number, isNegative);
+      expect(lost.cells.single.number, isNegative);
+      expect(lost.cells.single.blocks, const [
+        WordParagraph(spans: [WordText('one')]),
+      ]);
+    });
   });
 
   group('the controller', () {
@@ -157,6 +252,69 @@ void main() {
       return controller
         ..updateSelection(const TextSelection(baseOffset: 0, extentOffset: 3));
     }
+
+    group('puts in a table', () {
+      WordTable small() => newTable(rows: 1, columns: 1, wide: 10);
+      const title = WordParagraph(style: 'Title', spans: [WordText('t')]);
+      final (first, second) = (small(), small());
+
+      for (final (name, before, at, after)
+          in <(String, List<WordBlock>, int, List<WordBlock>)>[
+            ('below its line', [title, one], 0, [title, first, one]),
+            (
+              'above an empty one',
+              [one, empty, one],
+              4,
+              [one, first, empty, one],
+            ),
+            ('at the end', [one, title], 5, [one, title, first, empty]),
+            ('in an empty document', [empty], 0, [first, empty]),
+            ('not on one below', [one, second], 0, [one, first, empty, second]),
+            (
+              'not on one above',
+              [second, empty],
+              2,
+              [second, empty, first, empty],
+            ),
+            (
+              'nor on the one it is at',
+              [second],
+              0,
+              [second, empty, first, empty],
+            ),
+          ]) {
+        test(name, () {
+          final editor = controller(before)
+            ..updateSelection(TextSelection.collapsed(offset: at))
+            ..insertTable(first);
+          expect(fromEditor(editor.document, styles), after);
+        });
+      }
+    });
+
+    test('changes and deletes a table, and its undo brings it back', () async {
+      final table = newTable(rows: 1, columns: 1, wide: 10);
+      final editor = controller([one, table, one]);
+      Future<void> step() =>
+          Future<void>.delayed(const Duration(milliseconds: 550));
+      final filled = table.withCell(table.cells.single.withFill(0xFFFF0000));
+      editor.changeTable(filled);
+      await step();
+      expect(editor.tableOf(table.number), (4, filled));
+      editor.deleteTable(table.number);
+      await step();
+      expect(fromEditor(editor.document, styles), const [one, one]);
+      editor.undo();
+      expect(fromEditor(editor.document, styles), [one, filled, one]);
+      editor.undo();
+      expect(fromEditor(editor.document, styles), [one, table, one]);
+      editor.redo();
+      expect(editor.tableOf(table.number)!.$2, filled);
+
+      final alone = controller([table])..deleteTable(table.number);
+      expect(fromEditor(alone.document, styles), const [empty]);
+      expect(alone.tableOf(table.number), isNull);
+    });
 
     test('formats only with what is saved', () {
       final editor = controller(const [one])

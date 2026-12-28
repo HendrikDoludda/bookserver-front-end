@@ -32,34 +32,38 @@ class WordLooks extends StatelessWidget {
         );
       },
       alignment: (line) =>
-          switch (alignOf(line) ?? styles.of(styleOf(line)).align) {
-            WordAlign.center => TextAlign.center,
-            WordAlign.right => TextAlign.right,
-            WordAlign.justify => TextAlign.justify,
-            WordAlign.left || null => TextAlign.left,
-          },
+          textAlignOf(alignOf(line) ?? styles.of(styleOf(line)).align),
       child: child,
     );
   }
 
-  /// How text of [look] is drawn. A font the device lacks gives way to the app's own.
+  static TextAlign textAlignOf(WordAlign? align) => switch (align) {
+    WordAlign.center => TextAlign.center,
+    WordAlign.right => TextAlign.right,
+    WordAlign.justify => TextAlign.justify,
+    WordAlign.left || null => TextAlign.left,
+  };
+
+  /// How text of [look] is drawn on [behind], the page if null. A font the device lacks gives way to the app's own.
   static TextStyle styleFor(
     ThemeData theme,
     WordLook look, {
     bool paintsHighlight = true,
+    Color? behind,
   }) {
     int? painted(int? color) => color == WordLook.plain ? null : color;
     final base = theme.textTheme.bodyLarge ?? const TextStyle();
     final colors = theme.colorScheme;
-    final behind = colorInFile(painted(look.highlight));
+    final highlight = colorInFile(painted(look.highlight));
+    final under = highlight ?? behind ?? colors.surface;
     final color = readableOn(
-      behind ?? colors.surface,
+      under,
       wanted: colorInFile(painted(look.color)),
-      usual: behind == null ? colors.onSurface : null,
+      usual: under == colors.surface ? colors.onSurface : null,
     );
     return base.copyWith(
       color: color,
-      backgroundColor: paintsHighlight ? behind : null,
+      backgroundColor: paintsHighlight ? highlight : null,
       fontFamily: look.font,
       fontFamilyFallback: [?base.fontFamily, ...?base.fontFamilyFallback],
       fontSize: (look.halfPoints ?? _usualHalfPoints) * _pixelsPerHalfPoint,

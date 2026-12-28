@@ -1,9 +1,14 @@
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/word_table_edits.dart';
 import 'package:fleather/fleather.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show TextSelection;
 
 /// The type of an embed that stands for a [WordKept].
 const _kept = 'kept';
+
+/// That of one that holds a [WordTable], under the same word.
+const _table = 'table';
 
 /// The deepest a Word list goes, the outermost level being 0.
 const _deepestLevel = 8;
@@ -16,6 +21,10 @@ ParchmentDocument toEditor(List<WordBlock> blocks) {
       case WordKept():
         delta
           ..insert(BlockEmbed(_kept, data: _dataOf(block)).toJson())
+          ..insert('\n');
+      case WordTable():
+        delta
+          ..insert(_embedOf(block))
           ..insert('\n');
       case WordParagraph(:final list, :final style, :final align, :final spans):
         insertSpans(delta, spans);
@@ -100,7 +109,14 @@ Map<String, Object?> _dataOf(WordKept kept) => {
   'text': kept.text,
 };
 
-/// What [embed] stands for; null for any the app didn't put there.
+Map<String, Object?> _embedOf(WordTable table) =>
+    BlockEmbed(_table, data: {_table: table}).toJson();
+
+/// The table [embed] holds, if it does.
+WordTable? tableIn(EmbeddableObject embed) =>
+    embed.type == _table ? embed.data[_table] as WordTable? : null;
+
+/// The thing kept that [embed] stands for, if it does.
 WordKept? keptIn(EmbeddableObject embed) => switch (embed.data) {
   {
     'number': final int number,
@@ -122,13 +138,13 @@ List<WordBlock> fromEditor(ParchmentDocument document, WordStyles styles) => [
 typedef EditorLine = ({
   Map<String, Object?> attributes,
   List<WordSpan> spans,
-  WordKept? between,
+  WordBlock? between,
 });
 
 List<EditorLine> editorLines(ParchmentDocument document) {
   final lines = <EditorLine>[];
   var spans = <WordSpan>[];
-  WordKept? between;
+  WordBlock? between;
   for (final operation in document.toDelta().toList()) {
     final attributes = operation.attributes ?? const <String, Object?>{};
     final data = operation.data;
@@ -140,7 +156,7 @@ List<EditorLine> editorLines(ParchmentDocument document) {
       if (kept != null && embed.inline) {
         spans.add(kept);
       } else {
-        between = kept;
+        between = kept ?? tableIn(embed);
       }
       continue;
     }
@@ -184,53 +200,135 @@ WordParagraph _paragraph(
   );
 }
 
-/// [blocks] with what is kept in them under the numbers it has once [saved] is what the document
-/// holds: the server counts what is there anew. What [saved] lacks, brought back since by an undo,
-/// is gone.
-List<WordBlock> renumbered(List<WordBlock> blocks, List<WordBlock> saved) {
-  final numbers = <int, int>{};
-  for (final kept in _keptOf(saved)) {
-    numbers[kept.number] = numbers.length;
-  }
-  WordKept? anew(WordKept kept) => switch (numbers[kept.number]) {
-    final number? => WordKept(number, kind: kept.kind, text: kept.text),
-    null => null,
-  };
-  return [
-    for (final block in blocks)
-      ?switch (block) {
-        WordKept() => anew(block),
-        WordParagraph() => block.withSpans([
-          for (final span in block.spans)
-            ?switch (span) {
-              WordKept() => anew(span),
-              WordText() => span,
-            },
-        ]),
-      },
-  ];
-}
-
-Iterable<WordKept> _keptOf(List<WordBlock> blocks) sync* {
-  for (final block in blocks) {
-    switch (block) {
-      case WordKept():
-        yield block;
-      case WordParagraph(:final spans):
-        yield* spans.whereType<WordKept>();
+/// The numbers that what a save sent has once it is what the document holds: the server counts all
+/// that is kept, and a table's rows and cells, anew.
+class Renumbering {
+  Renumbering(List<WordBlock> saved) {
+    for (final block in saved) {
+      switch (block) {
+        case WordKept(:final number):
+          _count(_kept, number);
+        case WordParagraph(:final spans):
+          _countKept(_kept, spans);
+        case WordTable(:final number, :final rows):
+          _count(_kept, number);
+          final table = _tables[number] = (rows: {}, cells: {}, kept: {});
+          for (final row in rows) {
+            _count(table.rows, row.number);
+            for (final cell in row.cells) {
+              _count(table.cells, cell.number);
+              for (final block in cell.blocks) {
+                switch (block) {
+                  case WordKept(:final number):
+                    _count(table.kept, number);
+                  case WordParagraph(:final spans):
+                    _countKept(table.kept, spans);
+                  case WordTable():
+                    throw StateError('A table in a cell is only kept.');
+                }
+              }
+            }
+          }
+      }
     }
   }
-}
 
-/// Whether [blocks] keep everything [before] did.
-bool keepsAll(List<WordBlock> blocks, List<WordBlock> before) =>
-    _keptOf(blocks).length == _keptOf(before).length;
+  final _kept = <int, int>{};
+  final _tables =
+      <int, ({Map<int, int> rows, Map<int, int> cells, Map<int, int> kept})>{};
+
+  static void _count(Map<int, int> numbers, int number) =>
+      numbers[number] = numbers.length;
+
+  static void _countKept(Map<int, int> numbers, List<WordSpan> spans) {
+    for (final kept in spans.whereType<WordKept>()) {
+      _count(numbers, kept.number);
+    }
+  }
+
+  /// Whether anything has another number than among [before], what the document held, or is gone.
+  bool changes(List<WordBlock> before) {
+    final old = Renumbering(before);
+    return !mapEquals(_kept, old._kept) ||
+        !setEquals(_tables.keys.toSet(), old._tables.keys.toSet()) ||
+        _tables.entries.any((entry) {
+          final was = old._tables[entry.key]!;
+          return !mapEquals(entry.value.rows, was.rows) ||
+              !mapEquals(entry.value.cells, was.cells) ||
+              !mapEquals(entry.value.kept, was.kept);
+        });
+  }
+
+  /// The number of the table that had [number]; one the save didn't have is new to the document.
+  int ofTable(int number) => _known(_kept, number);
+
+  /// The number of the cell that had [number] in the [table], both as they were.
+  int ofCell(int table, int number) =>
+      _known(_tables[table]?.cells ?? const {}, number);
+
+  static int _known(Map<int, int> numbers, int number) =>
+      numbers[number] ?? (number < 0 ? number : newNumber());
+
+  /// [blocks] under the new numbers. What is kept but wasn't saved, brought back since by an undo,
+  /// is gone.
+  List<WordBlock> of(List<WordBlock> blocks) => _anew(blocks, _kept);
+
+  List<WordBlock> _anew(List<WordBlock> blocks, Map<int, int> numbers) {
+    WordKept? kept(WordKept kept) => switch (numbers[kept.number]) {
+      final number? => WordKept(number, kind: kept.kind, text: kept.text),
+      null => null,
+    };
+    return [
+      for (final block in blocks)
+        ?switch (block) {
+          WordKept() => kept(block),
+          WordParagraph() => block.withSpans([
+            for (final span in block.spans)
+              ?switch (span) {
+                WordKept() => kept(span),
+                WordText() => span,
+              },
+          ]),
+          WordTable() => _table(block),
+        },
+    ];
+  }
+
+  WordTable _table(WordTable table) {
+    final known =
+        _tables[table.number] ??
+        (rows: const <int, int>{}, cells: const <int, int>{}, kept: const {});
+    return WordTable(
+      number: ofTable(table.number),
+      columns: table.columns,
+      rows: [
+        for (final row in table.rows)
+          WordRow(
+            number: _known(known.rows, row.number),
+            cells: [
+              for (final cell in row.cells)
+                cell.copyWith(
+                  number: _known(known.cells, cell.number),
+                  blocks: cellBlocks(_anew(cell.blocks, known.kept)),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
 
 /// Fleather's controller, for only what an Office file is saved with: its shortcuts would also
 /// format in ways the file has none for, which a save would silently drop.
 abstract class OfficeTextController extends FleatherController {
   OfficeTextController({required super.document})
     : super(autoFormats: AutoFormats(autoFormats: const []));
+
+  // Fleather's own are an extension's, which no subclass could replace.
+  bool get canUndo => HistoryHandler(this).canUndo;
+  bool get canRedo => HistoryHandler(this).canRedo;
+  void undo() => HistoryHandler(this).undo();
+  void redo() => HistoryHandler(this).redo();
 
   bool isOn(ParchmentAttribute<Object?> attribute) =>
       getSelectionStyle().containsSame(attribute);
@@ -259,6 +357,89 @@ class WordController extends OfficeTextController {
     : super(document: toEditor(blocks));
 
   final WordStyles styles;
+
+  /// The table [number] and where it stands; null once it is gone.
+  (int, WordTable)? tableOf(int number) {
+    for (final (at, table) in _tables) {
+      if (table.number == number) {
+        return (at, table);
+      }
+    }
+    return null;
+  }
+
+  Iterable<(int, WordTable)> get _tables sync* {
+    var at = 0;
+    for (final operation in document.toDelta().toList()) {
+      if (operation.data case final Object data when data is! String) {
+        final table = tableIn(
+          data is EmbeddableObject
+              ? data
+              : EmbeddableObject.fromJson(data as Map<String, dynamic>),
+        );
+        if (table != null) {
+          yield (at, table);
+        }
+      }
+      at += operation.length;
+    }
+  }
+
+  /// Puts [table] in the place of the one of its number.
+  void changeTable(WordTable table) {
+    final (at, old) = tableOf(table.number)!;
+    if (table != old) {
+      // Past the editor's rules for typing, which would give the new one a line of its own.
+      _change(
+        Delta()
+          ..retain(at)
+          ..insert(_embedOf(table))
+          ..delete(1),
+      );
+    }
+  }
+
+  void deleteTable(int number) {
+    final (at, _) = tableOf(number)!;
+    // The last line of a document can't go.
+    final isAll = document.length == 2;
+    _change(
+      Delta()
+        ..retain(at)
+        ..delete(isAll ? 1 : 2),
+    );
+  }
+
+  /// Puts [table] below the line with the cursor, or above that if it is empty, with a paragraph
+  /// between it and any other table: Word shows two that touch as one.
+  void insertTable(WordTable table) {
+    final line = document.lookupLine(selection.extentOffset).node! as LineNode;
+    final isEmpty = line.length == 1;
+    final at = line.documentOffset + (isEmpty ? 0 : line.length);
+    final others = {for (final (start, _) in _tables) start};
+    final hasAbove = others.contains(at - 2);
+    if (at == document.length) {
+      // Nothing goes behind the last line's end, so that becomes the end of the paragraph below.
+      final attributes = document.toDelta().last.attributes;
+      return _change(
+        Delta()
+          ..retain(at - 1)
+          ..insert(hasAbove ? '\n\n' : '\n', attributes)
+          ..insert(_embedOf(table))
+          ..insert('\n')
+          ..retain(1, attributes?.map((key, _) => MapEntry(key, null))),
+      );
+    }
+    _change(
+      Delta()
+        ..retain(at)
+        ..insert(hasAbove ? '\n' : '')
+        ..insert(_embedOf(table))
+        ..insert(others.contains(at) ? '\n\n' : '\n'),
+    );
+  }
+
+  void _change(Delta change) => compose(change, source: ChangeSource.local);
 
   /// The style of the selected paragraphs; the default one where they differ.
   WordStyle get style => styles.of(styleOf(getSelectionStyle()));
@@ -447,4 +628,32 @@ class WordController extends OfficeTextController {
       formatText(index + 1, 0, _named(styles.of(above.next)));
     }
   }
+}
+
+/// The text of one cell of a table. Its changes go into the document, whose undo is the only one.
+class WordCellController extends WordController {
+  WordCellController(
+    super.blocks,
+    super.styles, {
+    required this.number,
+    required this.of,
+  });
+
+  /// The cell's.
+  final int number;
+
+  /// The document's controller as it is now: a save may put another in its place.
+  final WordController Function() of;
+
+  @override
+  bool get canUndo => of().canUndo;
+
+  @override
+  bool get canRedo => of().canRedo;
+
+  @override
+  void undo() => of().undo();
+
+  @override
+  void redo() => of().redo();
 }

@@ -9,6 +9,7 @@ class WordDocument implements OfficeDocument {
     required this.readOnly,
     required this.blocks,
     required this.styles,
+    required this.textWidth,
   });
 
   @override
@@ -18,6 +19,12 @@ class WordDocument implements OfficeDocument {
   final DocumentReadOnly? readOnly;
   final List<WordBlock> blocks;
   final WordStyles styles;
+
+  /// How wide its text is, in the unit of a table's columns.
+  final int textWidth;
+
+  /// A4's between margins of 2.5 cm, for a server that doesn't say it.
+  static const _usualWidth = 9072;
 
   static WordDocument fromJson(Object? json) => switch (json) {
     {'revision': final int revision, 'blocks': final List<Object?> blocks} =>
@@ -30,6 +37,7 @@ class WordDocument implements OfficeDocument {
           for (final style in json['styles'] as List<Object?>? ?? const [])
             WordStyle.fromJson(style),
         ]),
+        textWidth: json['text_width'] as int? ?? _usualWidth,
       ),
     _ => throw const FormatException('Not a Word document.'),
   };
@@ -203,7 +211,7 @@ WordList? _listOf(Object? json) => switch (json) {
 
 WordAlign? _alignOf(Object? json) => WordAlign.values.asNameMap()[json];
 
-/// A paragraph, or a [WordKept] that stands between paragraphs, such as a table.
+/// A paragraph, a table, or a [WordKept] that stands between paragraphs.
 @immutable
 sealed class WordBlock {
   const WordBlock();
@@ -211,6 +219,8 @@ sealed class WordBlock {
   Map<String, Object?> toJson();
 
   static WordBlock fromJson(Object? json) => switch (json) {
+    {'type': 'kept', 'table': final Map<String, Object?> _} =>
+      WordTable.fromJson(json),
     {'type': 'kept'} => WordKept.fromJson(json),
     {'type': 'paragraph', 'spans': final List<Object?> spans} => WordParagraph(
       heading: json['heading'] as int?,
@@ -368,4 +378,183 @@ final class WordKept extends WordBlock implements WordSpan {
 
   @override
   int get hashCode => number.hashCode;
+}
+
+/// A number for a table, a row or a cell the document doesn't have yet: below 0, and never the
+/// same twice.
+int newNumber() => --_lastNew;
+var _lastNew = 0;
+
+int? _numberSent(int number) => number < 0 ? null : number;
+
+/// A table whose cells can be edited. They fill it without a gap.
+final class WordTable extends WordBlock {
+  const WordTable({
+    required this.number,
+    required this.columns,
+    required this.rows,
+  });
+
+  /// Its number among all that is kept in the document, or a [newNumber].
+  final int number;
+
+  /// The width of each, in twentieths of a point.
+  final List<int> columns;
+  final List<WordRow> rows;
+
+  Iterable<WordCell> get cells => rows.expand((row) => row.cells);
+
+  static WordTable fromJson(Object? json) => switch (json) {
+    {
+      'kept': final int number,
+      'table': {
+        'columns': final List<Object?> columns,
+        'rows': final List<Object?> rows,
+      },
+    } =>
+      WordTable(
+        number: number,
+        columns: [for (final width in columns) width! as int],
+        rows: [for (final row in rows) WordRow.fromJson(row)],
+      ),
+    _ => throw const FormatException('Not a table of a Word document.'),
+  };
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'table',
+    'kept': _numberSent(number),
+    'table': {
+      'columns': columns,
+      'rows': [for (final row in rows) row._toJson()],
+    },
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(other, this) ||
+      other is WordTable &&
+          other.number == number &&
+          listEquals(other.columns, columns) &&
+          listEquals(other.rows, rows);
+
+  @override
+  int get hashCode =>
+      Object.hash(number, Object.hashAll(columns), Object.hashAll(rows));
+}
+
+@immutable
+class WordRow {
+  const WordRow({required this.number, required this.cells});
+
+  /// Its place in the document, from 0, or a [newNumber].
+  final int number;
+
+  /// Those that begin in it: one a merged cell from above covers is left out.
+  final List<WordCell> cells;
+
+  static WordRow fromJson(Object? json) => switch (json) {
+    {'row': final int number, 'cells': final List<Object?> cells} => WordRow(
+      number: number,
+      cells: [for (final cell in cells) WordCell.fromJson(cell)],
+    ),
+    _ => throw const FormatException('Not a row of a table.'),
+  };
+
+  Map<String, Object?> _toJson() => {
+    'row': _numberSent(number),
+    'cells': [for (final cell in cells) cell._toJson()],
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(other, this) ||
+      other is WordRow &&
+          other.number == number &&
+          listEquals(other.cells, cells);
+
+  @override
+  int get hashCode => Object.hash(number, Object.hashAll(cells));
+}
+
+@immutable
+class WordCell {
+  const WordCell({
+    required this.number,
+    this.columns = 1,
+    this.rows = 1,
+    this.fill,
+    required this.blocks,
+  });
+
+  /// Its number among the table's cells, or a [newNumber].
+  final int number;
+
+  /// How many columns it covers, and how many rows.
+  final int columns;
+  final int rows;
+
+  /// Opaque ARGB or [WordLook.plain]; null where that is left to the table's style.
+  final int? fill;
+
+  /// What is kept in them is numbered from 0 in each table. Never holds a [WordTable].
+  final List<WordBlock> blocks;
+
+  static WordCell fromJson(Object? json) => switch (json) {
+    {'cell': final int number, 'blocks': final List<Object?> blocks} =>
+      WordCell(
+        number: number,
+        columns: json['columns'] as int? ?? 1,
+        rows: json['rows'] as int? ?? 1,
+        fill: WordLook._colorOf(json['fill']),
+        blocks: [for (final block in blocks) WordBlock.fromJson(block)],
+      ),
+    _ => throw const FormatException('Not a cell of a table.'),
+  };
+
+  Map<String, Object?> _toJson() => {
+    'cell': _numberSent(number),
+    'columns': columns,
+    'rows': rows,
+    'fill': switch (fill) {
+      final fill? => WordLook._written(fill),
+      null => null,
+    },
+    'blocks': [for (final block in blocks) block.toJson()],
+  };
+
+  WordCell copyWith({
+    int? number,
+    int? columns,
+    int? rows,
+    List<WordBlock>? blocks,
+  }) => WordCell(
+    number: number ?? this.number,
+    columns: columns ?? this.columns,
+    rows: rows ?? this.rows,
+    fill: fill,
+    blocks: blocks ?? this.blocks,
+  );
+
+  WordCell withFill(int? fill) => WordCell(
+    number: number,
+    columns: columns,
+    rows: rows,
+    fill: fill,
+    blocks: blocks,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(other, this) ||
+      other is WordCell &&
+          other.number == number &&
+          other.columns == columns &&
+          other.rows == rows &&
+          other.fill == fill &&
+          listEquals(other.blocks, blocks);
+
+  @override
+  int get hashCode =>
+      Object.hash(number, columns, rows, fill, Object.hashAll(blocks));
 }

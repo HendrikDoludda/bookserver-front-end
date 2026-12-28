@@ -479,6 +479,59 @@ void main() {
     });
   });
 
+  test('a table goes out as a table, with what is new in it unnumbered', () {
+    const sent = {
+      'type': 'kept',
+      'kept': 2,
+      'kind': 'table',
+      'text': 'x',
+      'table': {
+        'columns': [100, 200],
+        'rows': [
+          {
+            'row': 0,
+            'cells': [
+              {
+                'cell': 0,
+                'columns': 2,
+                'rows': 1,
+                'fill': '#0000ff',
+                'blocks': [
+                  {'type': 'kept', 'kept': 0, 'kind': 'table', 'text': 'in'},
+                  {'type': 'paragraph', 'spans': <Object?>[]},
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    final table = WordBlock.fromJson(sent) as WordTable;
+    final [cell] = table.rows.single.cells;
+    expect((cell.columns, cell.fill), (2, 0xFF0000FF));
+    expect(cell.blocks.first, const WordKept(0));
+
+    final json = WordTable(
+      number: newNumber(),
+      columns: table.columns,
+      rows: [
+        WordRow(number: 0, cells: [cell]),
+        WordRow(
+          number: newNumber(),
+          cells: [cell.copyWith(number: newNumber()).withFill(WordLook.plain)],
+        ),
+      ],
+    ).toJson();
+    expect((json['type'], json['kept']), ('table', null));
+    final [old as Map, added as Map] = (json['table']! as Map)['rows'] as List;
+    expect((old['row'], added['row']), (0, null));
+    final [one as Map] = old['cells'] as List;
+    final [other as Map] = added['cells'] as List;
+    expect((one['cell'], one['fill']), (0, '#0000ff'));
+    expect((other['cell'], other['fill']), (null, 'none'));
+    expect((one['blocks'] as List).first, {'type': 'kept', 'kept': 0});
+  });
+
   test('a document is read-only for whatever reason is given', () {
     expect(DocumentReadOnly.fromJson(null), isNull);
     expect(DocumentReadOnly.fromJson('signed'), DocumentReadOnly.signed);

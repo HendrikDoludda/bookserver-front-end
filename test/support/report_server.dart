@@ -518,6 +518,13 @@ class ReportServer {
           'kind': 'table',
           'text': 'kept',
         },
+        {'type': 'table', 'table': final Map<String, Object?> table} => {
+          'type': 'kept',
+          'kept': next++,
+          'kind': 'table',
+          'text': '',
+          'table': _cellsCountedAnew(table),
+        },
         {'spans': final List<Object?> spans} => {
           ...part,
           'spans': [for (final span in spans) count(span)],
@@ -527,6 +534,23 @@ class ReportServer {
     }
 
     return [for (final block in blocks) count(block)];
+  }
+
+  static Map<String, Object?> _cellsCountedAnew(Map<String, Object?> table) {
+    var next = 0;
+    return {
+      ...table,
+      'rows': [
+        for (final (number, row) in (table['rows']! as List<Object?>).indexed)
+          {
+            'row': number,
+            'cells': [
+              for (final cell in (row! as Map)['cells'] as List<Object?>)
+                {...cell! as Map<String, Object?>, 'cell': next++},
+            ],
+          },
+      ],
+    };
   }
 
   /// Another device's [ops], made on the report as it is.

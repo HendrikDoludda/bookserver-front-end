@@ -34,6 +34,26 @@ void main() {
       }
     });
 
+    test('text on a filled cell can be read, ${theme.brightness.name}', () {
+      for (final (key, fill) in officeColors) {
+        for (final own in [
+          null,
+          for (final (_, color) in officeColors) color,
+        ]) {
+          final text = WordLooks.styleFor(
+            theme,
+            WordLook(color: own),
+            behind: Color(fill),
+          );
+          expect(
+            contrast(text.color!, Color(fill)),
+            greaterThanOrEqualTo(3),
+            reason: key,
+          );
+        }
+      }
+    });
+
     test('a highlight can be left to the editor, ${theme.brightness.name}', () {
       final style = WordLooks.styleFor(
         theme,
