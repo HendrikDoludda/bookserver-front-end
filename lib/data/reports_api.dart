@@ -355,6 +355,28 @@ class ReportsApi {
     ),
   );
 
+  /// What the formulas of [sheet] in the Excel file [id], opened at [basedOn], would come to with
+  /// [changes]; nothing is saved.
+  Future<Map<Place, CellResult>> workbookResults(
+    String sessionToken,
+    int id, {
+    required int basedOn,
+    required WorkbookChanges changes,
+    required int sheet,
+    required String language,
+  }) async => resultsFromJson(
+    await _client.postJson(
+      '$_path/$id/workbook/results',
+      body: {
+        'based_on': basedOn,
+        ...changes.toJson(),
+        'sheet': sheet,
+        'language': language,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
   /// Makes [change] to the sheets of the Excel file [id], opened at [basedOn] with [sheet] shown;
   /// answers it with the sheet to show now.
   Future<Workbook> changeSheets(

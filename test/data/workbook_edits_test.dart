@@ -343,4 +343,99 @@ void main() {
       expect(of(1, 1), look.borders);
     });
   });
+
+  group('results', () {
+    const c1 = (row: 1, column: 3);
+    CellResult result(String shown) =>
+        (shown: shown, numeric: true, outdated: false);
+    ShownResult shown(
+      String shown, {
+      bool numeric = true,
+      bool waits = false,
+      bool isOld = false,
+    }) => (shown: shown, numeric: numeric, waits: waits, isOld: isOld);
+
+    setUp(
+      () => edits = WorkbookEdits(
+        const Sheet(
+          number: 0,
+          cells: {
+            a1: SheetCell(value: NumberCell(1), shown: '1', numeric: true),
+            c1: SheetCell(value: FormulaCell('A1'), shown: '1', numeric: true),
+          },
+        ),
+      ),
+    );
+
+    test('are needed for values and number formats alone', () {
+      expect(edits.needsResults, isFalse);
+      final before = edits.state;
+      dress(a1, (look) => look.copyWith(bold: true));
+      expect((edits.needsResults, edits.state), (false, before));
+      type(a1, 'x');
+      expect(edits.needsResults, isTrue);
+      expect(edits.state, isNot(before));
+    });
+
+    test('are not needed where there is no formula', () {
+      edits.sheet = sheet(1);
+      type(a1, 'x');
+      expect(edits.needsResults, isFalse);
+    });
+
+    test('replace the old ones, stay greyed while new ones come', () {
+      type(a1, 'x');
+      expect(edits.resultAt(c1), shown('1', isOld: true));
+      edits.takeResults(edits.state, {c1: result('x')});
+      expect(edits.resultAt(c1), shown('x'));
+      type(a1, 'y');
+      expect(edits.resultAt(c1), shown('x', isOld: true));
+      edits.change(c1, const CellContent(FormulaCell('A1&1')));
+      expect(
+        edits.resultAt(c1),
+        shown('', numeric: false, waits: true, isOld: true),
+      );
+    });
+
+    test('of an older state are thrown away', () {
+      type(a1, 'x');
+      final asked = edits.state;
+      type(a1, 'y');
+      edits.takeResults(asked, {c1: result('x')});
+      expect(edits.resultAt(c1), shown('1', isOld: true));
+    });
+
+    test('go with undo, a save and another sheet', () {
+      void calculate() {
+        type(a1, 'x');
+        edits.takeResults(edits.state, {c1: result('x')});
+        expect(edits.resultAt(c1), shown('x'));
+      }
+
+      calculate();
+      expect(edits.isNotEmpty, isTrue);
+      edits.undo();
+      expect(edits.resultAt(c1), shown('1'));
+
+      calculate();
+      final file = edits.sheet;
+      edits.sheet = sheet(1, {c1: const FormulaCell('A1')});
+      expect(edits.resultAt(c1).shown, '');
+      edits.sheet = file;
+      expect(edits.resultAt(c1), shown('1', isOld: true));
+
+      edits.takeResults(edits.state, {c1: result('x')});
+      edits.send();
+      edits.saved(
+        const Sheet(
+          number: 0,
+          cells: {
+            a1: SheetCell(value: TextCell('x'), shown: 'x'),
+            c1: SheetCell(value: FormulaCell('A1'), shown: 'saved'),
+          },
+        ),
+      );
+      expect(edits.resultAt(c1), shown('saved', numeric: false));
+    });
+  });
 }

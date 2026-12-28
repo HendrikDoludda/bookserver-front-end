@@ -41,6 +41,18 @@ class _Merged {
   int get hashCode => Object.hashAllUnordered(areas);
 }
 
+/// A formula's result as a cell shows it.
+typedef ShownResult = ({
+  String shown,
+  bool numeric,
+
+  /// There is none to show.
+  bool waits,
+
+  /// The server hasn't said yet what the changes made of it.
+  bool isOld,
+});
+
 /// Stands for a sheet's merged areas beside its cells and lines.
 const _mergedKey = 'merged';
 
@@ -92,10 +104,20 @@ class WorkbookEdits extends ChangeNotifier {
   /// The changes being saved, and how many of [_undo] are in them; null while none are.
   ({Map<_Key, Object?> changes, int steps})? _sent;
 
+  /// The results the changes lead to on the shown sheet, each with what its cell held then, and
+  /// the [state] they were asked for in.
+  var _results = const <Place, (CellContent, CellResult)>{};
+  int? _resultsFor;
+
+  /// Another number once a formula may come to something else, or show it in another format.
+  int get state => _state;
+  var _state = 0;
+
   /// The sheet on the screen, as the file has it.
   Sheet get sheet => _sheet;
   set sheet(Sheet sheet) {
     _sheet = sheet;
+    _dropResults();
     _shape++;
     notifyListeners();
   }
@@ -110,6 +132,65 @@ class WorkbookEdits extends ChangeNotifier {
   /// Whether a value differs from the file's, so that any formula's result may no longer hold.
   bool get changesValues => _changesValues;
   var _changesValues = false;
+
+  /// Whether only the server can tell what the formulas of the shown sheet come to now.
+  bool get needsResults =>
+      _changesResults &&
+      places.any((place) => contentAt(place).value is FormulaCell);
+  var _changesResults = false;
+
+  static bool _isSameToFormulas(Object? one, Object? other) =>
+      one is! CellContent ||
+      other is! CellContent ||
+      one.value == other.value &&
+          one.look.format == other.look.format &&
+          one.look.numberLook == other.look.numberLook;
+
+  /// Takes in the [results] asked for when [state] was [askedAt]; those of an older state are
+  /// thrown away.
+  void takeResults(int askedAt, Map<Place, CellResult> results) {
+    if (askedAt != _state) {
+      return;
+    }
+    _results = {
+      for (final MapEntry(key: place, value: result) in results.entries)
+        place: (contentAt(place), result),
+    };
+    _resultsFor = askedAt;
+    _shape++;
+    notifyListeners();
+  }
+
+  void _dropResults() {
+    _results = const {};
+    _resultsFor = null;
+    _state++;
+  }
+
+  /// What the formula at [place] of the shown sheet comes to, as far as is known. Until new
+  /// results come, the last ones stay, but for a cell that holds something else by now.
+  ShownResult resultAt(Place place) {
+    final now = contentAt(place);
+    final isOld = _changesValues && _resultsFor != _state;
+    if (_results[place] case (final then, final result)
+        when _isSameToFormulas(then, now)) {
+      return (
+        shown: result.shown,
+        numeric: result.numeric,
+        waits: result.outdated,
+        isOld: isOld,
+      );
+    }
+    final cell = _sheet.cellAt(place);
+    final isChanged = changedAt(place);
+    return (
+      shown: isChanged ? '' : cell.shown,
+      numeric: !isChanged && cell.numeric,
+      waits: isChanged || cell.outdated,
+      isOld:
+          isOld || !_isSameToFormulas(CellContent(cell.value, cell.look), now),
+    );
+  }
 
   /// Another number once rows or columns may stand elsewhere.
   int get shape => _shape;
@@ -350,6 +431,12 @@ class WorkbookEdits extends ChangeNotifier {
   /// The changes to save; [saved] or [notSaved] says what came of them.
   WorkbookChanges send() {
     _sent = (changes: Map.of(_now), steps: _undo.length);
+    notifyListeners();
+    return changes;
+  }
+
+  /// All that isn't in the file yet, as the server takes it.
+  WorkbookChanges get changes {
     final cells = <CellChange>[];
     final sizes = <SizeChange>[];
     final merges = <MergeChange>[];
@@ -404,7 +491,6 @@ class WorkbookEdits extends ChangeNotifier {
           ));
       }
     }
-    notifyListeners();
     return WorkbookChanges(
       cells: cells,
       sizes: _joined(sizes),
@@ -495,6 +581,7 @@ class WorkbookEdits extends ChangeNotifier {
     }
     _sent = null;
     _shape++;
+    _dropResults();
     _tell();
   }
 
@@ -530,6 +617,9 @@ class WorkbookEdits extends ChangeNotifier {
   }
 
   void _put(_Key key, Object? value) {
+    if (!_isSameToFormulas(_now[key] ?? _inFile[key], value)) {
+      _state++;
+    }
     if (value == _inFile[key]) {
       _now.remove(key);
     } else {
@@ -546,6 +636,12 @@ class WorkbookEdits extends ChangeNotifier {
           (entry.value! as CellContent).value !=
               (_inFile[entry.key]! as CellContent).value,
     );
+    _changesResults = _now.entries.any(
+      (entry) => !_isSameToFormulas(entry.value, _inFile[entry.key]),
+    );
+    if (!_changesResults) {
+      _results = const {};
+    }
     notifyListeners();
   }
 }

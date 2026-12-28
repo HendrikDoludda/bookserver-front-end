@@ -312,6 +312,25 @@ class ReportsController {
     ),
   );
 
+  /// What the formulas of [sheet] in the Excel file [id], opened at the revision [basedOn], would
+  /// come to with [changes]; nothing is saved.
+  Future<Map<Place, CellResult>> workbookResults(
+    int id, {
+    required int basedOn,
+    required WorkbookChanges changes,
+    required int sheet,
+    required String language,
+  }) => _session.authorized(
+    (api, token) => ReportsApi(api).workbookResults(
+      token,
+      id,
+      basedOn: basedOn,
+      changes: changes,
+      sheet: sheet,
+      language: language,
+    ),
+  );
+
   /// Makes [change] to the sheets of the Excel file [id], opened at the revision [basedOn] with
   /// [sheet] shown; answers it with the sheet to show now.
   Future<Workbook> changeSheets(

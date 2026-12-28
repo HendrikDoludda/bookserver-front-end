@@ -60,6 +60,7 @@
 - After a save that changed the server's numbers — of kept elements, tables, or a table's rows and cells — the editor is rebuilt with the new ones (`Renumbering`), its undo steps gone: they would bring back elements the file no longer has.
 - A table in the Word editor is one embed holding its data (`WordTable`): every change, typing in a cell included, replaces it, so the document's undo steps cover tables too. A new table, row or cell has a negative number until a save gives it the server's.
 - Of a workbook one sheet at a time is loaded; one that comes at another revision isn't shown over unsaved changes, which belong to the old one.
+- Results of unsaved formulas come from the server alone, half a second after a change and one request at a time; they are no edits, and those asked for in an older state are thrown away (`WorkbookEdits.takeResults`).
 - Cells send only what differs from the file, each once per save; what is typed and isn't clearly a number, a date, yes or no, or a formula stays text (`SheetText.read`).
 - Hidden rows and columns are left out of the table (`SheetLayout`), never given a height of 0: `TableView` builds every cell in view.
 - Another device's edit is made on a report's text by `carriedOver`, which loses no text and says where the cursor goes; while an input method composes, it waits (`ReportSync.held`).

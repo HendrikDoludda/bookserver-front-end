@@ -448,6 +448,34 @@ class ReportServer {
     return jsonAnswer(report.workbook(body['sheet']! as int));
   }
 
+  /// What a sheet's formulas come to with the changes of a request; null for a server that works
+  /// out nothing. A null text is a result left to Excel.
+  Map<String, String?> Function(Map<String, Object?> body)? results;
+
+  /// Every request for results, as sent.
+  final asked = <Map<String, Object?>>[];
+
+  /// What results wait for before they are answered.
+  Future<void>? holdsResults;
+
+  Future<http.Response> _results(Map<String, Object?> body) async {
+    asked.add(body);
+    final cells = results!(body);
+    await holdsResults;
+    return jsonAnswer({
+      'sheet': body['sheet'],
+      'results': [
+        for (final MapEntry(key: cell, value: shown) in cells.entries)
+          {
+            'cell': cell,
+            'shown': shown ?? '',
+            'numeric': shown != null,
+            'outdated': shown == null,
+          },
+      ],
+    });
+  }
+
   static http.Response _changeSheets(
     _Report report,
     Map<String, Object?> change,
@@ -734,6 +762,8 @@ class ReportServer {
               ? jsonAnswer(report.workbook(sheet))
               : _notFound,
         );
+      case ('POST', ['workbook', 'results']) when results != null:
+        return _results(body);
       case ('PUT', ['workbook']) when report.sheets != null:
         return _saveCells(report, body);
       case ('GET', ['presentation']) when report.slides != null:

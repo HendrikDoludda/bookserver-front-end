@@ -505,6 +505,28 @@ class SheetCell {
   final Map<int, int> scales;
 }
 
+/// What a formula comes to: its text in the sheet, whether that is a number, and whether only
+/// Excel can work it out.
+typedef CellResult = ({String shown, bool numeric, bool outdated});
+
+/// The formulas of one sheet with their results, as the server answers them.
+Map<Place, CellResult> resultsFromJson(Object? json) => switch (json) {
+  {'results': final List<Object?> results} => {
+    for (final result in results)
+      ...switch (result) {
+        {'cell': final String name, 'shown': final String shown} => {
+          _placeOf(name): (
+            shown: shown,
+            numeric: result['numeric'] == true,
+            outdated: result['outdated'] == true,
+          ),
+        },
+        _ => throw const FormatException("Not a cell's result."),
+      },
+  },
+  _ => throw const FormatException("Not a sheet's results."),
+};
+
 /// Why a cell is shown but not edited.
 enum CellLock {
   array,

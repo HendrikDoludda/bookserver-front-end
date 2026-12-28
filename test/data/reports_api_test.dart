@@ -480,6 +480,48 @@ void main() {
     });
   });
 
+  test('results are asked for with the changes of a save', () async {
+    final (results, asking) = await asked(
+      {
+        'sheet': 1,
+        'results': [
+          {'cell': 'B2', 'shown': '0,5', 'numeric': true, 'outdated': false},
+          {'cell': 'C1', 'shown': '', 'numeric': false, 'outdated': true},
+        ],
+      },
+      (api) => api.workbookResults(
+        'session-1',
+        7,
+        basedOn: 4,
+        changes: const WorkbookChanges(
+          cells: [CellChange(1, (row: 1, column: 1), value: NumberCell(2))],
+        ),
+        sheet: 1,
+        language: 'de',
+      ),
+    );
+    expect(
+      '${asking.method} ${asking.url.path}',
+      'POST /api/v1/reports/7/workbook/results',
+    );
+    expect(jsonDecode(asking.body), {
+      'based_on': 4,
+      'changes': [
+        {
+          'sheet': 1,
+          'cell': 'A1',
+          'value': {'type': 'number', 'number': 2.0},
+        },
+      ],
+      'sheet': 1,
+      'language': 'de',
+    });
+    expect(results, {
+      (row: 2, column: 2): (shown: '0,5', numeric: true, outdated: false),
+      (row: 1, column: 3): (shown: '', numeric: false, outdated: true),
+    });
+  });
+
   test('a change of the sheets goes out alone', () async {
     final answer = {
       ...entry,

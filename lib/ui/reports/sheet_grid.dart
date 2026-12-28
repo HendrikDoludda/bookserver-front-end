@@ -712,12 +712,16 @@ class _CellView extends StatelessWidget {
 
   /// What the cell shows, and whether only a save can tell how it really looks.
   (String, bool) _shown(CellContent content) {
+    if (content.value is FormulaCell) {
+      final result = edits.resultAt(place);
+      return (result.shown, result.isOld);
+    }
     final cell = edits.sheet.cellAt(place);
     final look = content.look.numberLook;
     final typed = edits.changedAt(place);
     if (look != null && look != cell.look.numberLook) {
       final shown = text.showIn(content.value, look);
-      if (shown != null && content.value is! FormulaCell) {
+      if (shown != null) {
         return (shown, false);
       }
       return (
@@ -734,19 +738,16 @@ class _CellView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cell = edits.sheet.cellAt(place);
     final content = edits.contentAt(place);
     final (:look, :isFilled) = edits.ruledAt(place);
-    final changed = edits.changedAt(place);
-    final isFormula = content.value is FormulaCell;
-    final waits = isFormula && (changed || cell.outdated);
+    final result = content.value is FormulaCell ? edits.resultAt(place) : null;
     final (shown, isRough) = _shown(content);
     final align =
         look.align ??
         switch (content.value) {
           BoolCell() || ErrorCell() => CellAlign.center,
           NumberCell() || DateCell() => CellAlign.right,
-          FormulaCell() when !changed && cell.numeric => CellAlign.right,
+          FormulaCell() when result!.numeric => CellAlign.right,
           _ => CellAlign.left,
         };
     final theme = Theme.of(context);
@@ -813,9 +814,13 @@ class _CellView extends StatelessWidget {
             ),
             child: blank
                 ? null
-                : waits
+                : result != null && result.waits
                 ? Tooltip(
-                    message: context.t('reports.sheet_outdated'),
+                    message: context.t(
+                      result.isOld
+                          ? 'reports.sheet_result_pending'
+                          : 'reports.sheet_outdated',
+                    ),
                     child: Icon(Icons.pending_outlined, size: 16, color: color),
                   )
                 : Text(
@@ -832,9 +837,7 @@ class _CellView extends StatelessWidget {
                     },
                     style: style?.copyWith(
                       // What may no longer hold steps back.
-                      color: isRough || isFormula && edits.changesValues
-                          ? color.withValues(alpha: 0.5)
-                          : color,
+                      color: isRough ? color.withValues(alpha: 0.5) : color,
                       fontSize: switch (look.size) {
                         final size? =>
                           (style.fontSize ?? 14) *

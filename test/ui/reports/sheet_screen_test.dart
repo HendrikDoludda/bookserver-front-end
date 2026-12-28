@@ -137,6 +137,186 @@ void main() {
     'value': value,
   };
 
+  /// Whether the cell showing [text] says that it may no longer hold.
+  bool faded(WidgetTester tester, String text) =>
+      tester.widget<Text>(cell(text)).style!.color!.a < 1;
+
+  Future<void> openCosts(WidgetTester tester) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Costs', {
+        'A1': 'Rent',
+        'B1': 700,
+        'B2': formula('B1*12', '8400'),
+      }),
+      ReportServer.sheet('Trips', {
+        'A1': 'Rome',
+        'A2': formula('Costs!B2', '8400'),
+      }),
+    ]);
+    await open(tester, 'Costs');
+  }
+
+  /// The number typed into B1, twelve times, in every formula's cell.
+  Map<String, String?> yearly(Map<String, Object?> body) {
+    final changes = (body['changes']! as List).cast<Map<String, Object?>>();
+    final rent = changes.firstWhere((change) => change['cell'] == 'B1');
+    final number = (rent['value']! as Map)['number']! as double;
+    return {'${body['sheet'] == 0 ? 'B' : 'A'}2': '${(number * 12).round()}'};
+  }
+
+  /// Lets half a second go by, after which results are asked for.
+  Future<void> rest(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+  }
+
+  testWidgets('results follow what is typed, and nothing is saved', (
+    tester,
+  ) async {
+    reports.results = yearly;
+    await openCosts(tester);
+    await select(tester, 'B1');
+    await type(tester, '750');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(reports.asked, isEmpty, reason: 'typing may go on');
+    await select(tester, 'B1');
+    await type(tester, '800');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(reports.asked, isEmpty);
+    expect(faded(tester, '8400'), isTrue);
+
+    await until(tester, () => true);
+    await until(tester, () => cell('9600').evaluate().isNotEmpty);
+    expect(faded(tester, '9600'), isFalse);
+    expect(reports.asked, [
+      {
+        'based_on': 1,
+        'changes': [
+          changed('B1', {'type': 'number', 'number': 800.0}),
+        ],
+        'sheet': 0,
+        'language': 'en',
+      },
+    ]);
+    expect(reports.saves, isEmpty);
+    expect(shows('reports.unsaved'), isTrue);
+
+    // Undo leads back to the file, whose results are known.
+    for (var steps = 0; steps < 2; steps++) {
+      await tester.tap(find.byTooltip(english.text('reports.word_undo')));
+      await tester.pump();
+    }
+    expect(faded(tester, '8400'), isFalse);
+    expect(canSave(tester), isFalse);
+    await rest(tester);
+    expect(reports.asked, hasLength(1));
+  });
+
+  testWidgets(
+    'a new formula waits for its result, and one left to Excel says so',
+    (tester) async {
+      reports.results = (_) => {'A2': '700', 'A3': null, 'B2': '8400'};
+      await openCosts(tester);
+      await select(tester, 'A2');
+      await type(tester, '=B1');
+      await type(tester, '=RAND()');
+      String tip(int at) => tester
+          .widgetList<Tooltip>(
+            find.ancestor(
+              of: find.byIcon(Icons.pending_outlined),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .elementAt(at)
+          .message!;
+      expect(find.byIcon(Icons.pending_outlined), findsNWidgets(2));
+      expect(tip(0), english.text('reports.sheet_result_pending'));
+
+      await finishTransition(tester);
+      await until(tester, () => cell('700').evaluate().length == 2);
+      expect(find.byIcon(Icons.pending_outlined), findsOneWidget);
+      expect(tip(0), english.text('reports.sheet_outdated'));
+      await select(tester, 'A3');
+      expect(shows('reports.sheet_outdated'), isTrue);
+    },
+  );
+
+  testWidgets('an answer to what has changed since is thrown away', (
+    tester,
+  ) async {
+    reports.results = yearly;
+    final held = Completer<void>();
+    reports.holdsResults = held.future;
+    await openCosts(tester);
+    await select(tester, 'B1');
+    await type(tester, '750');
+    await rest(tester);
+    await until(tester, () => reports.asked.length == 1);
+    await select(tester, 'B1');
+    await type(tester, '800');
+    await finishTransition(tester);
+    expect(reports.asked, hasLength(1), reason: 'one at a time');
+
+    held.complete();
+    var showedOld = false;
+    await until(tester, () => true);
+    for (var tries = 0; tries < 5 && reports.asked.length < 2; tries++) {
+      showedOld |= cell('9000').evaluate().isNotEmpty;
+      await until(tester, () => true);
+    }
+    await until(tester, () => cell('9600').evaluate().isNotEmpty);
+    expect(showedOld, isFalse);
+    expect(reports.asked, hasLength(2));
+  });
+
+  testWidgets('without an answer the old results stay, greyed', (tester) async {
+    await openCosts(tester);
+    await select(tester, 'B1');
+    await type(tester, '750');
+    await finishTransition(tester);
+    await until(tester, () => true);
+    expect(faded(tester, '8400'), isTrue);
+    expect(shows('reports.unsaved'), isTrue);
+    await save(tester);
+    expect(shows('reports.saved'), isTrue);
+  });
+
+  testWidgets('another sheet gets the results of changes made on this one', (
+    tester,
+  ) async {
+    reports.results = yearly;
+    await openCosts(tester);
+    await select(tester, 'B1');
+    await type(tester, '750');
+    await tapText(tester, 'Trips');
+    await until(tester, () => cell('Rome').evaluate().isNotEmpty);
+    await until(tester, () => cell('9000').evaluate().isNotEmpty);
+    expect(reports.asked.last['sheet'], 1);
+  });
+
+  testWidgets('no results are asked for during a save, or for looks', (
+    tester,
+  ) async {
+    reports.results = yearly;
+    await openCosts(tester);
+    await select(tester, 'A1');
+    await tester.tap(find.byTooltip(english.text('reports.word_bold')));
+    await finishTransition(tester);
+    expect(reports.asked, isEmpty);
+
+    final held = Completer<void>();
+    reports.holdsSaves = held.future;
+    await select(tester, 'B1');
+    await type(tester, '750');
+    await tapText(tester, english.text('reports.save'));
+    await finishTransition(tester);
+    expect(reports.asked, isEmpty);
+    held.complete();
+    await until(tester, () => shows('reports.saved'));
+    await finishTransition(tester);
+    expect(reports.asked, isEmpty, reason: 'nothing is unsaved');
+  });
+
   testWidgets('is typed in, and only Save changes the file', (tester) async {
     final id = reports.addExcel('Costs', [
       ReportServer.sheet('Costs', {
@@ -156,7 +336,7 @@ void main() {
     expect(isAt('B2'), isTrue);
     expect(typed(tester), '=B1*12');
     // The old result may no longer hold.
-    expect(shows('reports.sheet_outdated'), isTrue);
+    expect(faded(tester, '8400'), isTrue);
     expect(cell('8400'), findsOneWidget);
     expect(shows('reports.unsaved'), isTrue);
     expect(reports.saves, isEmpty);

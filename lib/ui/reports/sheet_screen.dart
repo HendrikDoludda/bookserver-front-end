@@ -19,6 +19,9 @@ import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// How long typing has to rest before results are asked for.
+const _pause = Duration(milliseconds: 500);
+
 /// An Excel file, one sheet at a time. A cell's content is typed in the line above the grid.
 class SheetScreen extends DocumentScreen {
   const SheetScreen({super.key, required super.reports, required super.report});
@@ -50,6 +53,14 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   /// Whether typing began in the grid, where Enter then returns to.
   var _fromGrid = false;
 
+  Timer? _asking;
+
+  /// The [WorkbookEdits.state] results were last asked for in, or are about to be.
+  int? _askedAt;
+
+  /// Whether results are on their way: one request at a time, as the server works out one.
+  var _calculating = false;
+
   /// Whether another sheet, or a change of the sheets, is on its way.
   var _turning = false;
 
@@ -68,6 +79,7 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
 
   @override
   void dispose() {
+    _asking?.cancel();
     _edits?.dispose();
     _line.dispose();
     _lineFocus.dispose();
@@ -101,6 +113,8 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     final old = _edits;
     final keeps = old?.sheet.number == document.sheet.number;
     _edits = WorkbookEdits(document.sheet)..addListener(_changed);
+    _askedAt = null;
+    _asking?.cancel();
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
@@ -147,6 +161,37 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     markUnsaved(_typed || (_edits?.isNotEmpty ?? false));
     if (mounted && _layout != null && _layout!.shape != _edits?.shape) {
       setState(() {});
+    }
+    if (_edits case final edits? when mounted && edits.state != _askedAt) {
+      _askedAt = edits.state;
+      _asking?.cancel();
+      _asking = edits.needsResults ? Timer(_pause, _askResults) : null;
+    }
+  }
+
+  Future<void> _askResults() async {
+    if (_calculating || _turning || saving) {
+      _asking = Timer(_pause, _askResults);
+      return;
+    }
+    final edits = _edits!;
+    final state = edits.state;
+    _calculating = true;
+    try {
+      final results = await widget.reports.workbookResults(
+        widget.report.id,
+        basedOn: document!.revision,
+        changes: edits.changes,
+        sheet: edits.sheet.number,
+        language: _language,
+      );
+      if (mounted && identical(edits, _edits)) {
+        edits.takeResults(state, results);
+      }
+    } on Exception {
+      // The old results stay, greyed; what is wrong with the changes, a save says.
+    } finally {
+      _calculating = false;
     }
   }
 
@@ -873,9 +918,11 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
       listenable: Listenable.merge([edits, _line]),
       builder: (context, _) {
         final place = _active;
-        final waits =
-            edits.contentAt(place).value is FormulaCell &&
-            (edits.changesValues || _sheet.cellAt(place).outdated);
+        final result = edits.contentAt(place).value is FormulaCell
+            ? edits.resultAt(place)
+            : null;
+        // Not while one is on its way: the grid would jump at every change.
+        final waits = result != null && result.waits && !result.isOld;
         final help = locked ?? (waits ? 'reports.sheet_outdated' : null);
         final problem = _lineProblem ?? _refusal;
         return Focus(

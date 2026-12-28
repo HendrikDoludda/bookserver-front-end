@@ -85,7 +85,9 @@ class SheetLayout {
           1.0,
           charactersIn(columns.size(index)) * sheet.defaultSize / size,
         );
-        final shown = edits.changedAt(place)
+        final shown = value is FormulaCell
+            ? edits.resultAt(place).shown
+            : edits.changedAt(place)
             ? text.show(value, look.format)
             : sheet.cellAt(place).shown;
         lines = 0;
