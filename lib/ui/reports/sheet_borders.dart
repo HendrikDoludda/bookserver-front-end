@@ -108,7 +108,7 @@ Map<Place, CellContent> bordered(
 CellBorders linesAround(WorkbookEdits edits, Area cell) {
   CellBorders of(int row, int column) => row < 1 || column < 1
       ? noBorders
-      : edits.contentAt((row: row, column: column)).look.borders;
+      : edits.ruledAt((row: row, column: column)).look.borders;
   CellLine? thicker(CellLine? one, CellLine? other) =>
       one == null || other != null && other.width.index > one.width.index
       ? other

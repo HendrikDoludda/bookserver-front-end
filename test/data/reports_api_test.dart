@@ -5,6 +5,7 @@ import 'package:bookserver/data/report_text.dart';
 import 'package:bookserver/data/presentation.dart';
 import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/word_document.dart';
+import 'package:bookserver/data/sheet_rules.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -350,6 +351,26 @@ void main() {
           merges: [
             (sheet: 1, merge: [Area.parse('A1:B2')], split: const []),
           ],
+          rules: [
+            (
+              sheet: 1,
+              rules: [
+                (id: 3, changed: null),
+                (
+                  id: null,
+                  changed: RuleContent(
+                    areas: [Area.parse('A1:A9')],
+                    test: const CompareTest(
+                      RuleOperator.between,
+                      NumberCell(1),
+                      NumberCell(2),
+                    ),
+                    look: const RuleLook(bold: true, fill: 0xFFFFFF00),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
         sheet: 1,
         language: 'de',
@@ -377,6 +398,27 @@ void main() {
           'sheet': 1,
           'merge': ['A1:B2'],
           'split': <Object?>[],
+        },
+      ],
+      'rules': [
+        {
+          'sheet': 1,
+          'rules': [
+            {'id': 3},
+            {
+              'content': {
+                'areas': ['A1:A9'],
+                'test': {
+                  'type': 'compare',
+                  'operator': 'between',
+                  'value': {'type': 'number', 'number': 1.0},
+                  'to': {'type': 'number', 'number': 2.0},
+                },
+                'stop': false,
+                'look': {'bold': true, 'fill': '#ffff00'},
+              },
+            },
+          ],
         },
       ],
       'sheet': 1,

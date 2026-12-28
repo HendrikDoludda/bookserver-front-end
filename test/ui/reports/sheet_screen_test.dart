@@ -972,4 +972,259 @@ void main() {
       findsOneWidget,
     );
   });
+
+  group('conditional formatting', () {
+    Future<void> rules(WidgetTester tester) async {
+      await tester.ensureVisible(find.byTooltip(english.text('reports.rules')));
+      await tester.tap(find.byTooltip(english.text('reports.rules')));
+      await finishTransition(tester);
+    }
+
+    Future<void> press(WidgetTester tester, String key) async {
+      await tester.ensureVisible(find.text(english.text(key)).last);
+      await tester.pump();
+      await tapText(tester, english.text(key));
+    }
+
+    Finder field(String key) =>
+        find.widgetWithText(TextField, english.text(key));
+    Future<void> close(WidgetTester tester) => tapText(tester, 'Close');
+    Color? fillOf(WidgetTester tester, String text) =>
+        (tester
+                    .widget<Container>(
+                      find
+                          .ancestor(
+                            of: cell(text),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+
+    Map<String, Object?> rule(int id, Object? test, String fill) => {
+      'id': id,
+      'areas': ['A1:B9'],
+      'test': test,
+      'stop': false,
+      'look': {'fill': fill},
+      if (test == null) 'hidden': 'unknown',
+    };
+
+    testWidgets(
+      'a rule is added for the selected cells, and shows once saved',
+      (tester) async {
+        reports.addExcel('Costs', [
+          ReportServer.sheet('Costs', {'A1': 55, 'A2': 500}),
+        ]);
+        await open(tester, 'Costs');
+        await chord(
+          tester,
+          LogicalKeyboardKey.shiftLeft,
+          LogicalKeyboardKey.arrowDown,
+        );
+        await rules(tester);
+        expect(shows('reports.rules_empty'), isTrue);
+        await press(tester, 'reports.rule_add');
+        expect(find.widgetWithText(TextField, 'A1:A2'), findsOneWidget);
+        await tester.enterText(field('reports.rule_value'), '=A1');
+        await press(tester, 'reports.rule_apply');
+        expect(shows('reports.rule_formula'), isTrue);
+        await tester.enterText(field('reports.rule_value'), 'many');
+        await press(tester, 'reports.rule_apply');
+        expect(shows('reports.rule_value_invalid'), isTrue);
+        await tester.enterText(field('reports.rule_value'), '100');
+        await tester.enterText(field('reports.rule_cells'), 'A0');
+        await press(tester, 'reports.rule_apply');
+        expect(shows('reports.rule_cells_invalid'), isTrue);
+        await tester.enterText(field('reports.rule_cells'), 'a2:a1; c3');
+        await press(tester, 'reports.rule_apply');
+        expect(find.text('Greater than: 100'), findsOneWidget);
+        expect(
+          find.text('A1:A2, C3\n${english.text('reports.rule_waits')}'),
+          findsOneWidget,
+        );
+        await close(tester);
+        final before = fillOf(tester, '500');
+        await save(tester);
+        expect(saved()['rules'], [
+          {
+            'sheet': 0,
+            'rules': [
+              {
+                'content': {
+                  'areas': ['A1:A2', 'C3'],
+                  'test': {
+                    'type': 'compare',
+                    'operator': 'greater',
+                    'value': {'type': 'number', 'number': 100.0},
+                  },
+                  'stop': false,
+                  'look': {'fill': '#ffff00'},
+                },
+              },
+            ],
+          },
+        ]);
+        expect(fillOf(tester, '500'), const Color(0xFFFFFF00));
+        expect(fillOf(tester, '55'), before);
+        // While a value is unsaved, nobody knows whether it still holds.
+        await select(tester, 'A1');
+        await type(tester, '56');
+        expect(fillOf(tester, '500'), isNot(const Color(0xFFFFFF00)));
+        expect(fillOf(tester, '500'), isNot(before));
+      },
+    );
+
+    testWidgets(
+      'rules are changed, moved and deleted, and one unknown is not',
+      (tester) async {
+        reports.addExcel('Costs', [
+          ReportServer.sheet(
+            'Costs',
+            {'A1': 5},
+            {
+              'rules': [
+                rule(0, {
+                  'type': 'top',
+                  'count': 3,
+                  'percent': false,
+                  'lowest': true,
+                }, '#ff0000'),
+                rule(1, null, '#ff0000'),
+                rule(2, {'type': 'unique'}, '#00ff00'),
+              ],
+            },
+          ),
+        ]);
+        await open(tester, 'Costs');
+        await rules(tester);
+        expect(shows('reports.rule_unknown'), isTrue);
+        expect(
+          find.byTooltip(english.text('reports.rule_delete')),
+          findsNWidgets(2),
+        );
+        await press(tester, 'reports.rule_unknown');
+        expect(shows('reports.rule_edit'), isFalse);
+
+        await tester.tap(find.text('Lowest values: 3'));
+        await finishTransition(tester);
+        await tester.enterText(field('reports.rule_count'), '101');
+        await press(tester, 'reports.rule_percent');
+        await press(tester, 'reports.rule_apply');
+        expect(
+          find.text(english.text('reports.rule_count_invalid', {'most': 100})),
+          findsOneWidget,
+        );
+        await tester.enterText(field('reports.rule_count'), '20');
+        await press(tester, 'reports.rule_stop');
+        await press(tester, 'reports.rule_apply');
+        expect(find.text('Lowest values: 20 %'), findsOneWidget);
+
+        await tester.tap(
+          find.byTooltip(english.text('reports.rule_delete')).last,
+        );
+        await tester.pump();
+        expect(find.text(english.text('reports.rule_unique')), findsNothing);
+
+        final handle = find.byIcon(Icons.drag_handle);
+        final drag = await tester.startGesture(tester.getCenter(handle.first));
+        await tester.pump(const Duration(milliseconds: 50));
+        await drag.moveBy(const Offset(0, 60));
+        await tester.pump(const Duration(milliseconds: 300));
+        await drag.moveBy(const Offset(0, 100));
+        await tester.pump(const Duration(milliseconds: 300));
+        await drag.up();
+        await finishTransition(tester);
+        await close(tester);
+        await save(tester);
+        expect(saved()['rules'], [
+          {
+            'sheet': 0,
+            'rules': [
+              {'id': 1},
+              {
+                'id': 0,
+                'content': {
+                  'areas': ['A1:B9'],
+                  'test': {
+                    'type': 'top',
+                    'count': 20,
+                    'percent': true,
+                    'lowest': true,
+                  },
+                  'stop': true,
+                  'look': {'fill': '#ff0000'},
+                },
+              },
+            ],
+          },
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('a colour scale is made with two or three colours', (
+      tester,
+    ) async {
+      reports.addExcel('Costs', [
+        ReportServer.sheet('Costs', {'A1': 5}),
+      ]);
+      await open(tester, 'Costs');
+      await rules(tester);
+      await press(tester, 'reports.rule_add');
+      await press(tester, 'reports.rule_greater');
+      await tester.scrollUntilVisible(
+        find.text(english.text('reports.rule_scale')),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await press(tester, 'reports.rule_scale');
+      await tester.enterText(field('reports.rule_value'), '101');
+      await press(tester, 'reports.rule_apply');
+      expect(shows('reports.rule_percent_invalid'), isTrue);
+      await press(tester, 'reports.rule_three_colors');
+      expect(field('reports.rule_value'), findsNothing);
+      await tester.tap(find.byTooltip(english.text('reports.rule_color')).last);
+      await tester.pump();
+      await tester.tap(find.byTooltip(english.text('reports.color_green')));
+      await tester.pump();
+      await press(tester, 'reports.rule_apply');
+      await close(tester);
+      await save(tester);
+      final sent =
+          ((saved()['rules']! as List).single as Map)['rules']! as List;
+      expect(((sent.single as Map)['content'] as Map)['test'], {
+        'type': 'scale',
+        'points': [
+          {'at': 'lowest', 'color': '#f8696b'},
+          {'at': 'highest', 'color': '#008000'},
+        ],
+      });
+    });
+
+    testWidgets('rules of a pivot table are only shown', (tester) async {
+      reports.addExcel('Costs', [
+        ReportServer.sheet(
+          'Costs',
+          {'A1': 5},
+          {
+            'rules_locked': true,
+            'rules': [
+              rule(0, {'type': 'unique'}, '#ff0000'),
+            ],
+          },
+        ),
+      ]);
+      await open(tester, 'Costs');
+      await rules(tester);
+      expect(shows('reports.rules_locked'), isTrue);
+      expect(shows('reports.rule_unique'), isTrue);
+      expect(shows('reports.rule_add'), isFalse);
+      expect(find.byIcon(Icons.drag_handle), findsNothing);
+      await press(tester, 'reports.rule_unique');
+      expect(shows('reports.rule_edit'), isFalse);
+    });
+  });
 }

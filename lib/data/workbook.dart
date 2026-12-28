@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:bookserver/data/reports_api.dart';
+import 'package:bookserver/data/sheet_rules.dart';
 import 'package:flutter/foundation.dart';
 
 /// A cell's place in its sheet, both counted from 1.
@@ -238,6 +239,35 @@ typedef CellBorders = ({
 
 const noBorders = (left: null, right: null, top: null, bottom: null);
 
+CellBorders bordersFromJson(Object? json) => switch (json) {
+  final Map<String, Object?> sides => (
+    left: _line(sides['left']),
+    right: _line(sides['right']),
+    top: _line(sides['top']),
+    bottom: _line(sides['bottom']),
+  ),
+  _ => noBorders,
+};
+
+CellLine? _line(Object? json) => switch (json) {
+  {'width': final String width} => (
+    width: LineWidth.values.asNameMap()[width] ?? LineWidth.thin,
+    color: colorFromJson(json['color']),
+  ),
+  _ => null,
+};
+
+/// The opaque ARGB value of a `#rrggbb`.
+int? colorFromJson(Object? json) => json is String && json.length == 7
+    ? switch (int.tryParse(json.substring(1), radix: 16)) {
+        final rgb? => 0xFF000000 | rgb,
+        null => null,
+      }
+    : null;
+
+String colorToJson(int color) =>
+    '#${(color & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
 enum NumberKind { standard, number, thousands, currency, percent, date, text }
 
 enum Currency { euro, dollar, pound }
@@ -392,9 +422,8 @@ class CellLook {
     };
   }
 
-  static String _written(int? color) => color == null
-      ? 'none'
-      : '#${(color & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+  static String _written(int? color) =>
+      color == null ? 'none' : colorToJson(color);
 
   static CellLook fromJson(Object? json) => switch (json) {
     final Map<String, Object?> look => CellLook(
@@ -403,34 +432,18 @@ class CellLook {
       underline: look['underline'] == true,
       strikethrough: look['strikethrough'] == true,
       size: (look['size'] as num?)?.toDouble(),
-      color: _color(look['color']),
-      fill: _color(look['fill']),
+      color: colorFromJson(look['color']),
+      fill: colorFromJson(look['fill']),
       align: CellAlign.values.asNameMap()[look['align']],
       vertical:
           CellVertical.values.asNameMap()[look['vertical']] ??
           CellVertical.bottom,
       wrap: look['wrap'] == true,
-      borders: switch (look['borders']) {
-        final Map<String, Object?> sides => (
-          left: _line(sides['left']),
-          right: _line(sides['right']),
-          top: _line(sides['top']),
-          bottom: _line(sides['bottom']),
-        ),
-        _ => noBorders,
-      },
+      borders: bordersFromJson(look['borders']),
       format: CellFormat.fromJson(look['format']),
       numberLook: _numberLook(look['number_format']),
     ),
     _ => throw const FormatException("Not a cell's look."),
-  };
-
-  static CellLine? _line(Object? json) => switch (json) {
-    {'width': final String width} => (
-      width: LineWidth.values.asNameMap()[width] ?? LineWidth.thin,
-      color: _color(json['color']),
-    ),
-    _ => null,
   };
 
   static NumberLook? _numberLook(Object? json) => switch (json) {
@@ -445,13 +458,6 @@ class CellLook {
       },
     _ => null,
   };
-
-  static int? _color(Object? json) => json is String && json.length == 7
-      ? switch (int.tryParse(json.substring(1), radix: 16)) {
-          final rgb? => 0xFF000000 | rgb,
-          null => null,
-        }
-      : null;
 
   Object get _parts => (
     (bold, italic, underline, strikethrough),
@@ -476,6 +482,8 @@ class SheetCell {
     this.look = const CellLook(),
     this.numeric = false,
     this.outdated = false,
+    this.rules = const [],
+    this.scales = const {},
   });
 
   final CellValue value;
@@ -489,6 +497,12 @@ class SheetCell {
 
   /// Whether its result has yet to be worked out by a program that calculates.
   final bool outdated;
+
+  /// The [SheetRule.id] of each rule that was true of it in the file; an empty one lacks them.
+  final List<int> rules;
+
+  /// The fill each rule with a [ScaleTest] gave it, by the rule's id.
+  final Map<int, int> scales;
 }
 
 /// Why a cell is shown but not edited.
@@ -521,6 +535,8 @@ class Sheet {
     this.merged = const [],
     this.locked = const [],
     this.tables = const [],
+    this.rules = const [],
+    this.rulesLocked = false,
     this.cells = const {},
   });
 
@@ -545,6 +561,12 @@ class Sheet {
 
   /// Tables, whose cells can't be merged.
   final List<Area> tables;
+
+  /// Its conditional formatting, the rule that counts most first.
+  final List<SheetRule> rules;
+
+  /// Whether [rules] can only be read.
+  final bool rulesLocked;
   final Map<Place, SheetCell> cells;
 
   SheetCell cellAt(Place place) => cells[place] ?? const SheetCell();
@@ -614,34 +636,46 @@ class Sheet {
           for (final area in json['tables'] as List<Object?>? ?? const [])
             Area.parse(area! as String),
         ],
+        rules: [
+          for (final rule in json['rules'] as List<Object?>? ?? const [])
+            SheetRule.fromJson(rule),
+        ],
+        rulesLocked: json['rules_locked'] == true,
         cells: Map.fromEntries([for (final cell in cells) _cell(cell, known)]),
       );
     }
     throw const FormatException('Not a sheet.');
   }
 
-  static MapEntry<Place, SheetCell> _cell(Object? json, List<CellLook> looks) =>
-      switch (json) {
-        {
-          'cell': final String name,
-          'value': final Object value,
-          'look': final int look,
-        }
-            when look >= 0 && look < looks.length =>
-          MapEntry(_placeOf(name), () {
-            final held = CellValue.fromJson(value);
-            return SheetCell(
-              value: held,
-              shown:
-                  json['shown'] as String? ??
-                  (held is TextCell ? held.text : ''),
-              look: looks[look],
-              numeric: json['numeric'] == true,
-              outdated: json['outdated'] == true,
-            );
-          }()),
-        _ => throw const FormatException("Not a sheet's cell."),
-      };
+  static MapEntry<Place, SheetCell> _cell(
+    Object? json,
+    List<CellLook> looks,
+  ) => switch (json) {
+    {
+      'cell': final String name,
+      'value': final Object value,
+      'look': final int look,
+    }
+        when look >= 0 && look < looks.length =>
+      MapEntry(_placeOf(name), () {
+        final held = CellValue.fromJson(value);
+        return SheetCell(
+          value: held,
+          shown:
+              json['shown'] as String? ?? (held is TextCell ? held.text : ''),
+          look: looks[look],
+          numeric: json['numeric'] == true,
+          outdated: json['outdated'] == true,
+          rules: (json['rules'] as List<Object?>? ?? const []).cast(),
+          scales: {
+            for (final scale in json['scales'] as List<Object?>? ?? const [])
+              if (scale case [final int rule, final Object color])
+                rule: ?colorFromJson(color),
+          },
+        );
+      }()),
+    _ => throw const FormatException("Not a sheet's cell."),
+  };
 }
 
 /// An Excel file as it was at [revision], with one [sheet] of it.
@@ -696,11 +730,13 @@ class WorkbookChanges {
     this.cells = const [],
     this.sizes = const [],
     this.merges = const [],
+    this.rules = const [],
   });
 
   final List<CellChange> cells;
   final List<SizeChange> sizes;
   final List<MergeChange> merges;
+  final List<RulesChange> rules;
 
   Map<String, Object?> toJson() => {
     'changes': [for (final change in cells) change.toJson()],
@@ -722,6 +758,17 @@ class WorkbookChanges {
             'sheet': sheet,
             'merge': [for (final area in merge) '$area'],
             'split': [for (final area in split) '$area'],
+          },
+      ],
+    if (rules.isNotEmpty)
+      'rules': [
+        for (final (:sheet, :rules) in rules)
+          {
+            'sheet': sheet,
+            'rules': [
+              for (final (:id, :changed) in rules)
+                {'id': ?id, 'content': ?changed?.toJson()},
+            ],
           },
       ],
   };
@@ -759,3 +806,10 @@ typedef SizeChange = ({
 });
 
 typedef MergeChange = ({int sheet, List<Area> merge, List<Area> split});
+
+/// All rules a sheet has from now on, in their order, each with what it has become; null when it
+/// stays as it is.
+typedef RulesChange = ({
+  int sheet,
+  List<({int? id, RuleContent? changed})> rules,
+});

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/sheet_rules.dart';
 import 'package:bookserver/data/sheet_text.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/data/workbook_edits.dart';
@@ -10,6 +11,7 @@ import 'package:bookserver/ui/reports/document_frame.dart';
 import 'package:bookserver/ui/reports/sheet_borders.dart';
 import 'package:bookserver/ui/reports/sheet_grid.dart';
 import 'package:bookserver/ui/reports/sheet_layout.dart';
+import 'package:bookserver/ui/reports/sheet_rules.dart';
 import 'package:bookserver/ui/reports/sheet_selection.dart';
 import 'package:bookserver/ui/reports/sheet_toolbar.dart';
 import 'package:bookserver/ui/theme.dart';
@@ -377,12 +379,14 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     Map<Place, CellContent> cells = const {},
     Map<LineKey, double?> sizes = const {},
     List<Area>? merged,
+    List<SheetRule>? rules,
   }) {
     final made = _edits!.changeAll(
       _active,
       cells: cells,
       sizes: sizes,
       merged: merged,
+      rules: rules,
     );
     setState(() {
       _fillLine();
@@ -500,6 +504,22 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     _selected.value = _selection(area.first);
     setState(_fillLine);
     _gridFocus.requestFocus();
+  }
+
+  Future<void> _showRules({required bool canChange}) async {
+    if (!_enter()) {
+      return;
+    }
+    await showSheetRules(
+      context,
+      edits: _edits!,
+      text: _text,
+      selected: _selected.value.area,
+      onChanged: canChange ? (rules) => _change(rules: rules) : null,
+    );
+    if (mounted) {
+      _gridFocus.requestFocus();
+    }
   }
 
   /// Gives [line] the [size] on the screen, and with it every other whole one selected.
@@ -711,6 +731,10 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
             ? (choice, width) => then(() => _drawLines(choice, width))
             : null,
         onMerge: canChange ? () => unawaited(_mergeOrSplit()) : null,
+        // A save numbers the rules anew, which would lose one being edited meanwhile.
+        onRules: _turning || saving
+            ? null
+            : () => unawaited(_showRules(canChange: canChange)),
       );
     },
   );

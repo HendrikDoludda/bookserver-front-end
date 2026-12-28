@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:bookserver/data/sheet_rules.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:flutter/foundation.dart';
 
@@ -43,8 +44,25 @@ class _Merged {
 /// Stands for a sheet's merged areas beside its cells and lines.
 const _mergedKey = 'merged';
 
+/// The rules of a sheet, in their order.
+@immutable
+class _Rules {
+  const _Rules(this.list);
+
+  final List<SheetRule> list;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Rules && listEquals(other.list, list);
+
+  @override
+  int get hashCode => Object.hashAll(list);
+}
+
+const _rulesKey = 'rules';
+
 /// What is changed: a [Place], whose value is a [CellContent]; a [LineKey], whose value is its size;
-/// or [_mergedKey], whose value is a [_Merged].
+/// [_mergedKey], whose value is a [_Merged]; or [_rulesKey], whose value is a [_Rules].
 typedef _Key = ({int sheet, Object what});
 typedef _Step = ({
   int sheet,
@@ -113,6 +131,7 @@ class WorkbookEdits extends ChangeNotifier {
           .where((entry) => entry.first <= number && number <= entry.last)
           .firstOrNull
           ?.width,
+    _rulesKey => _Rules(_sheet.rules),
     _ => _Merged(_sheet.merged),
   };
 
@@ -149,6 +168,89 @@ class WorkbookEdits extends ChangeNotifier {
   /// The shown sheet's merged areas.
   List<Area> get merged => (_at(_mergedKey)! as _Merged).areas;
 
+  /// The shown sheet's conditional formatting, the rule that counts most first.
+  List<SheetRule> get rules => (_at(_rulesKey)! as _Rules).list;
+
+  /// Whether only a save can tell which cells [rule] is true of.
+  bool waits(SheetRule rule) {
+    final old = _sheet.rules.where((old) => old.id == rule.id).firstOrNull;
+    final (content, before) = (rule.content, old?.content);
+    return content != null && (before == null || !before.asksAs(content));
+  }
+
+  /// The rules cells can show, worked out anew once something changed.
+  List<SheetRule> get _known {
+    if (_knownFor != _shape) {
+      _knownFor = _shape;
+      _knownRules = [
+        for (final rule in rules)
+          if (rule.content != null && rule.hidden == null && !waits(rule)) rule,
+      ];
+    }
+    return _knownRules;
+  }
+
+  var _knownRules = const <SheetRule>[];
+  int? _knownFor;
+
+  /// How the cell at [place] of the shown sheet looks with the rules that were true of it in the
+  /// file, and whether its fill is one of theirs.
+  ({CellLook look, bool isFilled}) ruledAt(Place place) {
+    final own = contentAt(place).look;
+    final cell = _sheet.cellAt(place);
+    final isEmpty = cell.value is EmptyCell;
+    if (_known.isEmpty ||
+        !isEmpty && cell.rules.isEmpty && cell.scales.isEmpty) {
+      return (look: own, isFilled: false);
+    }
+    bool? bold, italic, underline, strikethrough;
+    int? color, fill;
+    CellBorders borders = noBorders;
+    for (final rule in _known) {
+      final content = rule.content!;
+      final isTrue = isEmpty
+          ? rule.fitsEmpty && content.areas.any((area) => area.contains(place))
+          : cell.rules.contains(rule.id) || cell.scales.containsKey(rule.id);
+      if (!isTrue) {
+        continue;
+      }
+      // The first to say something has the say, for each part of a look by itself.
+      final look = content.look;
+      bold ??= look.bold;
+      italic ??= look.italic;
+      underline ??= look.underline;
+      strikethrough ??= look.strikethrough;
+      color ??= look.color;
+      fill ??= cell.scales[rule.id] ?? look.fill;
+      borders = (
+        left: borders.left ?? look.borders.left,
+        right: borders.right ?? look.borders.right,
+        top: borders.top ?? look.borders.top,
+        bottom: borders.bottom ?? look.borders.bottom,
+      );
+      if (content.stop) {
+        break;
+      }
+    }
+    return (
+      look: own.copyWith(
+        bold: bold,
+        italic: italic,
+        underline: underline,
+        strikethrough: strikethrough,
+        color: color == null ? null : () => color,
+        fill: fill == null ? null : () => fill,
+        borders: (
+          left: borders.left ?? own.borders.left,
+          right: borders.right ?? own.borders.right,
+          top: borders.top ?? own.borders.top,
+          bottom: borders.bottom ?? own.borders.bottom,
+        ),
+      ),
+      isFilled: fill != null,
+    );
+  }
+
   Area? mergedAt(Place place) {
     for (final area in merged) {
       if (area.contains(place)) {
@@ -179,11 +281,13 @@ class WorkbookEdits extends ChangeNotifier {
     Map<Place, CellContent> cells = const {},
     Map<LineKey, double?> sizes = const {},
     List<Area>? merged,
+    List<SheetRule>? rules,
   }) {
     final wanted = <Object, Object?>{
       ...cells,
       ...sizes,
       if (merged != null) _mergedKey: _Merged(merged),
+      if (rules != null) _rulesKey: _Rules(rules),
     };
     final before = <_Key, Object?>{};
     final after = <_Key, Object?>{};
@@ -249,6 +353,7 @@ class WorkbookEdits extends ChangeNotifier {
     final cells = <CellChange>[];
     final sizes = <SizeChange>[];
     final merges = <MergeChange>[];
+    final rules = <RulesChange>[];
     for (final MapEntry(:key, value: now) in _now.entries) {
       final file = _inFile[key];
       switch (key.what) {
@@ -273,6 +378,20 @@ class WorkbookEdits extends ChangeNotifier {
             last: number,
             size: now as double?,
           ));
+        case _rulesKey:
+          final old = {
+            for (final rule in (file! as _Rules).list) rule.id: rule.content,
+          };
+          rules.add((
+            sheet: key.sheet,
+            rules: [
+              for (final SheetRule(:id, :content) in (now! as _Rules).list)
+                (
+                  id: id,
+                  changed: id == null || old[id] != content ? content : null,
+                ),
+            ],
+          ));
         case _:
           final (areas, old) = (
             (now! as _Merged).areas.toSet(),
@@ -286,7 +405,12 @@ class WorkbookEdits extends ChangeNotifier {
       }
     }
     notifyListeners();
-    return WorkbookChanges(cells: cells, sizes: _joined(sizes), merges: merges);
+    return WorkbookChanges(
+      cells: cells,
+      sizes: _joined(sizes),
+      merges: merges,
+      rules: rules,
+    );
   }
 
   /// Neighbours of the same size in one.
@@ -328,9 +452,40 @@ class WorkbookEdits extends ChangeNotifier {
   void saved(Sheet sheet) {
     final now = Map.of(_now);
     final (:changes, :steps) = _sent!;
+    _undo.removeRange(0, steps);
+    _redo.clear();
     _sheet = sheet;
     for (final MapEntry(:key, value: sent) in changes.entries) {
-      final after = now.containsKey(key) ? now[key] : _inFile[key];
+      var after = now.containsKey(key) ? now[key] : _inFile[key];
+      if (key.what == _rulesKey) {
+        if (key.sheet != sheet.number) {
+          // It has new ids there, which come once it is shown.
+          _now.remove(key);
+          _inFile.remove(key);
+          continue;
+        }
+        final isSame = after == sent;
+        _Rules renumbered(Object? rules) =>
+            _renumbered(rules! as _Rules, sent! as _Rules, sheet.rules);
+        after = renumbered(after);
+        for (final (at, step) in _undo.indexed) {
+          if (step.after.containsKey(key)) {
+            _undo[at] = (
+              sheet: step.sheet,
+              place: step.place,
+              before: {...step.before, key: renumbered(step.before[key])},
+              after: {...step.after, key: renumbered(step.after[key])},
+            );
+          }
+        }
+        _inFile[key] = _read(key.what);
+        if (isSame) {
+          _now.remove(key);
+        } else {
+          _put(key, after);
+        }
+        continue;
+      }
       _inFile[key] = key.sheet == sheet.number ? _read(key.what) : sent;
       if (after == sent) {
         _now.remove(key);
@@ -338,11 +493,35 @@ class WorkbookEdits extends ChangeNotifier {
         _put(key, after);
       }
     }
-    _undo.removeRange(0, steps);
-    _redo.clear();
     _sent = null;
     _shape++;
     _tell();
+  }
+
+  /// [rules] with the ids of the [saved] ones, which stand in the order they were [sent] in.
+  static _Rules _renumbered(_Rules rules, _Rules sent, List<SheetRule> saved) {
+    final left = {for (var at = 0; at < saved.length; at++) at};
+    return _Rules([
+      for (final rule in rules.list)
+        () {
+          int? at(bool Function(SheetRule) isIt) =>
+              left.where((at) => isIt(sent.list[at])).firstOrNull;
+          if (at((sent) => sent == rule) case final same?
+              when left.remove(same)) {
+            return saved[same];
+          }
+          final content = rule.content;
+          if (content == null) {
+            return rule;
+          }
+          final own = rule.id == null ? null : at((it) => it.id == rule.id);
+          left.remove(own);
+          return SheetRule(
+            id: own == null ? null : saved[own].id,
+            content: content,
+          );
+        }(),
+    ]);
   }
 
   void notSaved() {

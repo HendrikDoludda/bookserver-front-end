@@ -18,6 +18,7 @@ class SheetToolbar extends StatelessWidget {
     this.onLook,
     this.onBorders,
     this.onMerge,
+    this.onRules,
   });
 
   final CellLook look;
@@ -35,6 +36,7 @@ class SheetToolbar extends StatelessWidget {
   final ValueChanged<CellLook Function(CellLook)>? onLook;
   final void Function(BorderChoice choice, LineWidth width)? onBorders;
   final VoidCallback? onMerge;
+  final VoidCallback? onRules;
 
   static const _sizes = <double>[
     8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, //
@@ -220,6 +222,7 @@ class SheetToolbar extends StatelessWidget {
                 (merges ? 'reports.sheet_merge' : 'reports.sheet_split'),
             mergeProblem == null ? onMerge : null,
           ),
+          _button(context, Icons.rule, 'reports.rules', onRules),
         ],
       ),
     );

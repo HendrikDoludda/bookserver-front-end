@@ -1306,10 +1306,8 @@ void main() {
         tester,
         find.widgetWithText(FilledButton, english.text('manage.use_metadata')),
       );
-      await runFilesUntil(
-        tester,
-        () => downloads.storedMusic(homogenic)?.cover?.path != before,
-      );
+      // The card is redrawn only after the new cover is stored.
+      await runFilesUntil(tester, () => shownFile() != before);
       await tester.pumpAndSettle();
 
       final after = downloads.storedMusic(homogenic)!;

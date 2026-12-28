@@ -366,6 +366,50 @@ class ReportServer {
         ...merge['merge']! as List,
       ];
     }
+    for (final change
+        in (body['rules'] as List? ?? const []).cast<Map<String, Object?>>()) {
+      final sheet = report.sheets![change['sheet']! as int];
+      final old = {
+        for (final rule
+            in (sheet['rules'] as List? ?? const [])
+                .cast<Map<String, Object?>>())
+          rule['id']: rule,
+      };
+      final sent = (change['rules']! as List).cast<Map<String, Object?>>();
+      final rules = [
+        // Numbered anew, as the server does.
+        for (final (at, rule) in sent.indexed)
+          {
+            ...?old[rule['id']],
+            ...?rule['content'] as Map<String, Object?>?,
+            'id': sent.length - 1 - at,
+          },
+      ];
+      sheet['rules'] = rules;
+      // Of the kinds of rules, only "greater" is worked out here.
+      sheet['cells'] = [
+        for (final cell
+            in (sheet['cells']! as List).cast<Map<String, Object?>>())
+          {
+            ...cell,
+            'rules': [
+              for (final rule in rules)
+                if ((rule, cell['value'])
+                    case (
+                      {
+                        'test': {
+                          'operator': 'greater',
+                          'value': {'number': final num than},
+                        },
+                      },
+                      {'number': final num number},
+                    )
+                    when number > than)
+                  rule['id'],
+            ],
+          },
+      ];
+    }
     for (final sheet in report.sheets!) {
       sheet['cells'] = [
         for (final cell

@@ -735,7 +735,7 @@ class _CellView extends StatelessWidget {
   Widget build(BuildContext context) {
     final cell = edits.sheet.cellAt(place);
     final content = edits.contentAt(place);
-    final look = content.look;
+    final (:look, :isFilled) = edits.ruledAt(place);
     final changed = edits.changedAt(place);
     final isFormula = content.value is FormulaCell;
     final waits = isFormula && (changed || cell.outdated);
@@ -750,11 +750,18 @@ class _CellView extends StatelessWidget {
         };
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final fill = _inFile(look.fill);
+    var fill = colorInFile(look.fill);
+    if (isFilled && edits.changesValues) {
+      // The rule may no longer be true of the cell.
+      fill = Color.alphaBlend(
+        fill!.withValues(alpha: 0.4),
+        colorInFile(content.look.fill) ?? colors.surface,
+      );
+    }
     final behind = fill ?? colors.surface;
     final color = readableOn(
       behind,
-      wanted: _inFile(look.color),
+      wanted: colorInFile(look.color),
       usual: fill == null ? colors.onSurface : null,
     );
     final isSelected = selected.area.contains(place);
@@ -774,7 +781,7 @@ class _CellView extends StatelessWidget {
             // A line is seen against the page beside the cell as much as against its fill.
             colorOf: (line) => readableOn(
               colors.surface,
-              wanted: _inFile(line.color),
+              wanted: colorInFile(line.color),
               usual: colors.onSurface,
             ),
           ),
@@ -897,7 +904,8 @@ class _LinesPainter extends CustomPainter {
 const _black = Color(0xFF000000);
 const _white = Color(0xFFFFFFFF);
 
-Color? _inFile(int? argb) => argb == null ? null : Color(argb);
+/// The colour a file has as [argb].
+Color? colorInFile(int? argb) => argb == null ? null : Color(argb);
 
 /// The colour for a text on [background]: the one [wanted] if it can be read there, else the
 /// [usual], else black or white. A file's colours were chosen for white paper, not for dark mode.

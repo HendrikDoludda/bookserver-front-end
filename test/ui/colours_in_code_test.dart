@@ -25,7 +25,7 @@ const _notTheApps = {
   'lib/ui/reports/sheet_grid.dart': [
     'const _black = Color(0xFF000000);',
     'const _white = Color(0xFFFFFFFF);',
-    'Color? _inFile(int? argb) => argb == null ? null : Color(argb);',
+    'Color? colorInFile(int? argb) => argb == null ? null : Color(argb);',
   ],
   // The colours offered for Office files, the same in every theme.
   'lib/ui/reports/office_colors.dart': ['color: Color(argb),'],
