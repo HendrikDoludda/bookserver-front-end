@@ -703,8 +703,15 @@ class ReportServer {
         return Future.value(jsonAnswer(report.presentation));
       case ('PUT', ['presentation']) when report.slides != null:
         return _saveTexts(report, body);
-      case ('GET', ['file']) when report.kind != 'markdown':
-        return Future.value(http.Response.bytes(bytesOf(report.id), 200));
+      case ('GET', ['file']):
+        return Future.value(
+          http.Response.bytes(
+            report.kind == 'markdown'
+                ? utf8.encode(textOf(report.id))
+                : bytesOf(report.id),
+            200,
+          ),
+        );
       case ('GET', ['presentation', 'pictures', _]):
         return Future.value(http.Response.bytes(onePixelPng, 200));
       case ('PATCH', []):

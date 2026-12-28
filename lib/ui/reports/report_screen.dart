@@ -15,8 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A report to write in, saved as it is typed, and other devices' changes as they make them; or
-/// its preview. The menu holds its history, and Rename and Delete for
-/// who may.
+/// its preview. The menu holds its history and Download, and Rename and Delete for who may.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key, required this.reports, required this.report});
 
@@ -27,7 +26,7 @@ class ReportScreen extends StatefulWidget {
   State<ReportScreen> createState() => _ReportScreenState();
 }
 
-enum _Entry { history, rename, delete }
+enum _Entry { history, download, rename, delete }
 
 class _ReportScreenState extends State<ReportScreen> {
   final _text = TextEditingController();
@@ -36,6 +35,7 @@ class _ReportScreenState extends State<ReportScreen> {
   ReportSync? _report;
   Exception? _failure;
   var _preview = false;
+  var _downloading = false;
 
   /// A phone may end the app any time once it is off the screen.
   late final AppLifecycleListener _lifecycle;
@@ -115,10 +115,32 @@ class _ReportScreenState extends State<ReportScreen> {
             ),
           ),
         );
+      case _Entry.download:
+        unawaited(_download(report));
       case _Entry.rename:
         unawaited(renameReport(context, widget.reports, report.summary));
       case _Entry.delete:
         unawaited(deleteReport(context, widget.reports, report.summary));
+    }
+  }
+
+  Future<void> _download(ReportSync report) async {
+    setState(() => _downloading = true);
+    // The server writes the file, so it needs the last words first.
+    await report.send();
+    if (mounted) {
+      if (report.waiting) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(context.t('reports.download_waiting'))),
+          );
+      } else {
+        await downloadReport(context, widget.reports, report.summary);
+      }
+    }
+    if (mounted) {
+      setState(() => _downloading = false);
     }
   }
 
@@ -142,13 +164,18 @@ class _ReportScreenState extends State<ReportScreen> {
                 itemBuilder: (context) => [
                   for (final (entry, key) in [
                     (_Entry.history, 'reports.history'),
+                    (_Entry.download, 'reports.download'),
                     // As the list just had it: the device's copy may be older.
                     if (widget.report.canManage) ...const [
                       (_Entry.rename, 'reports.rename'),
                       (_Entry.delete, 'reports.delete'),
                     ],
                   ])
-                    PopupMenuItem(value: entry, child: Text(context.t(key))),
+                    PopupMenuItem(
+                      value: entry,
+                      enabled: entry != _Entry.download || !_downloading,
+                      child: Text(context.t(key)),
+                    ),
                 ],
               ),
           ],

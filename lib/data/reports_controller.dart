@@ -328,7 +328,7 @@ class ReportsController {
             .savePresentation(token, id, basedOn: basedOn, changes: changes),
   );
 
-  /// The Word, Excel or PowerPoint file [id] as it is on the server, without unsaved changes.
+  /// The file of the report [id] as the server has it, without what is unsaved or not sent yet.
   Future<Uint8List> file(int id) =>
       _session.authorized((api, token) => ReportsApi(api).file(token, id));
 

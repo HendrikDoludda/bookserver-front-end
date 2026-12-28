@@ -83,8 +83,19 @@ Future<UnsavedDownload?> askUnsavedDownload(BuildContext context) =>
       ),
     );
 
-/// Saves the file of [report], a Word, Excel or PowerPoint one, where the user chooses on the
-/// device, and says what came of it; nothing when they close the system's dialog.
+/// What a download of [report] is saved as: its file's name, or its title when it has none, as
+/// only a Markdown one can.
+String downloadName(ReportSummary report) => switch (report.file) {
+  final file? => file.split('/').last,
+  null =>
+    '${report.title.replaceAll(_notInNames, '-').replaceFirst(RegExp(r'^\.'), '-')}.md',
+};
+
+/// What some system the file may be saved on takes in no name.
+final _notInNames = RegExp(r'[\\/:*?"<>|\x00-\x1F\x7F]');
+
+/// Saves the file of [report] where the user chooses on the device, and says what came of it;
+/// nothing when they close the system's dialog.
 Future<void> downloadReport(
   BuildContext context,
   ReportsController reports,
@@ -109,7 +120,7 @@ Future<void> downloadReport(
   }
   try {
     final saved = await FilePicker.saveFile(
-      fileName: (report.file ?? report.title).split('/').last,
+      fileName: downloadName(report),
       bytes: bytes,
     );
     if (saved != null) {

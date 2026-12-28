@@ -382,7 +382,7 @@ class ReportsApi {
   static String picturePath(int id, int number, int revision) =>
       '$_path/$id/presentation/pictures/$number?revision=$revision';
 
-  /// The Word, Excel or PowerPoint file [id] as it is on the server.
+  /// The file of the report [id] as the server has it; of a Markdown one, with every edit sent.
   Future<Uint8List> file(String sessionToken, int id) async {
     // Not `getBytes`: its timeout covers the whole answer, too short for a large file.
     final answer = await _client.stream(

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bookserver/app.dart';
+import 'package:bookserver/data/reports_api.dart';
 import 'package:bookserver/data/session.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/reports/report_actions.dart';
 import 'package:bookserver/ui/reports/report_preview.dart';
 import 'package:bookserver/ui/reports/report_screen.dart';
 import 'package:bookserver/ui/reports/word_screen.dart';
@@ -747,6 +750,69 @@ void main() {
       );
       final copies = Directory('${folder.path}/reports/copies');
       await until(tester, () => copies.listSync().isEmpty);
+    });
+  });
+
+  group('a Markdown report is downloaded', () {
+    late FilePickerPlatform original;
+    late _FakeSaver saver;
+    setUp(() {
+      original = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = saver = _FakeSaver();
+    });
+    tearDown(() => FilePickerPlatform.instance = original);
+
+    testWidgets("with what was just typed, under its file's name", (
+      tester,
+    ) async {
+      reports
+        ..add('Rome', ['one'], ReportServer.library, 'Rome.md')
+        ..giveAway(1);
+      await start(tester);
+      await open(tester, 'Rome');
+      await tester.enterText(find.byType(TextField), 'one\ntwo');
+      await chooseInMenu(tester, 'reports.download');
+      await until(tester, () => shows('reports.download_done'));
+      final (name, bytes) = saver.saved.single;
+      expect(name, 'Rome.md');
+      expect(utf8.decode(bytes), 'one\ntwo');
+      await leave(tester);
+    });
+
+    testWidgets('only once the server has every edit', (tester) async {
+      reports.add('Trip', ['one']);
+      await start(tester);
+      await open(tester, 'Trip');
+      reports.offline = true;
+      await tester.enterText(find.byType(TextField), 'one!');
+      await chooseInMenu(tester, 'reports.download');
+      await until(tester, () => shows('reports.download_waiting'));
+      expect(saver.asked, 0);
+
+      reports.offline = false;
+      await chooseInMenu(tester, 'reports.download');
+      await until(tester, () => saver.saved.isNotEmpty);
+      final (name, bytes) = saver.saved.single;
+      expect(name, 'Trip.md');
+      expect(utf8.decode(bytes), 'one!');
+      await leave(tester);
+    });
+
+    test('without a file under a name every system takes', () {
+      String nameOf(String title, [String? file]) => downloadName(
+        ReportSummary(
+          id: 1,
+          libraryId: 1,
+          title: title,
+          updatedAt: DateTime(2026),
+          canManage: true,
+          file: file,
+        ),
+      );
+      expect(nameOf('Trip', 'Notes/Trip 2.markdown'), 'Trip 2.markdown');
+      expect(nameOf('Größe 1.5'), 'Größe 1.5.md');
+      expect(nameOf(r'a/b\c: "d"?'), 'a-b-c- -d--.md');
+      expect(nameOf('.hidden'), '-hidden.md');
     });
   });
 
