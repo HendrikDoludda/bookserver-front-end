@@ -377,7 +377,293 @@ void main() {
     await tapText(tester, english.text('reports.reload'));
     await tapText(tester, english.text('reports.reload'));
     await until(tester, () => cell('left').evaluate().isNotEmpty);
-    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(ChoiceChip), findsOneWidget);
+  });
+
+  Finder tab(String name) => find.widgetWithText(ChoiceChip, name);
+  bool isShown(WidgetTester tester, String name) =>
+      tester.widget<ChoiceChip>(tab(name)).selected;
+  final add = find.byIcon(Icons.add);
+  Finder inDialog(Type type) => find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(type),
+  );
+  bool asks() => find.byType(AlertDialog).evaluate().isNotEmpty;
+
+  Future<void> openMenu(WidgetTester tester, String name) async {
+    await tester.tap(tab(name), buttons: kSecondaryButton);
+    await finishTransition(tester);
+  }
+
+  /// Opens the menu of the tab [name] and chooses the text of [key] in it.
+  Future<void> choose(WidgetTester tester, String name, String key) async {
+    await openMenu(tester, name);
+    await tapText(tester, english.text(key));
+  }
+
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.tap(inDialog(FilledButton));
+    await tester.pump();
+  }
+
+  bool canConfirm(WidgetTester tester) =>
+      tester.widget<FilledButton>(inDialog(FilledButton)).enabled;
+
+  /// Confirms, and waits until the dialog is on its way out: it takes no more taps then.
+  Future<void> confirmed(WidgetTester tester) async {
+    final route = ModalRoute.of(tester.element(inDialog(FilledButton)))!;
+    await confirm(tester);
+    await until(tester, () => !route.isCurrent);
+    expect(asks(), isFalse);
+  }
+
+  Object? changeOf(Map<String, Object?> save) => save['sheet_change'];
+
+  testWidgets('a sheet is added behind the others, and shown', (tester) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Sheet2', {'A1': 'first'}),
+    ]);
+    await open(tester, 'Costs');
+    await select(tester, 'B2');
+    await tester.tap(add);
+    await finishTransition(tester);
+    expect(shows('reports.sheet_saves_first'), isFalse);
+    final name = tester.widget<TextField>(inDialog(TextField)).controller!;
+    expect(name.text, 'Sheet3', reason: 'Sheet2 is taken');
+    await confirmed(tester);
+
+    expect(changeOf(reports.saves.single), {'type': 'add', 'name': 'Sheet3'});
+    expect(reports.saves.single['changes'], isEmpty);
+    expect(isShown(tester, 'Sheet3'), isTrue);
+    expect(isAt('A1'), isTrue);
+    expect(cell('first'), findsNothing);
+    // What is typed goes on from the file with the new sheet.
+    await type(tester, 'x');
+    await save(tester);
+    expect(reports.saves.last['based_on'], 2);
+    expect(reports.saves.last['sheet'], 1);
+    expect(shows('reports.saved'), isTrue);
+  });
+
+  testWidgets('what is unsaved is saved before a sheet is added', (
+    tester,
+  ) async {
+    final id = reports.addExcel('Costs', [ReportServer.sheet('One', const {})]);
+    await open(tester, 'Costs');
+    await tester.enterText(find.byType(TextField), 'typed');
+    await tester.pump();
+    await tester.tap(add);
+    await finishTransition(tester);
+    expect(shows('reports.sheet_saves_first'), isTrue);
+    await tapText(tester, english.text('manage.cancel'));
+    expect(reports.saves, isEmpty);
+
+    await tester.tap(add);
+    await finishTransition(tester);
+    await confirmed(tester);
+    expect(reports.saves.map((save) => save['based_on']), [1, 2]);
+    expect(reports.saves.map(changeOf), [
+      null,
+      {'type': 'add', 'name': 'Sheet2'},
+    ]);
+    expect(reports.valueOf(id, 'A1'), {'type': 'text', 'text': 'typed'});
+    expect(shows('reports.saved'), isTrue);
+  });
+
+  testWidgets('a formula that is not complete keeps the sheets as they are', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [ReportServer.sheet('One', const {})]);
+    await open(tester, 'Costs');
+    await tester.enterText(find.byType(TextField), '=SUM(B1');
+    await tester.pump();
+    await tester.tap(add);
+    await finishTransition(tester);
+    expect(asks(), isFalse);
+    expect(shows('reports.sheet_formula_open'), isTrue);
+  });
+
+  testWidgets('a save that fails leaves the sheets and the changes', (
+    tester,
+  ) async {
+    final id = reports.addExcel('Costs', [ReportServer.sheet('One', const {})]);
+    await open(tester, 'Costs');
+    await type(tester, 'mine');
+    reports.rewriteSheets(id, [ReportServer.sheet('One', const {})]);
+    await tester.tap(add);
+    await finishTransition(tester);
+    await confirmed(tester);
+    expect(reports.saves, hasLength(1));
+    expect(cell('mine'), findsOneWidget);
+    expect(shows('errors.report_changed'), isTrue);
+    expect(shows('reports.reload'), isTrue);
+  });
+
+  testWidgets('a sheet is renamed, its name checked while typing', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('One', {'A1': 'first'}),
+      ReportServer.sheet('Two', const {}),
+    ]);
+    await open(tester, 'Costs');
+    await select(tester, 'B2');
+    await choose(tester, 'Two', 'reports.rename');
+    final field = inDialog(TextField);
+    expect(tester.widget<TextField>(field).controller!.text, 'Two');
+    for (final (name, problem) in [
+      ('a/b', 'errors.sheet_name_invalid'),
+      ('ONE', 'errors.sheet_name_taken'),
+    ]) {
+      await tester.enterText(field, name);
+      await tester.pump();
+      expect(shows(problem), isTrue, reason: name);
+      expect(canConfirm(tester), isFalse, reason: name);
+    }
+
+    // Only the server knows the hidden sheets.
+    reports.refusal = (409, 'sheet_name_taken');
+    await tester.enterText(field, 'Hidden');
+    await tester.pump();
+    await confirm(tester);
+    await until(tester, () => shows('errors.sheet_name_taken'));
+    expect(asks(), isTrue);
+
+    reports.refusal = null;
+    await tester.enterText(field, 'Trips');
+    await tester.pump();
+    await confirmed(tester);
+    expect(changeOf(reports.saves.last), {
+      'type': 'rename',
+      'sheet': 1,
+      'name': 'Trips',
+    });
+    expect(tab('Trips'), findsOneWidget);
+    expect(isShown(tester, 'One'), isTrue);
+    expect(isAt('B2'), isTrue, reason: 'the shown sheet stays as it was');
+  });
+
+  testWidgets('a sheet is deleted once confirmed, the shown one staying', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('One', {'A1': 'first'}),
+      ReportServer.sheet('Two', {'A1': 'second'}),
+    ]);
+    await open(tester, 'Costs');
+    await tapText(tester, 'Two');
+    await until(tester, () => cell('second').evaluate().isNotEmpty);
+    await select(tester, 'B2');
+    await tester.longPress(tab('One'));
+    await finishTransition(tester);
+    await tapText(tester, english.text('manage.delete'));
+    expect(shows('reports.sheet_delete_explanation'), isTrue);
+    await tapText(tester, english.text('manage.cancel'));
+    expect(reports.saves, isEmpty);
+
+    await choose(tester, 'One', 'manage.delete');
+    await confirm(tester);
+    await until(tester, () => tab('One').evaluate().isEmpty);
+    expect(changeOf(reports.saves.single), {'type': 'delete', 'sheet': 0});
+    expect(reports.saves.single['sheet'], 1);
+    expect(isShown(tester, 'Two'), isTrue);
+    expect(cell('second'), findsOneWidget);
+    expect(isAt('B2'), isTrue);
+
+    // The last one can't go; a tap on the open tab has the menu too.
+    await tester.tap(tab('Two'));
+    await finishTransition(tester);
+    MenuItemButton item(String key) =>
+        tester.widget(find.widgetWithText(MenuItemButton, english.text(key)));
+    expect(item('manage.delete').onPressed, isNull);
+    expect(item('reports.rename').onPressed, isNotNull);
+  });
+
+  testWidgets('deleting the shown sheet shows another, from its first cell', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('One', {'A1': 'first'}),
+      ReportServer.sheet('Two', {'A1': 'second'}),
+    ]);
+    await open(tester, 'Costs');
+    await type(tester, 'changed');
+    await choose(tester, 'One', 'manage.delete');
+    expect(shows('reports.sheet_delete_unsaved'), isTrue);
+    await confirm(tester);
+    await until(tester, () => cell('second').evaluate().isNotEmpty);
+    expect(isAt('A1'), isTrue);
+    expect(typed(tester), 'second');
+    // Its steps are about sheets that have other numbers now.
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip(english.text('reports.word_undo')),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('a refused deletion says why, until something is typed', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('One', const {}),
+      ReportServer.sheet('Two', const {}),
+    ]);
+    await open(tester, 'Costs');
+    reports.refusal = (409, 'sheet_in_use');
+    await choose(tester, 'Two', 'manage.delete');
+    await confirm(tester);
+    await until(tester, () => shows('errors.sheet_in_use'));
+    expect(tab('Two'), findsOneWidget);
+    await type(tester, 'x');
+    expect(shows('errors.sheet_in_use'), isFalse);
+    expect(shows('reports.unsaved'), isTrue);
+  });
+
+  testWidgets('nothing is typed or undone while a sheet is added', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [ReportServer.sheet('One', const {})]);
+    await open(tester, 'Costs');
+    final answered = Completer<void>();
+    reports.holdsSaves = answered.future;
+    await tester.tap(add);
+    await finishTransition(tester);
+    await confirm(tester);
+    await until(tester, () => reports.saves.isNotEmpty);
+    await tapText(tester, english.text('manage.cancel'));
+    expect(asks(), isFalse);
+    expect(line(tester).readOnly, isTrue);
+    await tester.tap(add);
+    await finishTransition(tester);
+    expect(asks(), isFalse);
+    answered.complete();
+    await until(tester, () => tab('Sheet2').evaluate().isNotEmpty);
+    expect(isShown(tester, 'Sheet2'), isTrue);
+    expect(line(tester).readOnly, isFalse);
+  });
+
+  testWidgets('a file whose sheets are protected keeps them', (tester) async {
+    final id = reports.addExcel('Costs', [
+      ReportServer.sheet('One', const {}),
+      ReportServer.sheet('Two', const {}),
+    ]);
+    reports.lockSheets(id);
+    await open(tester, 'Costs');
+    expect(
+      find.byTooltip(english.text('reports.sheet_sheets_locked')),
+      findsOneWidget,
+    );
+    await tester.tap(add);
+    await openMenu(tester, 'Two');
+    expect(asks(), isFalse);
+    expect(find.byType(MenuItemButton), findsNothing);
   });
 
   testWidgets('a formula the server refuses stays to be corrected', (
@@ -466,6 +752,9 @@ void main() {
     expect(line(tester).readOnly, isTrue);
     expect(typed(tester), '12');
     expect(find.byTooltip(english.text('reports.word_bold')), findsNothing);
+    expect(add, findsNothing);
+    await openMenu(tester, 'Costs');
+    expect(find.byType(MenuItemButton), findsNothing);
   });
 
   testWidgets('merged cells across the edge of frozen rows show once', (

@@ -685,6 +685,7 @@ class Workbook implements OfficeDocument {
     required this.revision,
     required this.readOnly,
     required this.sheets,
+    this.sheetsLocked = false,
     required this.sheet,
   });
 
@@ -696,6 +697,9 @@ class Workbook implements OfficeDocument {
 
   /// The sheets to be seen, by their numbers; a hidden one's number is missing.
   final List<({int number, String name})> sheets;
+
+  /// Its author locked which sheets it has, and their names.
+  final bool sheetsLocked;
   final Sheet sheet;
 
   static Workbook fromJson(Object? json) => switch (json) {
@@ -718,10 +722,71 @@ class Workbook implements OfficeDocument {
               _ => throw const FormatException("Not a sheet's name."),
             },
         ],
+        sheetsLocked: json['sheets_locked'] == true,
         sheet: Sheet.fromJson(sheet),
       ),
     _ => throw const FormatException('Not a workbook.'),
   };
+}
+
+/// What becomes of a workbook's sheets, one change at a time and written at once: a deletion moves
+/// the numbers of those behind it.
+sealed class SheetChange {
+  const SheetChange();
+
+  Map<String, Object?> toJson();
+}
+
+/// An empty sheet behind all others.
+final class AddSheet extends SheetChange {
+  const AddSheet(this.name);
+
+  final String name;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'add', 'name': name};
+}
+
+final class RenameSheet extends SheetChange {
+  const RenameSheet(this.sheet, this.name);
+
+  final int sheet;
+  final String name;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'rename',
+    'sheet': sheet,
+    'name': name,
+  };
+}
+
+final class DeleteSheet extends SheetChange {
+  const DeleteSheet(this.sheet);
+
+  final int sheet;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'delete', 'sheet': sheet};
+}
+
+final _notInSheetNames = RegExp(r'[\[\]:*?/\\\x00-\x1F\x7F]');
+
+/// Why a sheet can't be called [name] beside the [others], as the text's key of the server's own
+/// refusal, which alone knows the hidden sheets; null when it can.
+String? sheetNameProblem(String name, Iterable<String> others) {
+  if (name.trim().isEmpty ||
+      name.length > 31 ||
+      name.contains(_notInSheetNames) ||
+      name.startsWith("'") ||
+      name.endsWith("'") ||
+      name.toLowerCase() == 'history') {
+    return 'errors.sheet_name_invalid';
+  }
+  final lower = name.toLowerCase();
+  return others.any((other) => other.toLowerCase() == lower)
+      ? 'errors.sheet_name_taken'
+      : null;
 }
 
 /// Everything a save changes in a workbook.

@@ -41,6 +41,7 @@ class _Report {
 
   /// An Excel file's sheets, as [ReportServer.sheet] makes them; null for any other report.
   List<Map<String, Object?>>? sheets;
+  var sheetsLocked = false;
 
   /// A PowerPoint file's slides, as `slides.dart` makes them; null for any other report.
   List<Map<String, Object?>>? slides;
@@ -107,6 +108,7 @@ class _Report {
       for (final (number, sheet) in sheets!.indexed)
         {'sheet': number, 'name': sheet['name']},
     ],
+    'sheets_locked': sheetsLocked,
     'sheet': {...sheets![sheet], 'sheet': sheet},
   };
 
@@ -279,6 +281,9 @@ class ReportServer {
   static List<Map<String, Object?>> _cellsOf(_Report report, int sheet) =>
       (report.sheets![sheet]['cells']! as List).cast<Map<String, Object?>>();
 
+  /// Protects which sheets the Excel file [id] has, and their names.
+  void lockSheets(int id) => _reports[id]!.sheetsLocked = true;
+
   /// Another program's save of the Excel file [id].
   void rewriteSheets(int id, List<Map<String, Object?>> sheets) => _reports[id]!
     ..sheets = sheets
@@ -297,6 +302,9 @@ class ReportServer {
     }
     if (body['based_on'] != report.contents) {
       return jsonAnswer({'error': 'report_changed'}, 409);
+    }
+    if (body['sheet_change'] case final Map<String, Object?> change) {
+      return _changeSheets(report, change, body['sheet']! as int);
     }
     for (final change
         in (body['changes']! as List).cast<Map<String, Object?>>()) {
@@ -438,6 +446,35 @@ class ReportServer {
     }
     report.contents += 1;
     return jsonAnswer(report.workbook(body['sheet']! as int));
+  }
+
+  static http.Response _changeSheets(
+    _Report report,
+    Map<String, Object?> change,
+    int shown,
+  ) {
+    final sheets = report.sheets!;
+    var next = shown;
+    switch (change) {
+      case {'type': 'add', 'name': final String name}:
+        sheets.add(sheet(name, const {}));
+        next = sheets.length - 1;
+      case {
+        'type': 'rename',
+        'sheet': final int number,
+        'name': final String name,
+      }:
+        sheets[number] = {...sheets[number], 'name': name};
+      case {'type': 'delete', 'sheet': final int number}:
+        sheets.removeAt(number);
+        if (number < shown || shown == sheets.length) {
+          next = shown - 1;
+        }
+      default:
+        return jsonAnswer({'error': 'invalid_request'}, 400);
+    }
+    report.contents += 1;
+    return jsonAnswer(report.workbook(next));
   }
 
   /// A new PowerPoint file, answering its id.

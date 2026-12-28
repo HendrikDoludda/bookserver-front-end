@@ -7,6 +7,7 @@ import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/data/workbook_edits.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
+import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/reports/document_frame.dart';
 import 'package:bookserver/ui/reports/sheet_borders.dart';
 import 'package:bookserver/ui/reports/sheet_grid.dart';
@@ -30,6 +31,7 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   final _line = TextEditingController();
   final _lineFocus = FocusNode();
   final _gridFocus = FocusNode();
+  final _tabScroll = ScrollController();
   final _selected = ValueNotifier(SheetSelection((row: 1, column: 1)));
 
   /// Null until the workbook is open, as is [_layout].
@@ -48,7 +50,7 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   /// Whether typing began in the grid, where Enter then returns to.
   var _fromGrid = false;
 
-  /// Whether another sheet is on its way.
+  /// Whether another sheet, or a change of the sheets, is on its way.
   var _turning = false;
 
   String get _language => CatalogScope.of(context).language;
@@ -70,6 +72,7 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     _line.dispose();
     _lineFocus.dispose();
     _gridFocus.dispose();
+    _tabScroll.dispose();
     _selected.dispose();
     super.dispose();
   }
@@ -344,8 +347,123 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     }
   }
 
-  void _step(({int sheet, Place place})? Function() undoOrRedo) {
+  /// Has the server make [change], after saving what isn't saved: its answer replaces all that is
+  /// on the screen. False when the screen says why it wasn't made; throws what the server refused.
+  Future<bool> _changeSheets(SheetChange change) async {
+    if (!await saveAll()) {
+      return false;
+    }
+    final place = switch (change) {
+      RenameSheet() => _active,
+      DeleteSheet(:final sheet) when sheet != _sheet.number => _active,
+      _ => (row: 1, column: 1),
+    };
+    setState(() => _turning = true);
+    try {
+      final book = await widget.reports.changeSheets(
+        widget.report.id,
+        basedOn: document!.revision,
+        change: change,
+        sheet: _sheet.number,
+        language: _language,
+      );
+      if (!mounted) {
+        return true;
+      }
+      take(book);
+      setState(() => _arrive(place));
+      if (change is AddSheet) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_tabScroll.hasClients) {
+            _tabScroll.jumpTo(_tabScroll.position.maxScrollExtent);
+          }
+        });
+      }
+      return true;
+    } on ApiException catch (error) {
+      // The frame offers to reload for this one.
+      if (mounted && error.key == 'report_changed') {
+        showProblem(error);
+        return false;
+      }
+      rethrow;
+    } finally {
+      if (mounted) {
+        setState(() => _turning = false);
+      }
+    }
+  }
+
+  Future<void> _askSheetName({
+    required String titleKey,
+    required String name,
+    required Iterable<String> others,
+    required SheetChange Function(String name) change,
+  }) async {
     if (!_enter()) {
+      return;
+    }
+    await askName<bool>(
+      context,
+      title: context.t(titleKey),
+      labelKey: 'reports.sheet_name',
+      name: name,
+      check: (name) => sheetNameProblem(name, others),
+      explanationKey: unsaved ? 'reports.sheet_saves_first' : null,
+      save: (name) => _changeSheets(change(name)),
+    );
+  }
+
+  Future<void> _addSheet() {
+    final names = [for (final sheet in document!.sheets) sheet.name];
+    var number = names.length + 1;
+    String suggested() =>
+        context.t('reports.sheet_new_name', {'number': number});
+    while (sheetNameProblem(suggested(), names) == 'errors.sheet_name_taken') {
+      number++;
+    }
+    return _askSheetName(
+      titleKey: 'reports.sheet_add',
+      name: suggested(),
+      others: names,
+      change: AddSheet.new,
+    );
+  }
+
+  Future<void> _renameSheet(({int number, String name}) sheet) => _askSheetName(
+    titleKey: 'reports.sheet_rename',
+    name: sheet.name,
+    others: [
+      for (final other in document!.sheets)
+        if (other.number != sheet.number) other.name,
+    ],
+    change: (name) => RenameSheet(sheet.number, name),
+  );
+
+  Future<void> _deleteSheet(({int number, String name}) sheet) async {
+    if (!_enter() ||
+        !await confirmDelete(
+          context,
+          titleKey: 'reports.delete_question',
+          explanationKey: unsaved
+              ? 'reports.sheet_delete_unsaved'
+              : 'reports.sheet_delete_explanation',
+          values: {'name': sheet.name},
+        ) ||
+        !mounted) {
+      return;
+    }
+    try {
+      await _changeSheets(DeleteSheet(sheet.number));
+    } on Exception catch (error) {
+      if (mounted) {
+        showProblem(error);
+      }
+    }
+  }
+
+  void _step(({int sheet, Place place})? Function() undoOrRedo) {
+    if (_turning || !_enter()) {
       return;
     }
     if (undoOrRedo() case final at?) {
@@ -695,7 +813,7 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
               ),
             ),
           ),
-          if (document.sheets.length > 1) _tabs(document),
+          _tabs(document, canEdit: canEdit),
         ],
       ),
     );
@@ -815,21 +933,110 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     ),
   );
 
-  Widget _tabs(Workbook document) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.all(Spacing.small),
-    child: Row(
-      spacing: Spacing.small,
+  Widget _tabs(Workbook document, {required bool canEdit}) {
+    final free = !_turning && !saving;
+    final canChange = canEdit && !document.sheetsLocked;
+    return Row(
       children: [
-        for (final sheet in document.sheets)
-          ChoiceChip(
-            label: Text(sheet.name),
-            selected: sheet.number == _sheet.number,
-            onSelected: _turning || saving
-                ? null
-                : (_) => unawaited(_turn(sheet.number)),
+        Flexible(
+          child: SingleChildScrollView(
+            controller: _tabScroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(Spacing.small),
+            child: Row(
+              spacing: Spacing.small,
+              children: [
+                for (final sheet in document.sheets)
+                  _SheetTab(
+                    key: ValueKey(sheet.number),
+                    name: sheet.name,
+                    isShown: sheet.number == _sheet.number,
+                    onShow: free ? () => unawaited(_turn(sheet.number)) : null,
+                    onRename: free && canChange
+                        ? () => unawaited(_renameSheet(sheet))
+                        : null,
+                    onDelete: free && canChange && document.sheets.length > 1
+                        ? () => unawaited(_deleteSheet(sheet))
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (canEdit)
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: context.t(
+              canChange ? 'reports.sheet_add' : 'reports.sheet_sheets_locked',
+            ),
+            onPressed: free && canChange ? () => unawaited(_addSheet()) : null,
           ),
       ],
-    ),
-  );
+    );
+  }
+}
+
+/// A sheet's tab. A right click, a long press, or a tap once it is shown opens its menu, for who
+/// may change it.
+class _SheetTab extends StatefulWidget {
+  const _SheetTab({
+    super.key,
+    required this.name,
+    required this.isShown,
+    required this.onShow,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final String name;
+  final bool isShown;
+  final VoidCallback? onShow;
+
+  /// Null when there is no menu.
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
+
+  @override
+  State<_SheetTab> createState() => _SheetTabState();
+}
+
+class _SheetTabState extends State<_SheetTab> {
+  final _menu = MenuController();
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMenu = widget.onRename != null;
+    return MenuAnchor(
+      controller: _menu,
+      menuChildren: [
+        MenuItemButton(
+          onPressed: widget.onRename,
+          child: Text(context.t('reports.rename')),
+        ),
+        MenuItemButton(
+          onPressed: widget.onDelete,
+          child: Text(context.t('manage.delete')),
+        ),
+      ],
+      child: GestureDetector(
+        onSecondaryTap: hasMenu ? _menu.open : null,
+        onLongPress: hasMenu ? _menu.open : null,
+        child: ChoiceChip(
+          label: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.name),
+              if (hasMenu && widget.isShown)
+                const Icon(Icons.arrow_drop_down, size: 18),
+            ],
+          ),
+          selected: widget.isShown,
+          onSelected: widget.onShow == null
+              ? null
+              : (_) =>
+                    hasMenu && widget.isShown ? _menu.open() : widget.onShow!(),
+        ),
+      ),
+    );
+  }
 }

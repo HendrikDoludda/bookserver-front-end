@@ -48,6 +48,7 @@ abstract class DocumentScreenState<
   var _downloading = false;
 
   bool get saving => _saving;
+  bool get unsaved => _unsaved;
   D? get document => _document;
 
   /// Reads the document from the server.
@@ -72,9 +73,18 @@ abstract class DocumentScreenState<
 
   void markUnsaved(bool unsaved) {
     if (mounted && unsaved != _unsaved) {
-      setState(() => _unsaved = unsaved);
+      setState(() {
+        _unsaved = unsaved;
+        // Reload is offered for as long as the file is another one.
+        if (unsaved && !_isChanged(_problem)) {
+          _problem = null;
+        }
+      });
     }
   }
+
+  static bool _isChanged(Exception? problem) =>
+      problem is ApiException && problem.key == 'report_changed';
 
   void showProblem(Exception problem) => setState(() => _problem = problem);
 
@@ -150,6 +160,17 @@ abstract class DocumentScreenState<
         setState(() => _saving = false);
       }
     }
+  }
+
+  /// Saves until nothing is left unsaved, as typing goes on during a save. Answers whether all is
+  /// in the file; if not, the screen says why.
+  Future<bool> saveAll() async {
+    while (mounted && _unsaved) {
+      if (!await _save()) {
+        return false;
+      }
+    }
+    return mounted;
   }
 
   Future<void> _download() async {
@@ -290,7 +311,7 @@ abstract class DocumentScreenState<
   Widget _status(BuildContext context, D document) {
     final theme = Theme.of(context);
     final problem = _problem;
-    final changed = problem is ApiException && problem.key == 'report_changed';
+    final changed = _isChanged(problem);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.medium,

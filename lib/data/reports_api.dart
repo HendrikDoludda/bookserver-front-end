@@ -355,6 +355,29 @@ class ReportsApi {
     ),
   );
 
+  /// Makes [change] to the sheets of the Excel file [id], opened at [basedOn] with [sheet] shown;
+  /// answers it with the sheet to show now.
+  Future<Workbook> changeSheets(
+    String sessionToken,
+    int id, {
+    required int basedOn,
+    required SheetChange change,
+    required int sheet,
+    required String language,
+  }) async => Workbook.fromJson(
+    await _client.putJson(
+      '$_path/$id/workbook',
+      body: {
+        'based_on': basedOn,
+        'changes': const <Object?>[],
+        'sheet_change': change.toJson(),
+        'sheet': sheet,
+        'language': language,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
   /// The PowerPoint file [id].
   Future<Presentation> presentation(String sessionToken, int id) async =>
       Presentation.fromJson(

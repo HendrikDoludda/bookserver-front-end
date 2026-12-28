@@ -312,6 +312,25 @@ class ReportsController {
     ),
   );
 
+  /// Makes [change] to the sheets of the Excel file [id], opened at the revision [basedOn] with
+  /// [sheet] shown; answers it with the sheet to show now.
+  Future<Workbook> changeSheets(
+    int id, {
+    required int basedOn,
+    required SheetChange change,
+    required int sheet,
+    required String language,
+  }) => _session.authorized(
+    (api, token) => ReportsApi(api).changeSheets(
+      token,
+      id,
+      basedOn: basedOn,
+      change: change,
+      sheet: sheet,
+      language: language,
+    ),
+  );
+
   /// The PowerPoint file [id], from the server.
   Future<Presentation> presentation(int id) => _session.authorized(
     (api, token) => ReportsApi(api).presentation(token, id),

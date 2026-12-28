@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../support/fake_server.dart';
+import '../support/report_server.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -477,6 +478,52 @@ void main() {
       'sheet': 1,
       'language': 'de',
     });
+  });
+
+  test('a change of the sheets goes out alone', () async {
+    final answer = {
+      ...entry,
+      'kind': 'excel',
+      'revision': 5,
+      'sheets': [
+        {'sheet': 0, 'name': 'Trips'},
+      ],
+      'sheets_locked': true,
+      'sheet': {...ReportServer.sheet('Trips', const {}), 'sheet': 0},
+    };
+    for (final (change, json) in [
+      (const AddSheet('Trips'), {'type': 'add', 'name': 'Trips'}),
+      (
+        const RenameSheet(2, 'Trips'),
+        {'type': 'rename', 'sheet': 2, 'name': 'Trips'},
+      ),
+      (const DeleteSheet(2), {'type': 'delete', 'sheet': 2}),
+    ]) {
+      final (book, asking) = await asked(
+        answer,
+        (api) => api.changeSheets(
+          'session-1',
+          7,
+          basedOn: 4,
+          change: change,
+          sheet: 1,
+          language: 'de',
+        ),
+      );
+      expect(
+        '${asking.method} ${asking.url.path}',
+        'PUT /api/v1/reports/7/workbook',
+      );
+      expect(jsonDecode(asking.body), {
+        'based_on': 4,
+        'changes': <Object?>[],
+        'sheet_change': json,
+        'sheet': 1,
+        'language': 'de',
+      });
+      expect(book.sheetsLocked, isTrue);
+      expect(book.sheets, [(number: 0, name: 'Trips')]);
+    }
   });
 
   test('a table goes out as a table, with what is new in it unnumbered', () {
