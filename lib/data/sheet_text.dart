@@ -66,6 +66,59 @@ class SheetText {
     ErrorCell(:final error) => error,
   };
 
+  /// [value] as the server will show it in [look]; null where only the server can tell: a number
+  /// as a date depends on the file.
+  String? showIn(CellValue value, NumberLook look) {
+    final decimals = look.decimals;
+    return switch (value) {
+      NumberCell(:final number) => switch (look.kind) {
+        NumberKind.date => null,
+        NumberKind.standard || NumberKind.text => _digits(number),
+        NumberKind.number => _fixed(number, decimals),
+        NumberKind.thousands => _fixed(number, decimals, grouped: true),
+        NumberKind.percent => switch (_fixed(number * 100, decimals)) {
+          final text? => '$text%',
+          null => null,
+        },
+        NumberKind.currency => _money(number, look),
+      },
+      DateCell(:final date) =>
+        look.kind == NumberKind.date && !date.contains(':')
+            ? _written(date)
+            : null,
+      _ => show(value, CellFormat.number),
+    };
+  }
+
+  String? _money(double number, NumberLook look) {
+    final text = _fixed(number.abs(), look.decimals, grouped: true);
+    if (text == null) {
+      return null;
+    }
+    final minus = number < 0 ? '-' : '';
+    return switch (look.currency) {
+      Currency.dollar => '$minus\$$text',
+      Currency.pound => '$minus£$text',
+      Currency.euro => '$minus$text €',
+      null => null,
+    };
+  }
+
+  /// Null for a number too large to be written out.
+  String? _fixed(double number, int decimals, {bool grouped = false}) {
+    if (number.abs() >= 1e15) {
+      return null;
+    }
+    var [whole, ...rest] = number.toStringAsFixed(decimals).split('.');
+    if (grouped) {
+      whole = whole.replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+$)'),
+        (_) => german ? '.' : ',',
+      );
+    }
+    return rest.isEmpty ? whole : '$whole${german ? ',' : '.'}${rest.single}';
+  }
+
   static final _control = RegExp(r'[\x00-\x08\x0B-\x1F]');
 
   String _digits(double number) {

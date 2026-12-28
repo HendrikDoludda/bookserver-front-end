@@ -295,10 +295,34 @@ class ReportServer {
             }
           : cells[at];
       final value = change['value'] as Map<String, Object?>?;
+      final oldLook = looks[old['look']! as int]! as Map<String, Object?>;
+      Object? painted(String part) => switch (change[part]) {
+        null => oldLook[part],
+        'none' || 'auto' => null,
+        final chosen => chosen,
+      };
       final look = {
-        ...looks[old['look']! as int]! as Map<String, Object?>,
-        'bold': ?change['bold'],
-        'italic': ?change['italic'],
+        ...oldLook,
+        for (final part in const [
+          'bold',
+          'italic',
+          'underline',
+          'strikethrough',
+          'size',
+          'vertical',
+          'wrap',
+          'number_format',
+        ])
+          part: ?change[part],
+        for (final part in const ['color', 'fill', 'align'])
+          part: painted(part),
+        'borders': {
+          ...?oldLook['borders'] as Map<String, Object?>?,
+          for (final MapEntry(key: side, value: width)
+              in (change['borders'] as Map<String, Object?>? ?? const {})
+                  .entries)
+            side: width == 'none' ? null : {'width': width, 'color': null},
+        },
       };
       final cell = {
         ...old,
@@ -309,6 +333,38 @@ class ReportServer {
       };
       sheet['looks'] = [...looks, look];
       sheet['cells'] = [...cells.where((cell) => cell != old), cell];
+    }
+    for (final size
+        in (body['sizes'] as List? ?? const []).cast<Map<String, Object?>>()) {
+      final sheet = report.sheets![size['sheet']! as int];
+      final (first, last) = (size['first']! as int, size['last']! as int);
+      if (size['line'] == 'columns') {
+        sheet['columns'] = [
+          ...sheet['columns']! as List,
+          {
+            'first': first,
+            'last': last,
+            'width': size['size'],
+            'hidden': false,
+          },
+        ];
+      } else {
+        sheet['rows'] = [
+          ...sheet['rows']! as List,
+          for (var row = first; row <= last; row++)
+            {'row': row, 'height': size['size'], 'hidden': false},
+        ];
+      }
+    }
+    for (final merge
+        in (body['merges'] as List? ?? const []).cast<Map<String, Object?>>()) {
+      final sheet = report.sheets![merge['sheet']! as int];
+      final split = merge['split']! as List;
+      sheet['merged'] = [
+        for (final area in sheet['merged']! as List)
+          if (!split.contains(area)) area,
+        ...merge['merge']! as List,
+      ];
     }
     for (final sheet in report.sheets!) {
       sheet['cells'] = [

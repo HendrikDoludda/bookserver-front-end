@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:bookserver/data/reports_api.dart';
 import 'package:flutter/foundation.dart';
 
@@ -55,6 +57,50 @@ class Area {
       place.row <= last.row &&
       place.column >= first.column &&
       place.column <= last.column;
+
+  bool get isOneCell => first == last;
+  int get rowCount => last.row - first.row + 1;
+  int get columnCount => last.column - first.column + 1;
+
+  bool holds(Area other) => contains(other.first) && contains(other.last);
+
+  bool meets(Area other) =>
+      first.row <= other.last.row &&
+      other.first.row <= last.row &&
+      first.column <= other.last.column &&
+      other.first.column <= last.column;
+
+  /// The smallest area that holds both.
+  Area around(Area other) => Area(
+    (
+      row: min(first.row, other.first.row),
+      column: min(first.column, other.first.column),
+    ),
+    (
+      row: max(last.row, other.last.row),
+      column: max(last.column, other.last.column),
+    ),
+  );
+
+  /// Its cells, row by row.
+  Iterable<Place> get places sync* {
+    for (var row = first.row; row <= last.row; row++) {
+      for (var column = first.column; column <= last.column; column++) {
+        yield (row: row, column: column);
+      }
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is Area && other.first == first && other.last == last;
+
+  @override
+  int get hashCode => Object.hash(first, last);
+
+  @override
+  String toString() =>
+      isOneCell ? placeName(first) : '${placeName(first)}:${placeName(last)}';
 }
 
 /// What a cell holds, apart from how it shows.
@@ -174,36 +220,230 @@ enum CellFormat {
 
 enum CellAlign { left, center, right }
 
+enum CellVertical { top, center, bottom }
+
+/// From the thinnest to the thickest.
+enum LineWidth { thin, medium, thick }
+
+/// A line at a cell's side, in an opaque ARGB colour; null is the default.
+typedef CellLine = ({LineWidth width, int? color});
+
+/// The lines at a cell's own sides; the cell beside it may have one at the same place.
+typedef CellBorders = ({
+  CellLine? left,
+  CellLine? right,
+  CellLine? top,
+  CellLine? bottom,
+});
+
+const noBorders = (left: null, right: null, top: null, bottom: null);
+
+enum NumberKind { standard, number, thousands, currency, percent, date, text }
+
+enum Currency { euro, dollar, pound }
+
+/// How numbers show, of the ways offered; [currency] belongs to [NumberKind.currency] alone.
+typedef NumberLook = ({NumberKind kind, int decimals, Currency? currency});
+
+const mostDecimals = 10;
+
+/// Whether numbers in [look] have decimals to choose.
+bool hasDecimals(NumberLook look) => switch (look.kind) {
+  NumberKind.number ||
+  NumberKind.thousands ||
+  NumberKind.currency ||
+  NumberKind.percent => true,
+  NumberKind.standard || NumberKind.date || NumberKind.text => false,
+};
+
 /// How cells look. The colours are opaque ARGB values; null is the default.
+@immutable
 class CellLook {
   const CellLook({
     this.bold = false,
     this.italic = false,
+    this.underline = false,
+    this.strikethrough = false,
+    this.size,
     this.color,
     this.fill,
     this.align,
+    this.vertical = CellVertical.bottom,
+    this.wrap = false,
+    this.borders = noBorders,
     this.format = CellFormat.number,
+    this.numberLook,
   });
 
   final bool bold;
   final bool italic;
+  final bool underline;
+  final bool strikethrough;
+
+  /// In points; null for the sheet's default.
+  final double? size;
   final int? color;
   final int? fill;
 
   /// Null when it follows from the value.
   final CellAlign? align;
+  final CellVertical vertical;
+
+  /// Whether a long text goes on in a new line.
+  final bool wrap;
+  final CellBorders borders;
   final CellFormat format;
+
+  /// Null for a format that isn't offered here.
+  final NumberLook? numberLook;
+
+  /// What isn't given stays; [size], [color], [fill] and [align] are given as functions, as null
+  /// is a value of theirs.
+  CellLook copyWith({
+    bool? bold,
+    bool? italic,
+    bool? underline,
+    bool? strikethrough,
+    double? Function()? size,
+    int? Function()? color,
+    int? Function()? fill,
+    CellAlign? Function()? align,
+    CellVertical? vertical,
+    bool? wrap,
+    CellBorders? borders,
+  }) => CellLook(
+    bold: bold ?? this.bold,
+    italic: italic ?? this.italic,
+    underline: underline ?? this.underline,
+    strikethrough: strikethrough ?? this.strikethrough,
+    size: size == null ? this.size : size(),
+    color: color == null ? this.color : color(),
+    fill: fill == null ? this.fill : fill(),
+    align: align == null ? this.align : align(),
+    vertical: vertical ?? this.vertical,
+    wrap: wrap ?? this.wrap,
+    borders: borders ?? this.borders,
+    format: format,
+    numberLook: numberLook,
+  );
+
+  /// This look with numbers shown as [look].
+  CellLook withNumbers(NumberLook look) => _formatted(look, switch (look.kind) {
+    NumberKind.date => CellFormat.date,
+    NumberKind.percent => CellFormat.percent,
+    NumberKind.text => CellFormat.text,
+    _ => CellFormat.number,
+  });
+
+  /// This look with numbers shown as in [other].
+  CellLook withNumbersOf(CellLook other) =>
+      _formatted(other.numberLook, other.format);
+
+  CellLook _formatted(NumberLook? numberLook, CellFormat format) => CellLook(
+    bold: bold,
+    italic: italic,
+    underline: underline,
+    strikethrough: strikethrough,
+    size: size,
+    color: color,
+    fill: fill,
+    align: align,
+    vertical: vertical,
+    wrap: wrap,
+    borders: borders,
+    format: format,
+    numberLook: numberLook,
+  );
+
+  /// What to send for a cell that has this look instead of [old], in a sheet whose text is
+  /// [defaultSize] points large.
+  Map<String, Object?> changesFrom(CellLook old, double defaultSize) {
+    String side(CellLine? line) => switch (line?.width) {
+      null => 'none',
+      LineWidth.thin => 'thin',
+      _ => 'thick',
+    };
+    final (mine, theirs) = (borders, old.borders);
+    final sides = {
+      if (mine.left?.width != theirs.left?.width) 'left': side(mine.left),
+      if (mine.right?.width != theirs.right?.width) 'right': side(mine.right),
+      if (mine.top?.width != theirs.top?.width) 'top': side(mine.top),
+      if (mine.bottom?.width != theirs.bottom?.width)
+        'bottom': side(mine.bottom),
+    };
+    return {
+      if (bold != old.bold) 'bold': bold,
+      if (italic != old.italic) 'italic': italic,
+      if (underline != old.underline) 'underline': underline,
+      if (strikethrough != old.strikethrough) 'strikethrough': strikethrough,
+      if (size != old.size) 'size': size ?? defaultSize,
+      if (color != old.color) 'color': _written(color),
+      if (fill != old.fill) 'fill': _written(fill),
+      if (align != old.align) 'align': align?.name ?? 'auto',
+      if (vertical != old.vertical) 'vertical': vertical.name,
+      if (wrap != old.wrap) 'wrap': wrap,
+      if (sides.isNotEmpty) 'borders': sides,
+      if (numberLook case final look? when look != old.numberLook)
+        'number_format': {
+          'kind': look.kind.name,
+          'decimals': look.decimals,
+          'currency': ?look.currency?.name,
+        },
+    };
+  }
+
+  static String _written(int? color) => color == null
+      ? 'none'
+      : '#${(color & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
   static CellLook fromJson(Object? json) => switch (json) {
     final Map<String, Object?> look => CellLook(
       bold: look['bold'] == true,
       italic: look['italic'] == true,
+      underline: look['underline'] == true,
+      strikethrough: look['strikethrough'] == true,
+      size: (look['size'] as num?)?.toDouble(),
       color: _color(look['color']),
       fill: _color(look['fill']),
       align: CellAlign.values.asNameMap()[look['align']],
+      vertical:
+          CellVertical.values.asNameMap()[look['vertical']] ??
+          CellVertical.bottom,
+      wrap: look['wrap'] == true,
+      borders: switch (look['borders']) {
+        final Map<String, Object?> sides => (
+          left: _line(sides['left']),
+          right: _line(sides['right']),
+          top: _line(sides['top']),
+          bottom: _line(sides['bottom']),
+        ),
+        _ => noBorders,
+      },
       format: CellFormat.fromJson(look['format']),
+      numberLook: _numberLook(look['number_format']),
     ),
     _ => throw const FormatException("Not a cell's look."),
+  };
+
+  static CellLine? _line(Object? json) => switch (json) {
+    {'width': final String width} => (
+      width: LineWidth.values.asNameMap()[width] ?? LineWidth.thin,
+      color: _color(json['color']),
+    ),
+    _ => null,
+  };
+
+  static NumberLook? _numberLook(Object? json) => switch (json) {
+    {'kind': final String kind, 'decimals': final int decimals} =>
+      switch (NumberKind.values.asNameMap()[kind]) {
+        final kind? => (
+          kind: kind,
+          decimals: decimals,
+          currency: Currency.values.asNameMap()[json['currency']],
+        ),
+        null => null,
+      },
+    _ => null,
   };
 
   static int? _color(Object? json) => json is String && json.length == 7
@@ -212,6 +452,20 @@ class CellLook {
           null => null,
         }
       : null;
+
+  Object get _parts => (
+    (bold, italic, underline, strikethrough),
+    (size, color, fill),
+    (align, vertical, wrap),
+    borders,
+    (format, numberLook),
+  );
+
+  @override
+  bool operator ==(Object other) => other is CellLook && other._parts == _parts;
+
+  @override
+  int get hashCode => _parts.hashCode;
 }
 
 /// A cell as the file has it.
@@ -261,10 +515,12 @@ class Sheet {
     this.frozenRows = 0,
     this.frozenColumns = 0,
     this.defaultWidth,
+    this.defaultSize = 11,
     this.columns = const [],
     this.rows = const [],
     this.merged = const [],
     this.locked = const [],
+    this.tables = const [],
     this.cells = const {},
   });
 
@@ -277,24 +533,21 @@ class Sheet {
   final int frozenRows;
   final int frozenColumns;
   final double? defaultWidth;
+
+  /// Of a text nobody gave another size, in points.
+  final double defaultSize;
   final List<SheetColumns> columns;
   final List<SheetRow> rows;
 
   /// Areas shown as the one cell at their top left.
   final List<Area> merged;
   final List<(Area, CellLock)> locked;
+
+  /// Tables, whose cells can't be merged.
+  final List<Area> tables;
   final Map<Place, SheetCell> cells;
 
   SheetCell cellAt(Place place) => cells[place] ?? const SheetCell();
-
-  Area? mergedAt(Place place) {
-    for (final area in merged) {
-      if (area.contains(place)) {
-        return area;
-      }
-    }
-    return null;
-  }
 
   CellLock? lockAt(Place place) {
     for (final (area, why) in locked) {
@@ -322,6 +575,7 @@ class Sheet {
         frozenRows: json['frozen_rows'] as int? ?? 0,
         frozenColumns: json['frozen_columns'] as int? ?? 0,
         defaultWidth: (json['default_width'] as num?)?.toDouble(),
+        defaultSize: (json['default_size'] as num?)?.toDouble() ?? 11,
         columns: [
           for (final entry in columns)
             switch (entry) {
@@ -355,6 +609,10 @@ class Sheet {
               ),
               _ => throw const FormatException("Not a sheet's locked cells."),
             },
+        ],
+        tables: [
+          for (final area in json['tables'] as List<Object?>? ?? const [])
+            Area.parse(area! as String),
         ],
         cells: Map.fromEntries([for (final cell in cells) _cell(cell, known)]),
       );
@@ -432,27 +690,72 @@ class Workbook implements OfficeDocument {
   };
 }
 
-/// What to change in one cell; null stays.
-class CellChange {
-  const CellChange(
-    this.sheet,
-    this.place, {
-    this.value,
-    this.bold,
-    this.italic,
+/// Everything a save changes in a workbook.
+class WorkbookChanges {
+  const WorkbookChanges({
+    this.cells = const [],
+    this.sizes = const [],
+    this.merges = const [],
   });
+
+  final List<CellChange> cells;
+  final List<SizeChange> sizes;
+  final List<MergeChange> merges;
+
+  Map<String, Object?> toJson() => {
+    'changes': [for (final change in cells) change.toJson()],
+    if (sizes.isNotEmpty)
+      'sizes': [
+        for (final (:sheet, :line, :first, :last, :size) in sizes)
+          {
+            'sheet': sheet,
+            'line': line.name,
+            'first': first,
+            'last': last,
+            'size': size,
+          },
+      ],
+    if (merges.isNotEmpty)
+      'merges': [
+        for (final (:sheet, :merge, :split) in merges)
+          {
+            'sheet': sheet,
+            'merge': [for (final area in merge) '$area'],
+            'split': [for (final area in split) '$area'],
+          },
+      ],
+  };
+}
+
+/// What to change in one cell: its [value], when not null, and what [look] names.
+class CellChange {
+  const CellChange(this.sheet, this.place, {this.value, this.look = const {}});
 
   final int sheet;
   final Place place;
   final CellValue? value;
-  final bool? bold;
-  final bool? italic;
+
+  /// As [CellLook.changesFrom] writes it.
+  final Map<String, Object?> look;
 
   Map<String, Object?> toJson() => {
     'sheet': sheet,
     'cell': placeName(place),
     'value': ?value?.toJson(),
-    'bold': ?bold,
-    'italic': ?italic,
+    ...look,
   };
 }
+
+enum SheetLines { rows, columns }
+
+/// A size for the rows, in points, or columns, in characters, from [first] to [last]; null for the
+/// default.
+typedef SizeChange = ({
+  int sheet,
+  SheetLines line,
+  int first,
+  int last,
+  double? size,
+});
+
+typedef MergeChange = ({int sheet, List<Area> merge, List<Area> split});

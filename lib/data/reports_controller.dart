@@ -298,7 +298,7 @@ class ReportsController {
   Future<Workbook> saveWorkbook(
     int id, {
     required int basedOn,
-    required List<CellChange> changes,
+    required WorkbookChanges changes,
     required int sheet,
     required String language,
   }) => _session.authorized(

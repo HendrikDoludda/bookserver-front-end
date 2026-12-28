@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/sheet_grid.dart';
 import 'package:bookserver/ui/reports/sheet_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -430,7 +431,17 @@ void main() {
       ),
     );
     expect(shows('reports.sheet_locked_table'), isTrue);
-    expect((line(tester).readOnly, bold().onPressed), (true, null));
+    expect(line(tester).readOnly, isTrue);
+    expect(bold().onPressed, isNotNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pump();
+    expect(cell('Name'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.format_bold));
+    await tester.pump();
+    expect(
+      tester.widget<Text>(cell('Name')).style!.fontWeight,
+      FontWeight.bold,
+    );
     await select(tester, 'A2');
     expect(shows('reports.sheet_locked_table'), isFalse);
     expect(line(tester).readOnly, isFalse);
@@ -438,6 +449,7 @@ void main() {
     await tapText(tester, 'Two');
     await until(tester, () => cell('kept').evaluate().isNotEmpty);
     expect(shows('reports.sheet_protected'), isTrue);
+    expect(bold().onPressed, isNull);
     expect(line(tester).readOnly, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
     await tester.pump();
@@ -518,5 +530,446 @@ void main() {
     await tapText(tester, english.text('manage.save'));
     await until(tester, isOpen);
     expect(reports.fileOf(1), 'Costs.xlsx');
+  });
+
+  /// Presses [key] with [held] held down.
+  Future<void> chord(
+    WidgetTester tester,
+    LogicalKeyboardKey held,
+    LogicalKeyboardKey key, [
+    int times = 1,
+  ]) async {
+    await tester.sendKeyDownEvent(held);
+    for (var time = 0; time < times; time++) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    await tester.sendKeyUpEvent(held);
+    await tester.pump();
+  }
+
+  Future<void> tool(WidgetTester tester, String key) async {
+    final button = find.byTooltip(english.text(key));
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await finishTransition(tester);
+  }
+
+  /// Chooses the entry [key] of the menu [menu].
+  Future<void> pick(WidgetTester tester, String menu, String key) async {
+    await tool(tester, menu);
+    final entry = find.text(english.text(key)).last;
+    await tester.ensureVisible(entry);
+    await tester.tap(entry, warnIfMissed: false);
+    await finishTransition(tester);
+  }
+
+  /// The addresses of the cells in view that are selected.
+  Set<String> selected(WidgetTester tester) => {
+    for (final widget in tester.widgetList<Semantics>(
+      find.descendant(
+        of: find.byType(SheetGrid),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && (widget.properties.selected ?? false),
+        ),
+      ),
+    ))
+      widget.properties.label!.split(' ').first,
+  };
+
+  Finder header(String name) => find.byWidgetPredicate(
+    (widget) => widget is Semantics && widget.properties.label == name,
+  );
+
+  Map<String, Object?> saved() => reports.saves.last;
+
+  testWidgets('cells are selected by dragging, with a mouse or a finger', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet(
+        'Costs',
+        {'A1': 'a', 'C3': 'c'},
+        {
+          'merged': ['C3:D3'],
+        },
+      ),
+    ]);
+    await open(tester, 'Costs');
+    var drag = await tester.startGesture(
+      tester.getCenter(place('B2')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(tester.getCenter(place('B3')));
+    await drag.moveTo(tester.getCenter(place('A2')));
+    await tester.pump();
+    expect(selected(tester), {'A2', 'B2'});
+    expect(isAt('B2'), isTrue, reason: 'where it began');
+    await drag.moveTo(tester.getCenter(place('C3')));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(selected(tester), containsAll(['B2', 'C3', 'D2']));
+
+    drag = await tester.startGesture(tester.getCenter(place('A1')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await drag.moveTo(tester.getCenter(place('A2')));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(selected(tester), {'A1', 'A2'});
+
+    final before = tester.getTopLeft(place('B2')).dy;
+    await tester.drag(place('B2'), const Offset(0, -60));
+    await tester.pumpAndSettle();
+    expect(selected(tester), {'A1', 'A2'}, reason: 'that scrolled');
+    expect(tester.getTopLeft(place('B4')).dy, lessThan(before + 56));
+  });
+
+  testWidgets('a drag held at the edge scrolls on', (tester) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Costs', {'A1': 'a'}, {'frozen_rows': 1}),
+    ]);
+    await open(tester, 'Costs');
+    final grid = tester.getRect(find.byType(SheetGrid));
+    final drag = await tester.startGesture(
+      tester.getCenter(place('B3')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(
+      Offset(tester.getCenter(place('B3')).dx, grid.bottom - 2),
+    );
+    for (var time = 0; time < 60; time++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pump();
+    expect(place('B3').hitTestable(), findsNothing);
+    expect(selected(tester), contains('B50'));
+    final at = selected(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(selected(tester), at, reason: 'it ends with the drag');
+  });
+
+  testWidgets('cells, rows and columns are selected with keys and headers', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Costs', {'A1': 'a', 'B2': 'b', 'C3': 'c'}),
+    ]);
+    await open(tester, 'Costs');
+    const shift = LogicalKeyboardKey.shiftLeft;
+    await chord(tester, shift, LogicalKeyboardKey.arrowRight, 2);
+    await chord(tester, shift, LogicalKeyboardKey.arrowDown);
+    expect(selected(tester), {'A1', 'B1', 'C1', 'A2', 'B2', 'C2'});
+    await chord(tester, shift, LogicalKeyboardKey.arrowLeft, 2);
+    expect(selected(tester), {'A1', 'A2'});
+    await tester.sendKeyDownEvent(shift);
+    await tester.tap(place('B3'));
+    await tester.sendKeyUpEvent(shift);
+    await tester.pump();
+    expect(selected(tester), hasLength(6));
+
+    await tester.tap(header('2'));
+    await tester.pump();
+    expect(selected(tester), containsAll(['2', 'A2', 'F2']));
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pump();
+    expect(cell('b'), findsNothing);
+    expect(cell('a'), findsOneWidget);
+
+    await tester.tap(header('C'));
+    await tester.pump();
+    expect(selected(tester), containsAll(['C', 'C1', 'C9']));
+    await tool(tester, 'reports.word_bold');
+    await chord(
+      tester,
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.keyA,
+    );
+    expect(selected(tester), containsAll(['A1', 'F9']));
+    await save(tester);
+    expect(
+      [
+        for (final change in saved()['changes']! as List)
+          (change as Map)['cell'],
+      ],
+      ['B2', 'C1', 'C2', 'C3'],
+      reason: 'a whole column ends where the sheet does',
+    );
+  });
+
+  testWidgets('several cells are dressed at once, and undone at once', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Costs', {'A1': 'one', 'B1': 'two'}),
+    ]);
+    await open(tester, 'Costs');
+    const shift = LogicalKeyboardKey.shiftLeft;
+    await tool(tester, 'reports.sheet_underline');
+    await chord(tester, shift, LogicalKeyboardKey.arrowRight);
+    // The active cell is underlined already, so it goes from both.
+    await tool(tester, 'reports.sheet_underline');
+    TextStyle style(String text) => tester.widget<Text>(cell(text)).style!;
+    for (final text in ['one', 'two']) {
+      expect(style(text).decoration, isNot(TextDecoration.underline));
+    }
+    await tool(tester, 'reports.sheet_strikethrough');
+    await tool(tester, 'reports.sheet_wrap');
+    await tool(tester, 'reports.sheet_size');
+    await tapText(tester, '20');
+    await tool(tester, 'reports.sheet_fill');
+    await tool(tester, 'reports.color_yellow');
+    await tool(tester, 'reports.sheet_color');
+    await tool(tester, 'reports.color_dark_blue');
+    await pick(tester, 'reports.sheet_align', 'reports.sheet_align_center');
+    await pick(tester, 'reports.sheet_align', 'reports.sheet_align_top');
+    await pick(tester, 'reports.sheet_borders', 'reports.sheet_border_outline');
+    for (final text in ['one', 'two']) {
+      expect(style(text).decoration, TextDecoration.lineThrough);
+      expect(style(text).color, const Color(0xFF000080));
+      expect(style(text).fontSize, closeTo(14 * 20 / 11, 0.01));
+    }
+    expect(tester.getSize(place('A1')).height, greaterThan(28));
+    await save(tester);
+    const dressed = {
+      'strikethrough': true,
+      'size': 20.0,
+      'color': '#000080',
+      'fill': '#ffff00',
+      'align': 'center',
+      'vertical': 'top',
+      'wrap': true,
+    };
+    expect(saved()['changes'], [
+      {
+        'sheet': 0,
+        'cell': 'A1',
+        ...dressed,
+        'borders': {'left': 'thin', 'top': 'thin', 'bottom': 'thin'},
+      },
+      {
+        'sheet': 0,
+        'cell': 'B1',
+        ...dressed,
+        'borders': {'right': 'thin', 'top': 'thin', 'bottom': 'thin'},
+      },
+    ]);
+    await tool(tester, 'reports.word_bold');
+    expect(style('two').fontWeight, FontWeight.bold);
+    await tool(tester, 'reports.word_undo');
+    for (final text in ['one', 'two']) {
+      expect(style(text).fontWeight, isNot(FontWeight.bold));
+    }
+    expect(shows('reports.saved'), isTrue);
+  });
+
+  testWidgets('a number shows in its new format at once', (tester) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet(
+        'Costs',
+        {'A1': 1234.5, 'B1': 777},
+        {
+          'looks': [
+            {
+              'format': 'number',
+              'number_format': {'kind': 'standard', 'decimals': 0},
+            },
+          ],
+        },
+      ),
+    ]);
+    await open(tester, 'Costs');
+    IconButton button(String key) => tester.widget(
+      find
+          .ancestor(
+            of: find.byTooltip(english.text(key)),
+            matching: find.byType(IconButton),
+          )
+          .first,
+    );
+    expect(button('reports.sheet_decimals_more').onPressed, isNull);
+    await pick(tester, 'reports.sheet_format', 'reports.sheet_format_euro');
+    expect(cell('1,234.50 €'), findsOneWidget);
+    await tool(tester, 'reports.sheet_decimals_less');
+    await tool(tester, 'reports.sheet_decimals_less');
+    expect(button('reports.sheet_decimals_less').onPressed, isNull);
+    // Rounded half up, as Excel does.
+    expect(cell('1,235 €'), findsOneWidget);
+
+    await select(tester, 'B1');
+    await pick(tester, 'reports.sheet_format', 'reports.sheet_format_date');
+    final color = tester.widget<Text>(cell('777')).style!.color!;
+    expect(color.a, lessThan(1), reason: 'only the server can tell');
+    await pick(tester, 'reports.sheet_format', 'reports.sheet_format_number');
+    await type(tester, '2026-12-24');
+    await save(tester);
+    expect(saved()['changes'], [
+      {
+        'sheet': 0,
+        'cell': 'A1',
+        'number_format': {
+          'kind': 'currency',
+          'decimals': 0,
+          'currency': 'euro',
+        },
+      },
+      {
+        'sheet': 0,
+        'cell': 'B1',
+        'value': {'type': 'date', 'date': '2026-12-24'},
+      },
+    ], reason: 'a date brings its own format');
+  });
+
+  testWidgets('too many cells and a pivot table are left alone, and say why', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet(
+        'Costs',
+        {'A1': 'a', 'C2': 'pivot', 'L1000': 'end'},
+        {
+          'locked': [
+            {'area': 'C2:C3', 'why': 'pivot'},
+          ],
+        },
+      ),
+    ]);
+    await open(tester, 'Costs');
+    await tester.tap(header(english.text('reports.sheet_select_all')));
+    await tester.pump();
+    await tool(tester, 'reports.word_bold');
+    expect(shows('reports.sheet_too_many'), isTrue);
+    await tester.tap(header('2'));
+    await tester.pump();
+    expect(shows('reports.sheet_too_many'), isFalse);
+    await tool(tester, 'reports.word_bold');
+    expect(shows('reports.sheet_locked_pivot'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pump();
+    expect(cell('pivot'), findsOneWidget);
+    expect(shows('reports.saved'), isTrue);
+  });
+
+  testWidgets('columns and rows are dragged to another size', (tester) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet('Costs', {'A1': 'a'}),
+    ]);
+    await open(tester, 'Costs');
+    final width = tester.getSize(header('B')).width;
+    final before = selected(tester);
+    Future<void> dragEdge(
+      Offset from,
+      Offset by,
+      PointerDeviceKind kind,
+    ) async {
+      final drag = await tester.startGesture(from, kind: kind);
+      await drag.moveBy(by / 2);
+      await drag.moveBy(by / 2);
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+    }
+
+    await dragEdge(
+      tester.getRect(header('B')).centerRight - const Offset(2, 0),
+      const Offset(40, 0),
+      PointerDeviceKind.mouse,
+    );
+    expect(tester.getSize(header('B')).width, closeTo(width + 40, 0.1));
+    expect(selected(tester), before);
+    await tool(tester, 'reports.word_undo');
+    expect(tester.getSize(header('B')).width, width);
+
+    // With a finger, once the columns are selected: both get the size.
+    await tester.tap(header('B'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(header('C'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    await dragEdge(
+      tester.getRect(header('C')).centerRight - const Offset(8, 0),
+      const Offset(80, 0),
+      PointerDeviceKind.touch,
+    );
+    expect(tester.getSize(header('B')).width, closeTo(width + 80, 0.1));
+    expect(tester.getSize(header('C')).width, closeTo(width + 80, 0.1));
+    await dragEdge(
+      tester.getRect(header('3')).bottomCenter - const Offset(0, 2),
+      const Offset(0, -500),
+      PointerDeviceKind.mouse,
+    );
+    expect(tester.getSize(header('3')).height, closeTo(12, 0.1));
+    await save(tester);
+    expect(saved()['changes'], isEmpty);
+    expect(saved()['sizes'], [
+      {'sheet': 0, 'line': 'rows', 'first': 3, 'last': 3, 'size': 6.43},
+      {
+        'sheet': 0,
+        'line': 'columns',
+        'first': 2,
+        'last': 3,
+        'size': closeTo((width + 80 - 5) / 8, 0.01),
+      },
+    ]);
+  });
+
+  testWidgets('cells are merged once what is lost is accepted, and split', (
+    tester,
+  ) async {
+    reports.addExcel('Costs', [
+      ReportServer.sheet(
+        'Costs',
+        {'A1': 'stays', 'B1': 'goes', 'E1': 'Name'},
+        {
+          'tables': ['E1:F3'],
+        },
+      ),
+    ]);
+    await open(tester, 'Costs');
+    const shift = LogicalKeyboardKey.shiftLeft;
+    expect(
+      find.byTooltip(english.text('reports.sheet_merge_one')),
+      findsOneWidget,
+    );
+    await chord(tester, shift, LogicalKeyboardKey.arrowRight);
+    await tool(tester, 'reports.sheet_merge');
+    expect(shows('reports.sheet_merge_question'), isTrue);
+    await tapText(tester, english.text('manage.cancel'));
+    expect(cell('goes'), findsOneWidget);
+    await tool(tester, 'reports.sheet_merge');
+    await tester.tap(
+      find.widgetWithText(FilledButton, english.text('reports.sheet_merge')),
+    );
+    await finishTransition(tester);
+    expect(cell('goes'), findsNothing);
+    expect(place('B1'), findsNothing);
+    await save(tester);
+    expect(saved()['changes'], [
+      changed('B1', {'type': 'empty'}),
+    ]);
+    expect(saved()['merges'], [
+      {
+        'sheet': 0,
+        'merge': ['A1:B1'],
+        'split': <Object?>[],
+      },
+    ]);
+
+    await tool(tester, 'reports.sheet_split');
+    expect(place('B1'), findsOneWidget);
+    await tool(tester, 'reports.word_undo');
+    expect(place('B1'), findsNothing);
+
+    await select(tester, 'E2');
+    await chord(tester, shift, LogicalKeyboardKey.arrowDown);
+    expect(
+      find.byTooltip(english.text('reports.sheet_merge_blocked')),
+      findsOneWidget,
+    );
   });
 }

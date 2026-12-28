@@ -27,6 +27,8 @@ const _notTheApps = {
     'const _white = Color(0xFFFFFFFF);',
     'Color? _inFile(int? argb) => argb == null ? null : Color(argb);',
   ],
+  // The colours offered for Office files, the same in every theme.
+  'lib/ui/reports/office_colors.dart': ['color: Color(argb),'],
   // A presentation's own colours, and a grey for what stands on its slides in their place.
   'lib/ui/reports/slide_view.dart': [
     'const _grey = Color(0xFF808080);',

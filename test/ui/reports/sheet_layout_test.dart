@@ -1,6 +1,8 @@
 import 'package:bookserver/data/workbook.dart';
+import 'package:bookserver/data/workbook_edits.dart';
 import 'package:bookserver/ui/reports/sheet_grid.dart';
 import 'package:bookserver/ui/reports/sheet_layout.dart';
+import 'package:bookserver/ui/reports/sheet_selection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,5 +77,84 @@ void main() {
     );
     expect(readableOn(Colors.yellow), Colors.black);
     expect(readableOn(dark, wanted: Colors.black), Colors.white);
+  });
+
+  test('a row fits larger and wrapped texts unless it has a height', () {
+    SheetCell cell(String text, CellLook look) =>
+        SheetCell(value: TextCell(text), shown: text, look: look);
+    final long = 'word ' * 20;
+    final sheet = Sheet(
+      number: 0,
+      rows: const [(row: 5, height: 15, hidden: false)],
+      merged: [Area.parse('A6:B6')],
+      cells: {
+        a1: cell(long, const CellLook()),
+        (row: 2, column: 1): cell(long, const CellLook(wrap: true)),
+        (row: 3, column: 1): cell('x', const CellLook(size: 22)),
+        (row: 4, column: 1): cell('x\ny', const CellLook(wrap: true)),
+        (row: 5, column: 1): cell(long, const CellLook(wrap: true)),
+        (row: 6, column: 1): cell(long, const CellLook(wrap: true)),
+        (row: 7, column: 1): cell('x' * 30000, const CellLook(wrap: true)),
+      },
+    );
+    double size(int row, [WorkbookEdits? edits]) {
+      final layout = SheetLayout(sheet, edits: edits);
+      return layout.rows.size(layout.rows.indexFrom(row));
+    }
+
+    expect(size(1), 28);
+    expect(size(2), greaterThan(28 * 9));
+    expect(size(3), 56);
+    expect(size(4), 56);
+    expect((size(5), size(6)), (28, 28));
+    expect(size(7), closeTo(409.5 * 28 / 15, 0.01), reason: "Excel's most");
+
+    final edits = WorkbookEdits(sheet)
+      ..changeAll(
+        a1,
+        sizes: {
+          (line: SheetLines.columns, number: 1): 100,
+          (line: SheetLines.rows, number: 1): 30,
+        },
+      );
+    expect(size(1, edits), 56);
+    expect(size(2, edits), 28, reason: 'it fits a wider column in one line');
+  });
+
+  test('sizes on the screen come back as the file has them', () {
+    final layout = SheetLayout(const Sheet(number: 0), scale: 1.5);
+    expect(layout.charactersIn(layout.widthOf(12)), closeTo(12, 0.001));
+    expect(layout.pointsIn(layout.heightOf(30)), closeTo(30, 0.001));
+    final line = SheetLine([1, 2, 5], (_) => 10);
+    expect(
+      [
+        for (final at in [-5.0, 0.0, 9.9, 10.0, 29.0, 500.0]) line.indexAt(at),
+      ],
+      [0, 0, 0, 1, 2, 2],
+    );
+  });
+
+  test('a selection never cuts through a merged area', () {
+    final merged = [Area.parse('B2:C3'), Area.parse('C4:D4')];
+    SheetSelection select(
+      Place from,
+      Place to, [
+      SelectionKind kind = SelectionKind.cells,
+    ]) => SheetSelection(from, extent: to, kind: kind, merged: merged);
+    Place at(int row, int column) => (row: row, column: column);
+
+    expect(select(at(3, 1), at(3, 2)).area, Area.parse('A2:C3'));
+    expect(select(at(4, 4), at(3, 4)).area, Area.parse('B2:D4'));
+    expect(select(at(5, 5), a1).area, Area.parse('A1:E5'));
+    expect(select(at(5, 5), a1).active, at(5, 5));
+
+    final rows = select(at(6, 1), at(5, 1), SelectionKind.rows);
+    expect((rows.hasRow(5), rows.hasRow(7)), (true, false));
+    expect(rows.hasColumn(1), isFalse);
+    expect(rows.within(at(9, 4)), Area.parse('A5:D6'));
+    final columns = select(at(1, 7), at(1, 7), SelectionKind.columns);
+    expect(columns.within(at(9, 4)), Area.parse('G1:G9'));
+    final all = select(a1, a1, SelectionKind.all);
+    expect(all.within(at(9, 4)), Area.parse('A1:D9'));
   });
 }

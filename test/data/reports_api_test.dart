@@ -237,6 +237,8 @@ void main() {
           {'row': 3, 'height': null, 'hidden': true},
         ],
         'merged': ['A1:C1'],
+        'tables': ['E1:F9'],
+        'default_size': 10.5,
         'locked': [
           {'area': 'B2', 'why': 'pivot'},
         ],
@@ -248,6 +250,19 @@ void main() {
             'fill': null,
             'align': 'center',
             'format': 'percent',
+            'underline': true,
+            'size': 14.5,
+            'vertical': 'top',
+            'wrap': true,
+            'borders': {
+              'left': {'width': 'medium', 'color': '#00ff00'},
+              'top': {'width': 'thin', 'color': null},
+            },
+            'number_format': {
+              'kind': 'currency',
+              'decimals': 3,
+              'currency': 'euro',
+            },
           },
         ],
         'cells': [
@@ -287,7 +302,9 @@ void main() {
     expect((sheet.number, sheet.protected, sheet.frozenRows), (1, true, 1));
     expect(sheet.columns, [(first: 1, last: 2, width: 12.5, hidden: false)]);
     expect(sheet.rows, [(row: 3, height: null, hidden: true)]);
-    expect(sheet.mergedAt((row: 1, column: 3))?.first, (row: 1, column: 1));
+    expect(sheet.merged, [Area.parse('A1:C1')]);
+    expect(sheet.tables, [Area.parse('E1:F9')]);
+    expect(sheet.defaultSize, 10.5);
     expect(sheet.lockAt((row: 2, column: 2)), CellLock.pivot);
     final title = sheet.cellAt((row: 1, column: 1));
     expect((title.shown, title.look.color), ('Title', 0xFFFF0000));
@@ -295,6 +312,22 @@ void main() {
       (title.look.bold, title.look.align, title.look.format),
       (true, CellAlign.center, CellFormat.percent),
     );
+    expect(
+      (title.look.underline, title.look.strikethrough, title.look.size),
+      (true, false, 14.5),
+    );
+    expect((title.look.vertical, title.look.wrap), (CellVertical.top, true));
+    expect(title.look.borders, (
+      left: (width: LineWidth.medium, color: 0xFF00FF00),
+      right: null,
+      top: (width: LineWidth.thin, color: null),
+      bottom: null,
+    ));
+    expect(title.look.numberLook, (
+      kind: NumberKind.currency,
+      decimals: 3,
+      currency: Currency.euro,
+    ));
     final number = sheet.cellAt((row: 2, column: 2));
     expect((number.value, number.shown), (const NumberCell(1), '100%'));
     expect(sheet.cellAt((row: 2, column: 3)).outdated, isTrue);
@@ -306,10 +339,18 @@ void main() {
         'session-1',
         7,
         basedOn: 4,
-        changes: const [
-          CellChange(1, (row: 2, column: 27), value: DateCell('2026-12-24')),
-          CellChange(1, (row: 1, column: 1), bold: false),
-        ],
+        changes: WorkbookChanges(
+          cells: const [
+            CellChange(1, (row: 2, column: 27), value: DateCell('2026-12-24')),
+            CellChange(1, (row: 1, column: 1), look: {'bold': false}),
+          ],
+          sizes: const [
+            (sheet: 1, line: SheetLines.rows, first: 2, last: 3, size: 20),
+          ],
+          merges: [
+            (sheet: 1, merge: [Area.parse('A1:B2')], split: const []),
+          ],
+        ),
         sheet: 1,
         language: 'de',
       ),
@@ -327,6 +368,16 @@ void main() {
           'value': {'type': 'date', 'date': '2026-12-24'},
         },
         {'sheet': 1, 'cell': 'A1', 'bold': false},
+      ],
+      'sizes': [
+        {'sheet': 1, 'line': 'rows', 'first': 2, 'last': 3, 'size': 20.0},
+      ],
+      'merges': [
+        {
+          'sheet': 1,
+          'merge': ['A1:B2'],
+          'split': <Object?>[],
+        },
       ],
       'sheet': 1,
       'language': 'de',

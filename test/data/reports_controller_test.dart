@@ -147,9 +147,9 @@ void main() {
     final saved = await controller.saveWorkbook(
       created.id,
       basedOn: book.revision,
-      changes: const [
-        CellChange(0, (row: 1, column: 1), value: TextCell('one')),
-      ],
+      changes: const WorkbookChanges(
+        cells: [CellChange(0, (row: 1, column: 1), value: TextCell('one'))],
+      ),
       sheet: 0,
       language: 'en',
     );

@@ -337,7 +337,7 @@ class ReportsApi {
     String sessionToken,
     int id, {
     required int basedOn,
-    required List<CellChange> changes,
+    required WorkbookChanges changes,
     required int sheet,
     required String language,
   }) async => Workbook.fromJson(
@@ -345,7 +345,7 @@ class ReportsApi {
       '$_path/$id/workbook',
       body: {
         'based_on': basedOn,
-        'changes': [for (final change in changes) change.toJson()],
+        ...changes.toJson(),
         'sheet': sheet,
         'language': language,
       },

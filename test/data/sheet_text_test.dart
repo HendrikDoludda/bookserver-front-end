@@ -218,4 +218,38 @@ void main() {
       expect(formulaProblem(formula), FormulaProblem.open, reason: formula);
     }
   });
+
+  test('a number shows in the format chosen before the server has it', () {
+    String? shown(
+      double number,
+      NumberKind kind, [
+      int decimals = 0,
+      Currency? currency,
+    ]) => german.showIn(NumberCell(number), (
+      kind: kind,
+      decimals: decimals,
+      currency: currency,
+    ));
+    expect(shown(1234.5, NumberKind.standard), '1234,5');
+    expect(shown(1234.5, NumberKind.number, 2), '1234,50');
+    expect(shown(-1234567.891, NumberKind.thousands, 2), '-1.234.567,89');
+    expect(shown(999, NumberKind.thousands), '999');
+    expect(shown(0.125, NumberKind.percent, 1), '12,5%');
+    expect(shown(-5, NumberKind.currency, 2, Currency.euro), '-5,00 €');
+    expect(shown(-5, NumberKind.currency, 2, Currency.dollar), r'-$5,00');
+    expect(
+      english.showIn(const NumberCell(1234), (
+        kind: NumberKind.currency,
+        decimals: 1,
+        currency: Currency.pound,
+      )),
+      '£1,234.0',
+    );
+    expect(shown(1e18, NumberKind.number), isNull);
+    expect(shown(46380, NumberKind.date), isNull);
+    const date = (kind: NumberKind.date, decimals: 0, currency: null);
+    expect(german.showIn(const DateCell('2026-12-24'), date), '24.12.2026');
+    expect(german.showIn(const DateCell('10:30:00'), date), isNull);
+    expect(german.showIn(const TextCell('x'), date), 'x');
+  });
 }
