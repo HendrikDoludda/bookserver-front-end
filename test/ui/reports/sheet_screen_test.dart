@@ -19,11 +19,15 @@ void main() {
   late Catalog english;
   setUpAll(() async => english = await Catalog.loadBuiltInEnglish());
 
+  /// What the app shows.
+  late Catalog catalog;
+
   late Directory folder;
   late ReportServer reports;
   setUp(() {
     folder = Directory.systemTemp.createTempSync('sheet_screen');
     reports = ReportServer();
+    catalog = english;
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
@@ -43,7 +47,7 @@ void main() {
   Future<void> openLibrary(WidgetTester tester) async {
     await pumpApp(
       tester,
-      catalog: english,
+      catalog: catalog,
       store: signedInStore(),
       server: bookServerWith(
         reports,
@@ -1053,6 +1057,189 @@ void main() {
   );
 
   Map<String, Object?> saved() => reports.saves.last;
+
+  group('a formula being typed', () {
+    /// Types [text] without Enter.
+    Future<void> write(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump();
+    }
+
+    Finder suggested(String name) => find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.text(name),
+    );
+    bool hints(String text) => find
+        .byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == text,
+        )
+        .evaluate()
+        .isNotEmpty;
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+
+    testWidgets('is suggested functions, taken with Tab', (tester) async {
+      await openCosts(tester);
+      await select(tester, 'A2');
+      await write(tester, '=sumi');
+      expect(suggested('SUMIF'), findsOneWidget);
+      expect(shows('sheet_functions.sumif'), isTrue);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(typed(tester), '=SUMIFS(');
+      expect(isAt('A2'), isTrue);
+      expect(suggested('SUMIF'), findsNothing);
+      expect(hints('SUMIFS(sum range, range, condition, …)'), isTrue);
+
+      await write(tester, '=TOD');
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(typed(tester), '=TODAY()');
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(isAt('B2'), isTrue, reason: 'nothing is suggested any more');
+    });
+
+    testWidgets('is suggested functions, taken with a tap or Enter', (
+      tester,
+    ) async {
+      await openCosts(tester);
+      await select(tester, 'A2');
+      await write(tester, '=1+aver');
+      await tester.tap(suggested('AVERAGE'));
+      await tester.pump();
+      expect(typed(tester), '=1+AVERAGE(');
+      expect(line(tester).focusNode!.hasFocus, isTrue);
+
+      await write(tester, '=ma');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(typed(tester), '=MAX(');
+      expect(isAt('A2'), isTrue);
+    });
+
+    testWidgets('keeps Enter and Escape for itself', (tester) async {
+      await openCosts(tester);
+      await select(tester, 'A2');
+      await write(tester, '=ma');
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(suggested('MAX'), findsNothing);
+      expect(typed(tester), '=ma');
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(typed(tester), '');
+
+      await write(tester, '=B1+ma');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      expect(isAt('A3'), isTrue, reason: 'a name of the file may begin so');
+    });
+
+    testWidgets('takes the cells tapped and dragged over', (tester) async {
+      final id = reports.addExcel('Costs', [
+        ReportServer.sheet(
+          'Costs',
+          {'A1': 1, 'B1': 2, 'C3': 3},
+          {
+            'merged': ['C3:D3'],
+          },
+        ),
+      ]);
+      await open(tester, 'Costs');
+      await select(tester, 'A2');
+      await write(tester, '=');
+      await select(tester, 'A1');
+      expect(typed(tester), '=A1');
+      await select(tester, 'B1');
+      expect(typed(tester), '=B1', reason: 'the last one is replaced');
+      expect(isAt('A2'), isTrue);
+
+      await write(tester, '=B1+');
+      await select(tester, 'C3');
+      expect(typed(tester), '=B1+C3');
+      await write(tester, '=SUM(');
+      final drag = await tester.startGesture(
+        tester.getCenter(place('A1')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(tester.getCenter(place('B1')));
+      await drag.moveTo(tester.getCenter(place('B2')));
+      await tester.pump();
+      expect(typed(tester), '=SUM(A1:B2');
+      await drag.up();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await select(tester, 'B1');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(typed(tester), '=SUM(A1:B1');
+      expect(line(tester).focusNode!.hasFocus, isTrue);
+
+      await type(tester, '${typed(tester)})');
+      expect(isAt('A3'), isTrue);
+      await save(tester);
+      expect(reports.valueOf(id, 'A2'), {
+        'type': 'formula',
+        'formula': 'SUM(A1:B1)',
+      });
+    });
+
+    testWidgets('takes whole columns, and a finished one lets go', (
+      tester,
+    ) async {
+      await openCosts(tester);
+      await select(tester, 'A2');
+      await write(tester, '=SUM(');
+      final header = find.descendant(
+        of: find.byType(SheetGrid),
+        matching: find.text('B'),
+      );
+      await tester.tap(header);
+      await tester.pump();
+      expect(typed(tester), '=SUM(B:B');
+      await write(tester, '=SUM(B:B)');
+      await select(tester, 'B1');
+      expect(isAt('B1'), isTrue, reason: 'no cell belongs behind a bracket');
+      expect(typed(tester), '700');
+
+      // One that is there already isn't changed by a tap.
+      await select(tester, 'A2');
+      await select(tester, 'B2');
+      expect(isAt('B2'), isTrue);
+    });
+
+    testWidgets('is German in German, and English in the file', (tester) async {
+      catalog = Catalog.fromJson(
+        const <String, Object?>{},
+        language: 'de',
+        fallback: english,
+      );
+      final id = reports.addExcel('Costs', [
+        ReportServer.sheet('Costs', {
+          'A1': 1,
+          'B1': formula('IF(A1>0.5,SUM(A1,2),0)', '3'),
+        }),
+      ]);
+      await open(tester, 'Costs');
+      await select(tester, 'B1');
+      expect(typed(tester), '=WENN(A1>0,5;SUMME(A1;2);0)');
+
+      await select(tester, 'A2');
+      await write(tester, '=summew');
+      expect(suggested('SUMMEWENN'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hints('SUMMEWENN(range; condition; [sum range])'), isTrue);
+      await type(tester, '=SUMME(A1,B1)');
+      expect(shows('reports.sheet_formula_semicolon'), isTrue);
+      expect(isAt('A2'), isTrue);
+      await type(tester, '=SUMME(A1;1,5)');
+      expect(isAt('A3'), isTrue);
+      await save(tester);
+      expect(reports.valueOf(id, 'A2'), {
+        'type': 'formula',
+        'formula': 'SUM(A1,1.5)',
+      });
+    });
+  });
 
   testWidgets('cells are selected by dragging, with a mouse or a finger', (
     tester,

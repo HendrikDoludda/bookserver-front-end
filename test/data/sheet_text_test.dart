@@ -1,3 +1,4 @@
+import 'package:bookserver/data/formula_text.dart';
 import 'package:bookserver/data/sheet_text.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -203,9 +204,16 @@ void main() {
       '"say ""hi"""',
       '1%',
     ]) {
-      expect(formulaProblem(formula), isNull, reason: formula);
+      expect(
+        english.problemOf('=$formula', CellFormat.number),
+        isNull,
+        reason: formula,
+      );
     }
-    expect(formulaProblem('SUM(A1;B1)'), FormulaProblem.semicolon);
+    expect(
+      english.problemOf('=SUM(A1;B1)', CellFormat.number),
+      FormulaProblem.separator,
+    );
     for (final formula in [
       'SUM(A1',
       'A1)',
@@ -213,10 +221,34 @@ void main() {
       'A1+',
       'A1 * ',
       'SUM(A1}',
-      '',
     ]) {
-      expect(formulaProblem(formula), FormulaProblem.open, reason: formula);
+      expect(
+        english.problemOf('=$formula', CellFormat.number),
+        FormulaProblem.open,
+        reason: formula,
+      );
     }
+  });
+
+  test('a formula is typed and shown in German, and English in the file', () {
+    const typed = '=WENN(A1>0,5;SUMME(A1;B1);WAHR)';
+    const held = FormulaCell('IF(A1>0.5,SUM(A1,B1),TRUE)');
+    expect(german.read(typed, CellFormat.number), held);
+    expect(german.write(held, CellFormat.number), typed);
+    expect(english.write(held, CellFormat.number), '=${held.formula}');
+    expect(german.problemOf(typed, CellFormat.number), isNull);
+    expect(german.problemOf('1,5;2', CellFormat.number), isNull);
+    expect(german.problemOf('=1+', CellFormat.text), isNull);
+  });
+
+  test('an error shows as Excel has it in the language', () {
+    const missing = ErrorCell('#N/A');
+    expect(german.write(missing, CellFormat.number), '#NV');
+    expect(english.write(missing, CellFormat.number), '#N/A');
+    expect(
+      german.show(const ErrorCell('#DIV/0!'), CellFormat.number),
+      '#DIV/0!',
+    );
   });
 
   test('a number shows in the format chosen before the server has it', () {

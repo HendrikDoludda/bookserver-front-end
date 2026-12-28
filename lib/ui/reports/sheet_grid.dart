@@ -23,6 +23,7 @@ class SheetGrid extends StatefulWidget {
     required this.edits,
     required this.text,
     required this.selected,
+    required this.pointed,
     required this.onSelect,
     this.onResize,
   });
@@ -31,6 +32,9 @@ class SheetGrid extends StatefulWidget {
   final WorkbookEdits edits;
   final SheetText text;
   final ValueListenable<SheetSelection> selected;
+
+  /// The cells just put into the formula being typed.
+  final ValueListenable<Area?> pointed;
 
   /// Selects from the first place on to the second, the same for a single cell, row or column.
   /// Answers whether it could: something typed may have to be put right first.
@@ -307,7 +311,11 @@ class _SheetGridState extends State<SheetGrid> {
   Widget build(BuildContext context) {
     final layout = widget.layout;
     final (rows, columns) = (layout.rows, layout.columns);
-    final changes = Listenable.merge([widget.edits, widget.selected]);
+    final changes = Listenable.merge([
+      widget.edits,
+      widget.selected,
+      widget.pointed,
+    ]);
     return LayoutBuilder(
       builder: (context, room) {
         _room = room.biggest;
@@ -598,6 +606,7 @@ class _SheetGridState extends State<SheetGrid> {
       edits: widget.edits,
       text: widget.text,
       selected: widget.selected.value,
+      isPointed: widget.pointed.value?.contains(place) ?? false,
       blank: blank,
       onTap: () => _tapped(place, SelectionKind.cells),
     ),
@@ -699,6 +708,7 @@ class _CellView extends StatelessWidget {
     required this.edits,
     required this.text,
     required this.selected,
+    required this.isPointed,
     required this.blank,
     required this.onTap,
   });
@@ -707,6 +717,7 @@ class _CellView extends StatelessWidget {
   final WorkbookEdits edits;
   final SheetText text;
   final SheetSelection selected;
+  final bool isPointed;
   final bool blank;
   final VoidCallback onTap;
 
@@ -796,6 +807,8 @@ class _CellView extends StatelessWidget {
                 ? BoxDecoration(
                     border: Border.all(color: colors.primary, width: 2),
                   )
+                : isPointed
+                ? BoxDecoration(color: colors.tertiary.withValues(alpha: 0.25))
                 : isSelected
                 ? BoxDecoration(color: colors.primary.withValues(alpha: 0.15))
                 : null,

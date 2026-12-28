@@ -1,3 +1,4 @@
+import 'package:bookserver/data/formula_text.dart';
 import 'package:bookserver/data/workbook.dart';
 
 /// Turns what is typed into a cell into its value and back, in German or in English, the two
@@ -9,6 +10,8 @@ class SheetText {
     : german = language.split(RegExp('[-_]')).first == 'de';
 
   final bool german;
+
+  FormulaText get formulas => FormulaText(german: german);
 
   String get _yes => german ? 'WAHR' : 'TRUE';
   String get _no => german ? 'FALSCH' : 'FALSE';
@@ -30,7 +33,7 @@ class SheetText {
     }
     final plain = text.trim();
     if (plain.length > 1 && plain.startsWith('=')) {
-      return FormulaCell(plain.substring(1).trim());
+      return FormulaCell(formulas.toFile(plain.substring(1).trim()));
     }
     final upper = plain.toUpperCase();
     if (upper == 'TRUE' || upper == _yes) {
@@ -42,13 +45,19 @@ class SheetText {
     return _number(plain, format) ?? _date(plain) ?? TextCell(text);
   }
 
+  /// Why the formula [typed] into a cell of [format] isn't one yet; null for anything else.
+  FormulaProblem? problemOf(String typed, CellFormat format) =>
+      read(typed, format) is FormulaCell
+      ? formulas.problem(typed.trim().substring(1))
+      : null;
+
   /// [value] as it is typed into a cell of [format]: [read] makes it of this again.
   String write(CellValue value, CellFormat format) => switch (value) {
     TextCell(:final text) =>
       format == CellFormat.text || read(text, format) == value
           ? text
           : "'$text",
-    FormulaCell(:final formula) => '=$formula',
+    FormulaCell(:final formula) => '=${formulas.fromFile(formula)}',
     _ => show(value, format),
   };
 
@@ -63,7 +72,7 @@ class SheetText {
           : _digits(number),
     DateCell(:final date) => _written(date),
     BoolCell(:final value) => value ? _yes : _no,
-    ErrorCell(:final error) => error,
+    ErrorCell(:final error) => formulas.errorText(error),
   };
 
   /// [value] as the server will show it in [look]; null where only the server can tell: a number
@@ -251,55 +260,4 @@ class SheetText {
   }
 
   static String _two(int number) => '$number'.padLeft(2, '0');
-}
-
-/// What is wrong with a formula at first sight.
-enum FormulaProblem {
-  /// `;` between its parts, as Excel shows it in German.
-  semicolon,
-
-  /// A bracket or a quote stays open, or something is missing at its end.
-  open,
-}
-
-/// Looks [formula] through for what is quickly mistyped; the server checks the rest.
-FormulaProblem? formulaProblem(String formula) {
-  final brackets = <String>[];
-  String? quote;
-  for (final char in formula.split('')) {
-    if (quote != null) {
-      // A doubled quote inside a text closes it and opens it again: the same in the end.
-      quote = char == quote ? null : quote;
-      continue;
-    }
-    // Between square brackets stands the name of a table's column.
-    if (brackets.lastOrNull == '[' && char != '[' && char != ']') {
-      continue;
-    }
-    switch (char) {
-      case '"' || "'":
-        quote = char;
-      case '(' || '{' || '[':
-        brackets.add(char);
-      case ')' || '}' || ']':
-        final opened = switch (char) {
-          ')' => '(',
-          '}' => '{',
-          _ => '[',
-        };
-        if (brackets.lastOrNull != opened) {
-          return FormulaProblem.open;
-        }
-        brackets.removeLast();
-      // In a constant such as {1;2} it stands between rows.
-      case ';' when brackets.lastOrNull != '{':
-        return FormulaProblem.semicolon;
-    }
-  }
-  return quote != null ||
-          brackets.isNotEmpty ||
-          formula.isEmpty ||
-          RegExp(r'[-+*/^&=<>,]\s*$').hasMatch(formula)
-      ? FormulaProblem.open
-      : null;
 }

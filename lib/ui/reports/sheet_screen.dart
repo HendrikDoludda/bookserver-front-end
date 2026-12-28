@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/formula_text.dart';
 import 'package:bookserver/data/sheet_rules.dart';
 import 'package:bookserver/data/sheet_text.dart';
 import 'package:bookserver/data/workbook.dart';
@@ -9,6 +10,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/name_dialog.dart';
 import 'package:bookserver/ui/reports/document_frame.dart';
+import 'package:bookserver/ui/reports/formula_assist.dart';
 import 'package:bookserver/ui/reports/sheet_borders.dart';
 import 'package:bookserver/ui/reports/sheet_grid.dart';
 import 'package:bookserver/ui/reports/sheet_layout.dart';
@@ -36,6 +38,17 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   final _gridFocus = FocusNode();
   final _tabScroll = ScrollController();
   final _selected = ValueNotifier(SheetSelection((row: 1, column: 1)));
+
+  late final _assistant = FormulaAssistant(
+    line: _line,
+    focus: _lineFocus,
+    isTyped: () => _typed,
+  );
+
+  /// The cells just put into the formula being typed, and the line as that left it: until it
+  /// changes, the next ones take their place.
+  final _pointed = ValueNotifier<Area?>(null);
+  ({Place from, TextRange range, String text})? _pointing;
 
   /// Null until the workbook is open, as is [_layout].
   WorkbookEdits? _edits;
@@ -81,6 +94,8 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   void dispose() {
     _asking?.cancel();
     _edits?.dispose();
+    _assistant.dispose();
+    _pointed.dispose();
     _line.dispose();
     _lineFocus.dispose();
     _gridFocus.dispose();
@@ -196,6 +211,10 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
   }
 
   void _lineChanged() {
+    if (_pointing != null && _pointing!.text != _line.text) {
+      _pointing = null;
+      _pointed.value = null;
+    }
     if (_lineProblem != null) {
       setState(() => _lineProblem = null);
     }
@@ -219,11 +238,11 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
       return true;
     }
     final value = _text.read(_line.text, _format);
-    final problem = value is FormulaCell ? formulaProblem(value.formula) : null;
+    final problem = _text.problemOf(_line.text, _format);
     if (problem != null) {
       setState(
         () => _lineProblem = switch (problem) {
-          FormulaProblem.semicolon => 'reports.sheet_formula_semicolon',
+          FormulaProblem.separator => 'reports.sheet_formula_semicolon',
           FormulaProblem.open => 'reports.sheet_formula_open',
         },
       );
@@ -253,6 +272,48 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     }
     setState(_fillLine);
     _changed();
+    return true;
+  }
+
+  /// Puts the cells from [from] to [to] into the formula being typed; false when none belongs at
+  /// the cursor.
+  bool _point(Place from, Place to, SelectionKind kind) {
+    final (text, cursor) = (_line.text, _line.selection);
+    if (!_typed || !cursor.isValid || kind == SelectionKind.all) {
+      return false;
+    }
+    final last = _pointing;
+    final again =
+        last != null && cursor.isCollapsed && cursor.end == last.range.end;
+    if (!again &&
+        !_text.formulas.takesReference(text, cursor.start, cursor.end)) {
+      return false;
+    }
+    // With Shift the grid goes on from the cell being typed in.
+    final start = again && from == _active && from != to ? last.from : from;
+    var area = _selection(start, extent: to, kind: kind).area;
+    if (kind == SelectionKind.cells && _edits!.mergedAt(area.first) == area) {
+      area = Area(area.first, area.first);
+    }
+    final name = switch (kind) {
+      SelectionKind.rows => '${area.first.row}:${area.last.row}',
+      SelectionKind.columns =>
+        '${columnName(area.first.column)}:${columnName(area.last.column)}',
+      _ => '$area',
+    };
+    final range = again ? last.range : cursor;
+    final changed = text.replaceRange(range.start, range.end, name);
+    final end = range.start + name.length;
+    _pointing = (
+      from: start,
+      range: TextRange(start: range.start, end: end),
+      text: changed,
+    );
+    _pointed.value = area;
+    _line.value = TextEditingValue(
+      text: changed,
+      selection: TextSelection.collapsed(offset: end),
+    );
     return true;
   }
 
@@ -805,6 +866,9 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
     if (event is KeyUpEvent) {
       return KeyEventResult.ignored;
     }
+    if (_assistant.takesKey(event.logicalKey)) {
+      return KeyEventResult.handled;
+    }
     switch (event.logicalKey) {
       case LogicalKeyboardKey.tab:
         _next(right: HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
@@ -842,19 +906,27 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
               autofocus: true,
               onKeyEvent: (_, event) =>
                   _gridKey(event, canEdit: canChange, canType: canType),
-              child: SheetGrid(
-                layout: layout,
-                edits: edits,
-                text: _text,
-                selected: _selected,
-                onSelect: (from, to, kind) {
-                  final selects = _select(from, extent: to, kind: kind);
-                  if (selects) {
-                    _gridFocus.requestFocus();
-                  }
-                  return selects;
-                },
-                onResize: canChange ? _resize : null,
+              // A click on a cell leaves the line's cursor where the cell belongs.
+              child: TextFieldTapRegion(
+                child: SheetGrid(
+                  layout: layout,
+                  edits: edits,
+                  text: _text,
+                  selected: _selected,
+                  pointed: _pointed,
+                  onSelect: (from, to, kind) {
+                    if (canType && _point(from, to, kind)) {
+                      _lineFocus.requestFocus();
+                      return true;
+                    }
+                    final selects = _select(from, extent: to, kind: kind);
+                    if (selects) {
+                      _gridFocus.requestFocus();
+                    }
+                    return selects;
+                  },
+                  onResize: canChange ? _resize : null,
+                ),
               ),
             ),
           ),
@@ -929,51 +1001,58 @@ class _SheetScreenState extends DocumentScreenState<SheetScreen, Workbook> {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) => _lineKey(event),
-          child: TextField(
-            controller: _line,
-            focusNode: _lineFocus,
-            readOnly: !canType,
-            minLines: 1,
-            maxLines: 4,
-            // With a text's keyboard, not one for several lines, Enter goes on to the next cell.
-            keyboardType: TextInputType.text,
-            textInputAction: TextInputAction.next,
-            // Otherwise the first letter typed in the grid would be selected, and lost to the next.
-            selectAllOnFocus: false,
-            autocorrect: false,
-            enableSuggestions: false,
-            inputFormatters: [LengthLimitingTextInputFormatter(32767)],
-            decoration: InputDecoration(
-              labelText: context.t('reports.sheet_content', {
-                'cell': placeName(place),
-              }),
-              floatingLabelBehavior: FloatingLabelBehavior.always,
-              border: const OutlineInputBorder(),
-              isDense: true,
-              helperText: help == null ? null : context.t(help),
-              helperMaxLines: 3,
-              errorText: problem == null ? null : context.t(problem),
-              errorMaxLines: 3,
-              suffixIcon: !_typed
-                  ? null
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          tooltip: context.t('manage.cancel'),
-                          onPressed: _giveUp,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.check),
-                          tooltip: context.t('reports.sheet_accept'),
-                          onPressed: _enter,
-                        ),
-                      ],
-                    ),
+          child: FormulaAssist(
+            assistant: _assistant..german = _text.german,
+            child: TextField(
+              controller: _line,
+              focusNode: _lineFocus,
+              readOnly: !canType,
+              minLines: 1,
+              maxLines: 4,
+              // With a text's keyboard, not one for several lines, Enter goes on to the next cell.
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.next,
+              // Otherwise the first letter typed in the grid would be selected, and lost to the next.
+              selectAllOnFocus: false,
+              autocorrect: false,
+              enableSuggestions: false,
+              inputFormatters: [LengthLimitingTextInputFormatter(32767)],
+              decoration: InputDecoration(
+                labelText: context.t('reports.sheet_content', {
+                  'cell': placeName(place),
+                }),
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                border: const OutlineInputBorder(),
+                isDense: true,
+                helperText: help == null ? null : context.t(help),
+                helperMaxLines: 3,
+                errorText: problem == null ? null : context.t(problem),
+                errorMaxLines: 3,
+                suffixIcon: !_typed
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            tooltip: context.t('manage.cancel'),
+                            onPressed: _giveUp,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.check),
+                            tooltip: context.t('reports.sheet_accept'),
+                            onPressed: _enter,
+                          ),
+                        ],
+                      ),
+              ),
+              onTap: () => _fromGrid = false,
+              onEditingComplete: () {
+                if (!_assistant.takesEnter()) {
+                  _next(down: 1);
+                }
+              },
             ),
-            onTap: () => _fromGrid = false,
-            onEditingComplete: () => _next(down: 1),
           ),
         );
       },
