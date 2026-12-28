@@ -21,14 +21,14 @@ const _notTheApps = {
   'lib/ui/player/video_player_screen.dart': ['backgroundColor: Colors.black,'],
   // The shade that keeps the controls readable over any picture.
   'lib/ui/player/controls.dart': ['Color(0x99000000),', 'Color(0x00000000),'],
-  // A workbook's own colours, and what can be read on them.
-  'lib/ui/reports/sheet_grid.dart': [
+  // The colours offered for Office files, the same in every theme, a file's own, and what can be
+  // read on them.
+  'lib/ui/reports/office_colors.dart': [
+    'color: Color(argb),',
     'const _black = Color(0xFF000000);',
     'const _white = Color(0xFFFFFFFF);',
     'Color? colorInFile(int? argb) => argb == null ? null : Color(argb);',
   ],
-  // The colours offered for Office files, the same in every theme.
-  'lib/ui/reports/office_colors.dart': ['color: Color(argb),'],
   // A presentation's own colours, and a grey for what stands on its slides in their place.
   'lib/ui/reports/slide_view.dart': [
     'const _grey = Color(0xFF808080);',

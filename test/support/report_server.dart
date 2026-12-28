@@ -75,11 +75,28 @@ class _Report {
     'can_manage': canManage,
   };
 
+  /// The styles of every Word document here.
+  static const _styles = [
+    {'id': 'Normal', 'name': 'Normal', 'is_default': true, 'half_points': 22},
+    {
+      'id': 'Title',
+      'name': 'Title',
+      'next': 'Normal',
+      'alignment': 'center',
+      'bold': true,
+      'font': 'Georgia',
+      'half_points': 56,
+    },
+    {'id': 'H2', 'name': 'heading 2', 'heading': 2, 'next': 'Normal'},
+    {'id': 'Mine', 'name': 'My own', 'color': '#000000', 'half_points': 22},
+  ];
+
   Map<String, Object?> get document => {
     ...entry,
     'revision': contents,
     'read_only': readOnly,
     'blocks': blocks,
+    'styles': _styles,
   };
 
   Map<String, Object?> workbook(int sheet) => {

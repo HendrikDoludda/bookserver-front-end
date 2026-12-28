@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:bookserver/data/word_document.dart';
-import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/document_frame.dart';
-import 'package:bookserver/ui/reports/office_toolbar.dart';
+import 'package:bookserver/ui/reports/word_looks.dart';
 import 'package:bookserver/ui/reports/word_kept.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
+import 'package:bookserver/ui/reports/word_toolbar.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:fleather/fleather.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,13 +39,13 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
   Future<WordDocument> fetch() => widget.reports.document(widget.report.id);
 
   @override
-  void show(WordDocument document) => _edit(document.blocks);
+  void show(WordDocument document) => _edit(document.blocks, document.styles);
 
   /// Shows [blocks] in a new editor; the old one's undo steps no longer fit the document.
-  void _edit(List<WordBlock> blocks) {
+  void _edit(List<WordBlock> blocks, WordStyles styles) {
     unawaited(_edits?.cancel());
     final old = _editor;
-    final editor = _editor = WordController(blocks);
+    final editor = _editor = WordController(blocks, styles);
     _edits = editor.document.changes.listen((_) => markUnsaved(true));
     if (old != null) {
       final end = editor.document.length - 1;
@@ -61,7 +61,7 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
   @override
   Future<(WordDocument, VoidCallback)> store(WordDocument document) async {
     final editor = _editor!;
-    final blocks = fromEditor(editor.document);
+    final blocks = fromEditor(editor.document, editor.styles);
     final saved = await widget.reports.saveDocument(
       widget.report.id,
       basedOn: document.revision,
@@ -71,7 +71,10 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
       saved,
       () {
         if (!keepsAll(blocks, document.blocks)) {
-          _edit(renumbered(fromEditor(editor.document), blocks));
+          _edit(
+            renumbered(fromEditor(editor.document, editor.styles), blocks),
+            saved.styles,
+          );
         }
       },
     );
@@ -85,16 +88,9 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (canEdit) _toolbar(_editor!),
+      if (canEdit) WordToolbar(editor: _editor!, focus: _focus),
       Expanded(child: _text(context, _editor!, readOnly: !canEdit)),
     ],
-  );
-
-  Widget _toolbar(WordController editor) => OfficeToolbar(
-    editor: editor,
-    focus: _focus,
-    lists: true,
-    styles: _Styles(editor: editor, focus: _focus),
   );
 
   Widget _text(
@@ -103,58 +99,23 @@ class _WordScreenState extends DocumentScreenState<WordScreen, WordDocument> {
     required bool readOnly,
   }) => SafeArea(
     top: false,
-    child: FleatherEditor(
-      key: ObjectKey(editor),
-      controller: editor,
-      focusNode: _focus,
-      scrollController: _scroll,
-      readOnly: readOnly,
-      showCursor: !readOnly,
-      expands: true,
-      maxContentWidth: Widths.reading,
-      padding: const EdgeInsets.all(Spacing.medium),
-      embedBuilder: (context, node) => switch (keptIn(node.value)) {
-        final kept? => WordKeptView(kept: kept, inline: node.value.inline),
-        null => const SizedBox.shrink(),
-      },
+    child: WordLooks(
+      styles: editor.styles,
+      child: FleatherEditor(
+        key: ObjectKey(editor),
+        controller: editor,
+        focusNode: _focus,
+        scrollController: _scroll,
+        readOnly: readOnly,
+        showCursor: !readOnly,
+        expands: true,
+        maxContentWidth: Widths.reading,
+        padding: const EdgeInsets.all(Spacing.medium),
+        embedBuilder: (context, node) => switch (keptIn(node.value)) {
+          final kept? => WordKeptView(kept: kept, inline: node.value.inline),
+          null => const SizedBox.shrink(),
+        },
+      ),
     ),
   );
-}
-
-/// Chooses between plain text and the headings, for the selection of [editor].
-class _Styles extends StatelessWidget {
-  const _Styles({required this.editor, required this.focus});
-
-  final WordController editor;
-  final FocusNode focus;
-
-  @override
-  Widget build(BuildContext context) =>
-      ListenableBuilder(listenable: editor, builder: _build);
-
-  Widget _build(BuildContext context, Widget? _) {
-    String nameOf(int level) => level == 0
-        ? context.t('reports.word_text')
-        : context.t('reports.word_heading', {'level': level});
-    return PopupMenuButton<int>(
-      tooltip: context.t('reports.word_style'),
-      onSelected: (level) {
-        editor.setHeading(level == 0 ? null : level);
-        focus.requestFocus();
-      },
-      itemBuilder: (_) => [
-        for (var level = 0; level <= 6; level++)
-          PopupMenuItem(value: level, child: Text(nameOf(level))),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.small),
-        child: Row(
-          children: [
-            Text(nameOf(editor.heading ?? 0)),
-            const Icon(Icons.arrow_drop_down),
-          ],
-        ),
-      ),
-    );
-  }
 }

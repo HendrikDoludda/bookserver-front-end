@@ -1,6 +1,7 @@
 import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/office_colors.dart';
+import 'package:bookserver/ui/reports/office_toolbar.dart';
 import 'package:bookserver/ui/reports/sheet_borders.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,10 +38,6 @@ class SheetToolbar extends StatelessWidget {
   final void Function(BorderChoice choice, LineWidth width)? onBorders;
   final VoidCallback? onMerge;
   final VoidCallback? onRules;
-
-  static const _sizes = <double>[
-    8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, //
-  ];
 
   static const _formats = <(String, NumberLook)>[
     (
@@ -230,8 +227,6 @@ class SheetToolbar extends StatelessWidget {
 
   Widget _size(BuildContext context) {
     final now = look.size ?? defaultSize;
-    String written(double size) =>
-        size == size.roundToDouble() ? '${size.toInt()}' : '$size';
     return PopupMenuButton<double>(
       tooltip: context.t('reports.sheet_size'),
       enabled: onLook != null,
@@ -239,17 +234,17 @@ class SheetToolbar extends StatelessWidget {
         (look) => look.copyWith(size: () => size == defaultSize ? null : size),
       ),
       itemBuilder: (context) => [
-        for (final size in _sizes)
+        for (final size in officeSizes)
           CheckedPopupMenuItem(
             value: size,
             checked: size == now,
-            child: Text(written(size)),
+            child: Text(writtenSize(size)),
           ),
       ],
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Text(
-          written(now),
+          writtenSize(now),
           style: onLook == null
               ? TextStyle(color: Theme.of(context).disabledColor)
               : null,

@@ -112,6 +112,17 @@ void main() {
   });
 
   test('reads and saves a Word document', () async {
+    const look = {
+      'type': 'text',
+      'text': 'one',
+      'bold': true,
+      'italic': null,
+      'underline': false,
+      'color': '#00ff0a',
+      'highlight': 'none',
+      'font': 'Arial',
+      'half_points': 23,
+    };
     const document = {
       ...entry,
       'kind': 'word',
@@ -122,12 +133,29 @@ void main() {
           'type': 'paragraph',
           'heading': null,
           'list': {'kind': 'number', 'level': 2},
+          'style': 'Sub',
+          'alignment': 'justify',
           'spans': [
-            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+            look,
             {'type': 'kept', 'kept': 0, 'kind': 'link', 'text': 'there'},
           ],
         },
         {'type': 'kept', 'kept': 1, 'kind': 'table', 'text': 'cell'},
+      ],
+      'styles': [
+        {
+          'id': 'Sub',
+          'name': 'Subtitle',
+          'is_default': false,
+          'heading': null,
+          'list': null,
+          'next': 'Normal',
+          'alignment': 'center',
+          'bold': true,
+          'italic': null,
+          'color': '#595959',
+          'half_points': 28,
+        },
       ],
     };
     final (read, reading) = await asked(
@@ -143,10 +171,32 @@ void main() {
     expect(read.blocks, const [
       WordParagraph(
         list: (numbered: true, level: 2),
-        spans: [WordText('one', bold: true), WordKept(0)],
+        style: 'Sub',
+        align: WordAlign.justify,
+        spans: [
+          WordText(
+            'one',
+            bold: true,
+            underline: false,
+            color: 0xFF00FF0A,
+            highlight: WordLook.plain,
+            font: 'Arial',
+            halfPoints: 23,
+          ),
+          WordKept(0),
+        ],
       ),
       WordKept(1),
     ]);
+    final style = read.styles.of('Sub');
+    expect(
+      (style.name, style.next, style.align, style.isDefault),
+      ('Subtitle', 'Normal', WordAlign.center, false),
+    );
+    expect(
+      style.look,
+      const WordLook(bold: true, color: 0xFF595959, halfPoints: 28),
+    );
     final table = read.blocks.last as WordKept;
     expect((table.kind, table.text), ('table', 'cell'));
 
@@ -166,13 +216,16 @@ void main() {
           'type': 'paragraph',
           'heading': null,
           'list': {'kind': 'number', 'level': 2},
+          'style': 'Sub',
+          'alignment': 'justify',
           'spans': [
-            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+            look,
             {'type': 'kept', 'kept': 0},
           ],
         },
         {'type': 'kept', 'kept': 1},
       ],
+      'looks': true,
     });
   });
 

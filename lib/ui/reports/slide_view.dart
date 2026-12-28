@@ -413,8 +413,8 @@ class _TextView extends StatelessWidget {
             WordText(:final text, :final bold, :final italic) => TextSpan(
               text: text,
               style: _styleOf(paragraph, look).copyWith(
-                fontWeight: bold ? FontWeight.bold : null,
-                fontStyle: italic ? FontStyle.italic : null,
+                fontWeight: bold ?? false ? FontWeight.bold : null,
+                fontStyle: italic ?? false ? FontStyle.italic : null,
               ),
             ),
             WordKept(:final kind, :final text) => TextSpan(

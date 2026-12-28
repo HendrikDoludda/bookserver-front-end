@@ -6,7 +6,6 @@ import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/data/workbook_edits.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/reports/office_colors.dart';
-import 'package:bookserver/ui/reports/sheet_grid.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';

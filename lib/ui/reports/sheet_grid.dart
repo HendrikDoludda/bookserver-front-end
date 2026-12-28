@@ -5,6 +5,7 @@ import 'package:bookserver/data/sheet_text.dart';
 import 'package:bookserver/data/workbook.dart';
 import 'package:bookserver/data/workbook_edits.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/reports/office_colors.dart';
 import 'package:bookserver/ui/reports/sheet_borders.dart';
 import 'package:bookserver/ui/reports/sheet_layout.dart';
 import 'package:bookserver/ui/reports/sheet_selection.dart';
@@ -899,25 +900,4 @@ class _LinesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinesPainter old) => true;
-}
-
-const _black = Color(0xFF000000);
-const _white = Color(0xFFFFFFFF);
-
-/// The colour a file has as [argb].
-Color? colorInFile(int? argb) => argb == null ? null : Color(argb);
-
-/// The colour for a text on [background]: the one [wanted] if it can be read there, else the
-/// [usual], else black or white. A file's colours were chosen for white paper, not for dark mode.
-Color readableOn(Color background, {Color? wanted, Color? usual}) {
-  final behind = background.computeLuminance();
-  double contrast(Color color) {
-    final own = color.computeLuminance();
-    return (max(own, behind) + 0.05) / (min(own, behind) + 0.05);
-  }
-
-  if (wanted != null && contrast(wanted) >= 3) {
-    return wanted;
-  }
-  return usual ?? (contrast(_black) >= contrast(_white) ? _black : _white);
 }

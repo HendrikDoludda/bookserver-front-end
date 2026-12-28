@@ -19,6 +19,7 @@ RUN flutter config --no-analytics --no-cli-animations && flutter precache --linu
 WORKDIR /app
 # The packages first, so a change to the app's code reuses this layer.
 COPY pubspec.yaml pubspec.lock ./
+COPY third_party third_party
 RUN flutter pub get
 COPY . .
 RUN flutter build linux --release

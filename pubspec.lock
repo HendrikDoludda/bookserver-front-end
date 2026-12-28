@@ -276,10 +276,9 @@ packages:
   fleather:
     dependency: "direct main"
     description:
-      name: fleather
-      sha256: "0226c9d4bc0d57a0abc60a7b6a2ab007efed6f5d4b19d8735c44d2d53b031cff"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/fleather"
+      relative: true
+    source: path
     version: "1.28.0"
   flutter:
     dependency: "direct main"
@@ -654,12 +653,11 @@ packages:
     source: hosted
     version: "4.1.0"
   parchment:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: parchment
-      sha256: "1af4dd4a39034452aecabac2baf4cb2a5248fc4467b6ba48cd5e11e533e00875"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/parchment"
+      relative: true
+    source: path
     version: "1.27.0"
   parchment_delta:
     dependency: transitive

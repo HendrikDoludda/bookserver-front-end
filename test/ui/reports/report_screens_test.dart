@@ -848,9 +848,11 @@ void main() {
       'type': 'paragraph',
       'heading': null,
       'list': null,
+      'style': null,
+      'alignment': null,
       'spans': [
         if (text.isNotEmpty)
-          {'type': 'text', 'text': text, 'bold': false, 'italic': false},
+          {'type': 'text', 'text': text, 'bold': null, 'italic': null},
       ],
     };
     const table = {'type': 'kept', 'kept': 0, 'kind': 'table', 'text': 'cell'};
@@ -939,6 +941,7 @@ void main() {
       await press('reports.word_style');
       await tester.tap(
         find.text(english.text('reports.word_heading', {'level': 2})),
+        warnIfMissed: false,
       );
       await finishTransition(tester);
       editor(tester).updateSelection(const TextSelection.collapsed(offset: 5));
@@ -953,8 +956,10 @@ void main() {
           'type': 'paragraph',
           'heading': 2,
           'list': null,
+          'style': 'H2',
+          'alignment': null,
           'spans': [
-            {'type': 'text', 'text': 'one', 'bold': true, 'italic': false},
+            {'type': 'text', 'text': 'one', 'bold': true, 'italic': null},
           ],
         },
         {
@@ -962,6 +967,109 @@ void main() {
           'list': {'kind': 'number', 'level': 1},
         },
       ]);
+      await end(tester);
+    });
+
+    testWidgets('gets colours, a font, a size, a style and an alignment', (
+      tester,
+    ) async {
+      reports.addWord('Letter', [says('one')]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+      editor(tester)
+          .updateSelection(const TextSelection(baseOffset: 0, extentOffset: 3));
+      await tester.pump();
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        // A menu's text is found, its row takes the tap.
+        await tester.tap(finder, warnIfMissed: false);
+        await finishTransition(tester);
+      }
+
+      Future<void> choose(String menu, Finder choice) async {
+        await tap(find.byTooltip(english.text(menu)));
+        await tap(choice);
+      }
+
+      Finder color(String key) => find.byTooltip(english.text(key));
+      await choose(
+        'reports.word_style',
+        find.text(english.text('reports.word_title')),
+      );
+      expect(find.text('Georgia'), findsOneWidget, reason: "the style's");
+      expect(find.text('28'), findsOneWidget);
+      await choose('reports.word_font', find.text('Arial'));
+      await choose('reports.sheet_size', find.text('12'));
+      await choose('reports.sheet_color', color('reports.color_red'));
+      await choose('reports.word_highlight', color('reports.color_yellow'));
+      await tap(find.byTooltip(english.text('reports.sheet_underline')));
+      await tap(find.byTooltip(english.text('reports.sheet_strikethrough')));
+      await tap(find.byTooltip(english.text('reports.word_bold')));
+      await tap(find.byTooltip(english.text('reports.word_align_justify')));
+      await tapText(tester, english.text('reports.save'));
+      await until(tester, () => shows('reports.saved'));
+
+      expect(reports.saves.single['looks'], true);
+      expect(reports.saves.single['blocks'], [
+        {
+          'type': 'paragraph',
+          'heading': null,
+          'list': null,
+          'style': 'Title',
+          'alignment': 'justify',
+          'spans': [
+            {
+              'type': 'text',
+              'text': 'one',
+              'bold': false,
+              'italic': null,
+              'underline': true,
+              'strikethrough': true,
+              'color': '#ff0000',
+              'highlight': '#ffff00',
+              'font': 'Arial',
+              'half_points': 24,
+            },
+          ],
+        },
+      ]);
+      await end(tester);
+    });
+
+    testWidgets('shows a style of its own by name, and its looks', (
+      tester,
+    ) async {
+      reports.addWord('Letter', [
+        {...says('title'), 'style': 'Title'},
+        {
+          ...says('plain '),
+          'style': 'Mine',
+          'spans': [
+            {'type': 'text', 'text': 'plain '},
+            {'type': 'text', 'text': 'big', 'half_points': 96},
+          ],
+        },
+      ]);
+      await start(tester);
+      await openWord(tester, 'Letter');
+
+      RichText line(String text) => tester.widget(
+        find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == text,
+        ),
+      );
+      final title = line('title');
+      expect(title.textAlign, TextAlign.center);
+      expect(title.text.style!.fontFamily, 'Georgia');
+      expect(title.text.style!.fontWeight, FontWeight.bold);
+      expect(title.text.style!.fontSize, closeTo(28 * 96 / 72, 0.01));
+      final height = tester.getSize(find.byWidget(line('plain big'))).height;
+      expect(height, greaterThanOrEqualTo(48 * 96 / 72));
+
+      editor(tester).updateSelection(const TextSelection.collapsed(offset: 8));
+      await tester.pump();
+      expect(find.text('My own'), findsOneWidget);
       await end(tester);
     });
 

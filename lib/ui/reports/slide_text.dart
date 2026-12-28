@@ -1,4 +1,5 @@
 import 'package:bookserver/data/presentation.dart';
+import 'package:bookserver/data/word_document.dart';
 import 'package:bookserver/ui/reports/word_text.dart';
 import 'package:fleather/fleather.dart';
 
@@ -7,7 +8,17 @@ import 'package:fleather/fleather.dart';
 ParchmentDocument _toEditor(List<SlideParagraph> paragraphs) {
   final delta = Delta();
   for (final SlideParagraph(:level, :spans) in paragraphs) {
-    insertSpans(delta, spans);
+    insertSpans(delta, [
+      for (final span in spans)
+        switch (span) {
+          WordText(:final text, :final bold, :final italic) => WordText(
+            text,
+            bold: bold ?? false ? true : null,
+            italic: italic ?? false ? true : null,
+          ),
+          WordKept() => span,
+        },
+    ]);
     delta.insert(
       '\n',
       level > 0 ? {ParchmentAttribute.indent.key: level} : null,

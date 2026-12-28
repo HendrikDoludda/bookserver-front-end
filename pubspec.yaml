@@ -77,6 +77,13 @@ dev_dependencies:
   plugin_platform_interface: ^2.1.8
   wakelock_plus_platform_interface: ^1.7.0
 
+# Changed copies; third_party/CHANGES.md lists what is different.
+dependency_overrides:
+  fleather:
+    path: third_party/fleather
+  parchment:
+    path: third_party/parchment
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

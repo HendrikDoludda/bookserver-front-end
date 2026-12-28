@@ -425,20 +425,28 @@ class SlideParagraph {
 
   static const deepestLevel = 8;
 
+  /// Bold and italic are a text's only looks here, on or off.
   static List<WordSpan> _tidied(Iterable<WordSpan> spans) {
     final joined = <WordSpan>[];
     for (final span in spans) {
-      switch ((joined.lastOrNull, span)) {
-        case (_, WordText(text: '')):
-          break;
-        case (
-              final WordText last,
-              WordText(:final text, :final bold, :final italic),
-            )
-            when last.bold == bold && last.italic == italic:
-          joined.last = WordText(last.text + text, bold: bold, italic: italic);
-        case _:
-          joined.add(span);
+      if (span is! WordText) {
+        joined.add(span);
+        continue;
+      }
+      if (span.text.isEmpty) {
+        continue;
+      }
+      final bold = span.bold ?? false;
+      final italic = span.italic ?? false;
+      final last = joined.lastOrNull;
+      if (last is WordText && last.bold == bold && last.italic == italic) {
+        joined.last = WordText(
+          last.text + span.text,
+          bold: bold,
+          italic: italic,
+        );
+      } else {
+        joined.add(WordText(span.text, bold: bold, italic: italic));
       }
     }
     return joined;

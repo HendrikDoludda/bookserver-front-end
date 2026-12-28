@@ -1,0 +1,16 @@
+name: parchment
+description: Platform-agnostic rich text document model based on Delta format and used in Fleather editor.
+version: 1.27.0
+homepage: https://fleather-editor.github.io
+repository: https://github.com/fleather-editor/fleather
+issue_tracker: https://github.com/fleather-editor/fleather/issues
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+
+dependencies:
+  collection: ^1.19.1
+  parchment_delta: ^1.0.0
+  html: ^0.15.6
+  meta: ^1.17.0
+publish_to: none

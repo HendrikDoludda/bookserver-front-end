@@ -8,6 +8,7 @@ class WordDocument implements OfficeDocument {
     required this.revision,
     required this.readOnly,
     required this.blocks,
+    required this.styles,
   });
 
   @override
@@ -16,6 +17,7 @@ class WordDocument implements OfficeDocument {
   @override
   final DocumentReadOnly? readOnly;
   final List<WordBlock> blocks;
+  final WordStyles styles;
 
   static WordDocument fromJson(Object? json) => switch (json) {
     {'revision': final int revision, 'blocks': final List<Object?> blocks} =>
@@ -24,10 +26,182 @@ class WordDocument implements OfficeDocument {
         revision: revision,
         readOnly: DocumentReadOnly.fromJson(json['read_only']),
         blocks: [for (final block in blocks) WordBlock.fromJson(block)],
+        styles: WordStyles([
+          for (final style in json['styles'] as List<Object?>? ?? const [])
+            WordStyle.fromJson(style),
+        ]),
       ),
     _ => throw const FormatException('Not a Word document.'),
   };
 }
+
+/// How text looks; null where that is left to its style.
+@immutable
+class WordLook {
+  const WordLook({
+    this.bold,
+    this.italic,
+    this.underline,
+    this.strikethrough,
+    this.color,
+    this.highlight,
+    this.font,
+    this.halfPoints,
+  });
+
+  final bool? bold;
+  final bool? italic;
+  final bool? underline;
+  final bool? strikethrough;
+
+  /// Opaque ARGB, or [plain].
+  final int? color;
+  final int? highlight;
+  final String? font;
+
+  /// The size as Word counts it: 22 for 11 points.
+  final int? halfPoints;
+
+  /// The colour of text that has none, whatever its style says.
+  static const plain = 0;
+
+  WordLook.fromJson(Map<Object?, Object?> json)
+    : this(
+        bold: json['bold'] as bool?,
+        italic: json['italic'] as bool?,
+        underline: json['underline'] as bool?,
+        strikethrough: json['strikethrough'] as bool?,
+        color: _colorOf(json['color']),
+        highlight: _colorOf(json['highlight']),
+        font: json['font'] as String?,
+        halfPoints: json['half_points'] as int?,
+      );
+
+  static int? _colorOf(Object? json) => switch (json) {
+    'none' => plain,
+    final String hex => 0xFF000000 | int.parse(hex.substring(1), radix: 16),
+    _ => null,
+  };
+
+  static String _written(int color) => color == plain
+      ? 'none'
+      : '#${(color & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+  Map<String, Object?> get _json => {
+    'bold': bold,
+    'italic': italic,
+    'underline': ?underline,
+    'strikethrough': ?strikethrough,
+    if (color case final color?) 'color': _written(color),
+    if (highlight case final highlight?) 'highlight': _written(highlight),
+    'font': ?font,
+    'half_points': ?halfPoints,
+  };
+
+  /// It with what it leaves open as [under] has it.
+  WordLook over(WordLook under) => WordLook(
+    bold: bold ?? under.bold,
+    italic: italic ?? under.italic,
+    underline: underline ?? under.underline,
+    strikethrough: strikethrough ?? under.strikethrough,
+    color: color ?? under.color,
+    highlight: highlight ?? under.highlight,
+    font: font ?? under.font,
+    halfPoints: halfPoints ?? under.halfPoints,
+  );
+
+  List<Object?> get _all => [
+    bold,
+    italic,
+    underline,
+    strikethrough,
+    color,
+    highlight,
+    font,
+    halfPoints,
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is WordLook &&
+      other.runtimeType == runtimeType &&
+      listEquals(other._all, _all);
+
+  @override
+  int get hashCode => Object.hashAll(_all);
+}
+
+enum WordAlign { left, center, right, justify }
+
+/// A style paragraphs can have, with all it makes of them.
+class WordStyle {
+  const WordStyle({
+    required this.id,
+    required this.name,
+    this.isDefault = false,
+    this.heading,
+    this.list,
+    this.next,
+    this.align,
+    this.look = const WordLook(),
+  });
+
+  final String id;
+
+  /// As the file has it: `heading 1` in every language.
+  final String name;
+
+  /// Whether paragraphs that name no style have this one.
+  final bool isDefault;
+
+  /// 1 to 6.
+  final int? heading;
+  final WordList? list;
+
+  /// The style of the paragraph Enter begins after one of this; null for the same again.
+  final String? next;
+  final WordAlign? align;
+  final WordLook look;
+
+  static WordStyle fromJson(Object? json) => switch (json) {
+    {'id': final String id, 'name': final String name} => WordStyle(
+      id: id,
+      name: name,
+      isDefault: json['is_default'] == true,
+      heading: json['heading'] as int?,
+      list: _listOf(json['list']),
+      next: json['next'] as String?,
+      align: _alignOf(json['alignment']),
+      look: WordLook.fromJson(json),
+    ),
+    _ => throw const FormatException('Not a style of a Word document.'),
+  };
+}
+
+/// The styles of a document, in the order they are offered.
+class WordStyles {
+  const WordStyles(this.all);
+
+  final List<WordStyle> all;
+
+  static const _none = WordStyle(id: '', name: 'Normal', isDefault: true);
+
+  /// The style [id]; the default one for null, or if there is no such style.
+  WordStyle of(String? id) =>
+      all.where((style) => style.id == id).firstOrNull ??
+      all.where((style) => style.isDefault).firstOrNull ??
+      _none;
+}
+
+WordList? _listOf(Object? json) => switch (json) {
+  {'kind': final String kind, 'level': final int level} => (
+    numbered: kind == 'number',
+    level: level,
+  ),
+  _ => null,
+};
+
+WordAlign? _alignOf(Object? json) => WordAlign.values.asNameMap()[json];
 
 /// A paragraph, or a [WordKept] that stands between paragraphs, such as a table.
 @immutable
@@ -40,13 +214,9 @@ sealed class WordBlock {
     {'type': 'kept'} => WordKept.fromJson(json),
     {'type': 'paragraph', 'spans': final List<Object?> spans} => WordParagraph(
       heading: json['heading'] as int?,
-      list: switch (json['list']) {
-        {'kind': final String kind, 'level': final int level} => (
-          numbered: kind == 'number',
-          level: level,
-        ),
-        _ => null,
-      },
+      list: _listOf(json['list']),
+      style: json['style'] as String?,
+      align: _alignOf(json['alignment']),
       spans: [for (final span in spans) WordSpan.fromJson(span)],
     ),
     _ => throw const FormatException('Not a block of a Word document.'),
@@ -57,12 +227,32 @@ sealed class WordBlock {
 typedef WordList = ({bool numbered, int level});
 
 final class WordParagraph extends WordBlock {
-  const WordParagraph({this.heading, this.list, this.spans = const []});
+  const WordParagraph({
+    this.heading,
+    this.list,
+    this.style,
+    this.align,
+    this.spans = const [],
+  });
 
-  /// 1 to 6.
+  /// 1 to 6, as its style says.
   final int? heading;
   final WordList? list;
+
+  /// Its style's id; null for the default one.
+  final String? style;
+
+  /// Null where that is left to its style.
+  final WordAlign? align;
   final List<WordSpan> spans;
+
+  WordParagraph withSpans(List<WordSpan> spans) => WordParagraph(
+    heading: heading,
+    list: list,
+    style: style,
+    align: align,
+    spans: spans,
+  );
 
   @override
   Map<String, Object?> toJson() => {
@@ -75,6 +265,8 @@ final class WordParagraph extends WordBlock {
       },
       null => null,
     },
+    'style': style,
+    'alignment': align?.name,
     'spans': [for (final span in spans) span.toJson()],
   };
 
@@ -83,10 +275,13 @@ final class WordParagraph extends WordBlock {
       other is WordParagraph &&
       other.heading == heading &&
       other.list == list &&
+      other.style == style &&
+      other.align == align &&
       listEquals(other.spans, spans);
 
   @override
-  int get hashCode => Object.hash(heading, list, Object.hashAll(spans));
+  int get hashCode =>
+      Object.hash(heading, list, style, align, Object.hashAll(spans));
 }
 
 /// A piece of a paragraph.
@@ -96,39 +291,51 @@ sealed class WordSpan {
 
   static WordSpan fromJson(Object? json) => switch (json) {
     {'type': 'kept'} => WordKept.fromJson(json),
-    {'type': 'text', 'text': final String text} => WordText(
+    {'type': 'text', 'text': final String text} => WordText.of(
       text,
-      bold: json['bold'] == true,
-      italic: json['italic'] == true,
+      WordLook.fromJson(json),
     ),
     _ => throw const FormatException('Not a piece of a paragraph.'),
   };
 }
 
-final class WordText implements WordSpan {
-  const WordText(this.text, {this.bold = false, this.italic = false});
+final class WordText extends WordLook implements WordSpan {
+  const WordText(
+    this.text, {
+    super.bold,
+    super.italic,
+    super.underline,
+    super.strikethrough,
+    super.color,
+    super.highlight,
+    super.font,
+    super.halfPoints,
+  });
+
+  WordText.of(String text, WordLook look)
+    : this(
+        text,
+        bold: look.bold,
+        italic: look.italic,
+        underline: look.underline,
+        strikethrough: look.strikethrough,
+        color: look.color,
+        highlight: look.highlight,
+        font: look.font,
+        halfPoints: look.halfPoints,
+      );
 
   final String text;
-  final bool bold;
-  final bool italic;
 
   @override
-  Map<String, Object?> toJson() => {
-    'type': 'text',
-    'text': text,
-    'bold': bold,
-    'italic': italic,
-  };
+  Map<String, Object?> toJson() => {'type': 'text', 'text': text, ..._json};
 
   @override
   bool operator ==(Object other) =>
-      other is WordText &&
-      other.text == text &&
-      other.bold == bold &&
-      other.italic == italic;
+      other is WordText && other.text == text && super == other;
 
   @override
-  int get hashCode => Object.hash(text, bold, italic);
+  int get hashCode => Object.hash(text, super.hashCode);
 }
 
 /// Something of the document that is shown but not edited: the server keeps it, and knows it by

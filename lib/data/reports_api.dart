@@ -311,6 +311,8 @@ class ReportsApi {
       body: {
         'based_on': basedOn,
         'blocks': [for (final block in blocks) block.toJson()],
+        // Says that they hold every look, so what they leave out is taken away.
+        'looks': true,
       },
       bearer: sessionToken,
     ),
