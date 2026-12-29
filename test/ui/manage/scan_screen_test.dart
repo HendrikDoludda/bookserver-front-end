@@ -207,6 +207,7 @@ void main() {
               hashMs: 845000,
               detailsMs: 120440,
               storeMs: 9000,
+              threads: 4,
               bytesHashed: 312000000000,
               slowest: [
                 slowBookJson(
@@ -249,6 +250,13 @@ void main() {
       expect(
         inCard(
           'manage.scan_last',
+          english.text('manage.scan_threads', {'count': '4'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        inCard(
+          'manage.scan_last',
           english.text('manage.scan_bytes_hashed', {'size': '312 GB'}),
         ),
         findsOneWidget,
@@ -267,6 +275,25 @@ void main() {
       );
     },
   );
+
+  testWidgets('a scan read by one thread says nothing of threads', (
+    tester,
+  ) async {
+    await openScans(
+      tester,
+      ManageServer(
+        scanStatus: scanStatusJson(
+          last: finishedScanJson(measures: scanMeasuresJson(walkMs: 1200)),
+        ),
+      ),
+    );
+
+    expect(
+      inCard('manage.scan_last', english.text('manage.scan_steps')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('threads'), findsNothing);
+  });
 
   testWidgets('a server that never scanned says only that nothing runs', (
     tester,

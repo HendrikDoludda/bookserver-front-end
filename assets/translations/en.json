@@ -577,6 +577,7 @@
     "scan_step_store": "Saving to the catalog",
     "scan_step_walk": "Looking for files",
     "scan_steps": "Time per step",
+    "scan_threads": "Read by {count} threads at once",
     "scan_took": "Took {time}",
     "scan_trigger_directory_added": "A folder was added",
     "scan_trigger_request": "An admin asked for it",

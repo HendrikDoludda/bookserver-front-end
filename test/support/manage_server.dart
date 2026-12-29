@@ -1149,6 +1149,7 @@ Map<String, Object?> scanMeasuresJson({
   int hashMs = 0,
   int detailsMs = 0,
   int storeMs = 0,
+  int threads = 1,
   int bytesHashed = 0,
   List<Map<String, Object?>> slowest = const [],
 }) => {
@@ -1156,6 +1157,7 @@ Map<String, Object?> scanMeasuresJson({
   'hash_ms': hashMs,
   'details_ms': detailsMs,
   'store_ms': storeMs,
+  'threads': threads,
   'bytes_hashed': bytesHashed,
   'slowest': slowest,
 };

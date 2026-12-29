@@ -127,6 +127,7 @@ class ScanMeasures {
     required this.hash,
     required this.details,
     required this.store,
+    required this.threads,
     required this.bytesHashed,
     required this.slowest,
   });
@@ -142,6 +143,9 @@ class ScanMeasures {
 
   /// Looking the books up in the catalog and writing it.
   final Duration store;
+
+  /// How many threads read at once; the steps' times are summed over them.
+  final int threads;
 
   final int bytesHashed;
 
@@ -333,6 +337,7 @@ class ScanApi {
       'hash_ms': final int hash,
       'details_ms': final int details,
       'store_ms': final int store,
+      'threads': final int threads,
       'bytes_hashed': final int bytesHashed,
       'slowest': final List<Object?> slowest,
     } =>
@@ -341,6 +346,7 @@ class ScanApi {
         hash: Duration(milliseconds: hash),
         details: Duration(milliseconds: details),
         store: Duration(milliseconds: store),
+        threads: threads,
         bytesHashed: bytesHashed,
         slowest: [for (final book in slowest) _slowBook(book)],
       ),

@@ -39,6 +39,7 @@ void main() {
     'hash_ms': 845000,
     'details_ms': 120400,
     'store_ms': 9000,
+    'threads': 4,
     'bytes_hashed': 312000000000,
     'slowest': [
       {
@@ -200,6 +201,7 @@ void main() {
         Duration(seconds: 9),
       ],
     );
+    expect(measured.threads, 4);
     expect(measured.bytesHashed, 312000000000);
     expect(
       [

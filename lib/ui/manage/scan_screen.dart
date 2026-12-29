@@ -385,6 +385,12 @@ class _Measures extends StatelessWidget {
           ('manage.scan_step_details', _seconds(context, measures.details)),
           ('manage.scan_step_store', _seconds(context, measures.store)),
         ]),
+        if (measures.threads > 1)
+          Text(
+            context.t('manage.scan_threads', {
+              'count': context.number(measures.threads),
+            }),
+          ),
         Text(
           context.t('manage.scan_bytes_hashed', {
             'size': sizeText(context, measures.bytesHashed),
