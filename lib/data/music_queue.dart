@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_items.dart';
+import 'package:bookserver/data/music_source.dart';
 
 /// What a queue does at a track's end: plays on and stops after the last, starts over after the
 /// last, or plays the same track again.
@@ -9,19 +10,26 @@ enum QueueRepeat { off, all, one }
 /// One place in a queue. A track may be in a queue more than once, each time its own entry,
 /// which tells it apart by identity.
 class QueueEntry {
-  QueueEntry(this.track);
+  QueueEntry(this.track, this.source);
 
-  final MusicTrack track;
+  final Track track;
+
+  /// The server [track] is on.
+  final MusicSource source;
 }
 
 /// The tracks the player plays one after another: an album, a playlist or tracks added one by
 /// one, in the order given or shuffled, with the one playing and what comes after it. It only
-/// keeps the order; the player plays it.
+/// keeps the order; the player plays it. Its tracks may be on different servers.
 class MusicQueue {
-  /// [tracks] in their order, from the one at [start].
-  MusicQueue(Iterable<MusicTrack> tracks, {int start = 0, math.Random? random})
-    : _random = random ?? math.Random() {
-    _given.addAll([for (final track in tracks) QueueEntry(track)]);
+  /// [tracks], on the server [from], in their order, from the one at [start].
+  MusicQueue(
+    Iterable<Track> tracks, {
+    required MusicSource from,
+    int start = 0,
+    math.Random? random,
+  }) : _random = random ?? math.Random() {
+    _given.addAll([for (final track in tracks) QueueEntry(track, from)]);
     if (_given.isEmpty) {
       throw ArgumentError.value(tracks, 'tracks', 'A queue holds a track.');
     }
@@ -94,18 +102,19 @@ class MusicQueue {
     _shuffled = on;
   }
 
-  /// Puts [tracks] right after the one playing, in their order — shuffled or not.
-  void playNext(Iterable<MusicTrack> tracks) {
-    final added = [for (final track in tracks) QueueEntry(track)];
+  /// Puts [tracks], on the server [from], right after the one playing, in their order — shuffled
+  /// or not.
+  void playNext(Iterable<Track> tracks, {required MusicSource from}) {
+    final added = [for (final track in tracks) QueueEntry(track, from)];
     final playing = current;
     _order.insertAll(_index + 1, added);
     final at = _given.indexWhere((entry) => identical(entry, playing));
     _given.insertAll(at + 1, added);
   }
 
-  /// Puts [tracks] at the queue's end, in their order.
-  void add(Iterable<MusicTrack> tracks) {
-    final added = [for (final track in tracks) QueueEntry(track)];
+  /// Puts [tracks], on the server [from], at the queue's end, in their order.
+  void add(Iterable<Track> tracks, {required MusicSource from}) {
+    final added = [for (final track in tracks) QueueEntry(track, from)];
     _order.addAll(added);
     _given.addAll(added);
   }

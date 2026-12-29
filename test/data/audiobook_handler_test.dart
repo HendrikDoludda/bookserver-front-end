@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_handler.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -445,7 +446,7 @@ void main() {
         'cover; a track of the same album keeps the cover, one of an album without any shows '
         'none', () async {
       await start();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       await handler.coversSaved;
 
       final first = handler.mediaItem.value!;
@@ -480,7 +481,7 @@ void main() {
     test('the controls are Previous, play or pause and Next, all three in the compact '
         'notification; Next and Previous go by tracks', () async {
       await start();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
 
       expect(state().controls, [
         MediaControl.skipToPrevious,
@@ -495,7 +496,7 @@ void main() {
       expect(engine.calls, ['seek 1/0']);
       await handler.skipToPrevious();
       expect(engine.calls.last, 'seek 0/0');
-      expect(player.track?.id, 1);
+      expect(player.track?.key, '1');
     });
   });
 }

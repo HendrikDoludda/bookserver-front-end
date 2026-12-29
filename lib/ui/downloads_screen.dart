@@ -17,11 +17,12 @@ import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/album_screen.dart';
 import 'package:bookserver/ui/music/music_names.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/music/playlist_screen.dart';
 import 'package:bookserver/ui/music/playlists_screen.dart';
-import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/shortcuts.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -149,27 +150,26 @@ class DownloadsScreen extends StatelessWidget {
 
   Widget _albumCard(BuildContext context, StoredMusicList list) {
     final album = list.album!;
+    final place = MusicPlace.bookServer(
+      session: session,
+      catalogs: catalogs,
+      account: account,
+      downloads: downloads,
+      audiobooks: audiobooks,
+      mediaServers: mediaServers,
+    );
     return Builder(
       builder: (cardContext) => CoverCard(
         cover: AlbumCover(
-          session: session,
-          albumId: album.id,
+          source: place.source,
+          albumKey: album.key,
           hasCover: list.hasCover,
-          downloads: downloads,
         ),
         name: album.title,
         detail: albumArtistName(context, album),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => AlbumScreen(
-              session: session,
-              catalogs: catalogs,
-              account: account,
-              downloads: downloads,
-              audiobooks: audiobooks,
-              mediaServers: mediaServers,
-              album: album,
-            ),
+            builder: (_) => AlbumScreen(place: place, album: album),
           ),
         ),
         onLongPress: () => _offerMusicDelete(cardContext, list),

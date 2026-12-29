@@ -21,6 +21,7 @@ import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/modules_scope.dart';
@@ -257,14 +258,17 @@ class _HomeScreenState extends State<HomeScreen> {
           library,
           Icons.library_music,
           () => MusicLibraryScreen(
-            session: widget.session,
-            catalogs: widget.catalogs,
-            account: widget.account,
-            downloads: widget.downloads,
-            audiobooks: widget.audiobooks,
-            mediaServers: widget.mediaServers,
-            library: library,
-            libraries: libraries,
+            place: MusicPlace.bookServer(
+              session: widget.session,
+              catalogs: widget.catalogs,
+              account: widget.account,
+              downloads: widget.downloads,
+              audiobooks: widget.audiobooks,
+              mediaServers: widget.mediaServers,
+              library: library,
+              libraries: libraries,
+            ),
+            library: (key: '${library.id}', name: library.name),
           ),
         );
       case LibraryType.photos:

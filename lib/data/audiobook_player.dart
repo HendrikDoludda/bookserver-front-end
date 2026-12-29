@@ -5,7 +5,9 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_items.dart';
 import 'package:bookserver/data/music_queue.dart';
+import 'package:bookserver/data/music_source.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/progress_saver.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -69,7 +71,7 @@ abstract interface class AudioEngine {
   /// What it is doing now, and each change.
   ValueListenable<TrackStatus> get status;
 
-  /// Loads [paths] — paths on the book server, which [fetch] answers; without it, files on the
+  /// Loads [paths] — which [fetch] answers; without it, files on the
   /// device — as one list, paused at [start] into track [track], counted from 0, in place of what
   /// played before.
   Future<void> open(
@@ -223,7 +225,14 @@ class AudiobookPlayer extends ChangeNotifier {
   MusicQueue? get queue => _queue;
 
   /// The queue's track playing; null without a queue.
-  MusicTrack? get track => _queue?.current.track;
+  Track? get track => _queue?.current.track;
+
+  /// Whether the queue's track playing is [track] of [source].
+  bool isPlaying(Track track, MusicSource source) => switch (_queue?.current) {
+    final entry? =>
+      entry.track.key == track.key && entry.source.id == source.id,
+    null => false,
+  };
 
   /// Whether a book or a queue is loaded.
   bool get loaded => _book != null || _queue != null;
@@ -671,8 +680,9 @@ class AudiobookPlayer extends ChangeNotifier {
     _time?.playing(
       !status.playing || status.completed || _loading
           ? null
-          : switch ((_queue?.current.track.id, _book?.id)) {
-              (final track?, _) => (kind: TimedKind.track, id: track),
+          // The server counts time by its own ids: another server's track has none.
+          : switch ((_queue?.current.track, _book?.id)) {
+              (MusicTrack(:final id), _) => (kind: TimedKind.track, id: id),
               (_, final book?) => (kind: TimedKind.book, id: book),
               _ => null,
             },
@@ -706,11 +716,12 @@ class AudiobookPlayer extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Loads [tracks] as the queue, in place of the book or queue loaded, and plays it from the one
+  /// Loads [tracks], on the server [from], as the queue, in place of the book or queue loaded, and plays it from the one
   /// at [start] — shuffled, that one first, with [shuffle]. Without a [start], from the first, or
   /// shuffled from any.
   Future<void> playTracks(
-    List<MusicTrack> tracks, {
+    List<Track> tracks, {
+    required MusicSource from,
     int? start,
     bool shuffle = false,
   }) async {
@@ -718,7 +729,7 @@ class AudiobookPlayer extends ChangeNotifier {
       return;
     }
     final first = start ?? (shuffle ? _random.nextInt(tracks.length) : 0);
-    final queue = MusicQueue(tracks, start: first, random: _random)
+    final queue = MusicQueue(tracks, from: from, start: first, random: _random)
       ..shuffle(on: shuffle);
     _stopSaving();
     // A sleep timer waiting for an end ends with what it was set in; one counting time counts on.
@@ -756,13 +767,14 @@ class AudiobookPlayer extends ChangeNotifier {
     }
   }
 
-  /// Puts [tracks] right after the queue's track playing; without a queue, plays them as one.
-  Future<void> playNext(List<MusicTrack> tracks) =>
-      _changeQueue(tracks, (queue) => queue.playNext(tracks));
+  /// Puts [tracks], on the server [from], right after the queue's track playing; without a queue,
+  /// plays them as one.
+  Future<void> playNext(List<Track> tracks, {required MusicSource from}) =>
+      _changeQueue(tracks, from, (queue) => queue.playNext(tracks, from: from));
 
-  /// Puts [tracks] at the queue's end; without a queue, plays them as one.
-  Future<void> addToQueue(List<MusicTrack> tracks) =>
-      _changeQueue(tracks, (queue) => queue.add(tracks));
+  /// Puts [tracks], on the server [from], at the queue's end; without a queue, plays them as one.
+  Future<void> addToQueue(List<Track> tracks, {required MusicSource from}) =>
+      _changeQueue(tracks, from, (queue) => queue.add(tracks, from: from));
 
   /// Takes [entry], one coming up, out of the queue.
   Future<void> removeFromQueue(QueueEntry entry) async {
@@ -775,12 +787,13 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   Future<void> _changeQueue(
-    List<MusicTrack> tracks,
+    List<Track> tracks,
+    MusicSource from,
     void Function(MusicQueue queue) change,
   ) async {
     final queue = _queue;
     if (queue == null) {
-      await playTracks(tracks);
+      await playTracks(tracks, from: from);
       return;
     }
     if (tracks.isEmpty) {
@@ -848,26 +861,48 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   /// Opens [queue]'s entries in the engine as one list, at [start] into the one playing: from the
-  /// device while a downloaded album or playlist holds every one of them, else from the server.
+  /// device while a downloaded album or playlist holds every one of them, else each from its own server.
   Future<void> _openQueue(MusicQueue queue, Duration start) {
+    final entries = queue.entries;
     final files = [
-      for (final entry in queue.entries) downloads?.storedTrack(entry.track.id),
+      for (final entry in entries)
+        switch (entry.track) {
+          MusicTrack(:final id) => downloads?.storedTrack(id),
+          _ => null,
+        },
     ];
-    // The engine takes one list from one place: a single track missing plays them all from the
-    // server.
+    // The engine takes one list from one place: a single track missing plays them all from their
+    // servers.
     final stored = files.every((file) => file != null);
     return _engine.open(
       stored
           ? [for (final file in files) file!.path]
           : [
-              for (final entry in queue.entries)
-                MusicApi.trackFilePath(entry.track.id),
+              for (final (index, entry) in entries.indexed)
+                '/$index/${Uri.encodeComponent(entry.track.key)}',
             ],
-      stored ? null : _fetch,
+      stored ? null : _fetchFrom(entries),
       track: queue.index,
       start: start,
     );
   }
+
+  /// Answers the engine for the list it opened of [entries]: a path starts with its entry's place
+  /// in them, and the entry's own server gets the request, whatever the queue holds by then.
+  static PlayerFetch _fetchFrom(List<QueueEntry> entries) =>
+      (method, path, {range, abort}) {
+        final index = int.tryParse(path.split('/').elementAtOrNull(1) ?? '');
+        if (index == null || index < 0 || index >= entries.length) {
+          throw const FormatException('Not a track of the queue');
+        }
+        final entry = entries[index];
+        return entry.source.fetch(
+          entry.track,
+          method,
+          range: range,
+          abort: abort,
+        );
+      };
 
   /// Opens [queue]'s list again after a change to its order, at the place in the track playing,
   /// playing on if it played.

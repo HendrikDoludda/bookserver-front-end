@@ -1,4 +1,4 @@
-import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_items.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/music/music_names.dart';
@@ -20,7 +20,7 @@ class TrackRow extends StatelessWidget {
     this.action,
   });
 
-  final MusicTrack track;
+  final Track track;
   final VoidCallback? onTap;
   final Widget? leading;
   final bool playing;

@@ -24,7 +24,7 @@ class NowPlayingScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: player,
     builder: (context, _) {
-      final track = player.track;
+      final entry = player.queue?.current;
       return Scaffold(
         appBar: AppBar(
           title: Text(context.t('player.now_playing')),
@@ -46,13 +46,12 @@ class NowPlayingScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(Spacing.medium),
                 child: Column(
                   children: [
-                    if (track != null)
+                    if (entry != null)
                       Expanded(
                         child: Center(
                           child: AlbumCover(
-                            session: player.session,
-                            albumId: track.albumId,
-                            downloads: player.downloads,
+                            source: entry.source,
+                            albumKey: entry.track.albumKey,
                           ),
                         ),
                       ),
@@ -189,9 +188,8 @@ class UpNext extends StatelessWidget {
               leading: SizedBox(
                 width: 40,
                 child: AlbumCover(
-                  session: player.session,
-                  albumId: entry.track.albumId,
-                  downloads: player.downloads,
+                  source: entry.source,
+                  albumKey: entry.track.albumKey,
                 ),
               ),
               onTap: () => unawaited(player.playEntry(first + offset)),

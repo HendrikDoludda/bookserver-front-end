@@ -13,6 +13,7 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/reports/reports_scope.dart';
@@ -231,14 +232,17 @@ class LibrarySidebar extends StatelessWidget {
     }
     _show(context, switch (library.type) {
       LibraryType.music => MusicLibraryScreen(
-        session: session,
-        catalogs: catalogs,
-        account: account,
-        downloads: downloads,
-        audiobooks: audiobooks,
-        mediaServers: mediaServers,
-        library: library,
-        libraries: libraries,
+        place: MusicPlace.bookServer(
+          session: session,
+          catalogs: catalogs,
+          account: account,
+          downloads: downloads,
+          audiobooks: audiobooks,
+          mediaServers: mediaServers,
+          library: library,
+          libraries: libraries,
+        ),
+        library: (key: '${library.id}', name: library.name),
       ),
       LibraryType.photos => PhotoLibraryScreen(
         session: session,

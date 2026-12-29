@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_items.dart';
+import 'package:bookserver/data/music_source.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/card_menu.dart';
@@ -11,6 +14,7 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/music/album_candidates_screen.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/music/playlist_dialogs.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,12 +46,14 @@ final class _More extends _Choice {
 
 /// Offers what can be done with some tracks — an album's, a playlist's or one — in a menu over
 /// [anchor], the card or the button that opened it: Play next, Add to queue and Add to playlist,
-/// each with the tracks [load] answers; then [more]. Tracks that don't load say why.
+/// each with the tracks of
+/// [source] that [load] answers; then [more]. Only the book server's go on a playlist, which it keeps.
+/// Tracks that don't load say why.
 Future<void> offerMusicMenu(
   BuildContext anchor, {
-  required SessionController session,
+  required MusicSource source,
   required AudiobookPlayer player,
-  required Future<List<MusicTrack>> Function() load,
+  required Future<List<Track>> Function() load,
   List<MusicMenuItem> more = const [],
 }) async {
   final chosen = await showCardMenu<_Choice>(anchor, [
@@ -59,10 +65,11 @@ Future<void> offerMusicMenu(
       value: const _AddToQueue(),
       child: Text(anchor.t('music.add_to_queue')),
     ),
-    PopupMenuItem(
-      value: const _AddToPlaylist(),
-      child: Text(anchor.t('music.playlist_add_to')),
-    ),
+    if (source is BookServerMusic)
+      PopupMenuItem(
+        value: const _AddToPlaylist(),
+        child: Text(anchor.t('music.playlist_add_to')),
+      ),
     for (final item in more)
       PopupMenuItem(value: _More(item), child: Text(item.label)),
   ]);
@@ -76,7 +83,7 @@ Future<void> offerMusicMenu(
   // Taken before the wait: the card may be gone by the time the tracks fail to load.
   final messenger = ScaffoldMessenger.of(anchor);
   final catalog = CatalogScope.of(anchor);
-  final List<MusicTrack> tracks;
+  final List<Track> tracks;
   try {
     tracks = await load();
   } on Exception catch (error) {
@@ -89,15 +96,47 @@ Future<void> offerMusicMenu(
   }
   switch (chosen) {
     case _PlayNext():
-      await player.playNext(tracks);
+      await player.playNext(tracks, from: source);
     case _AddToQueue():
-      await player.addToQueue(tracks);
-    case _AddToPlaylist() when anchor.mounted:
-      await addToPlaylist(anchor, session, tracks);
+      await player.addToQueue(tracks, from: source);
+    case _AddToPlaylist() when anchor.mounted && source is BookServerMusic:
+      await addToPlaylist(
+        anchor,
+        source.session,
+        tracks.whereType<MusicTrack>().toList(),
+      );
     case _AddToPlaylist() || _More():
       return;
   }
 }
+
+/// What [offerMusicMenu] offers for a whole [album] of the book server's after its own choices: its
+/// download's, then an admin's on MusicBrainz, [onChanged] as [albumDetailsItems] has it; none for
+/// another server's.
+List<MusicMenuItem> albumItems(
+  BuildContext context, {
+  required MusicPlace place,
+  required Album album,
+  required ValueChanged<MusicAlbum> onChanged,
+}) => album is! MusicAlbum
+    ? const []
+    : [
+        ...musicDownloadItems(
+          context,
+          downloads: place.downloads,
+          key: (kind: MusicListKind.album, id: album.id),
+          name: album.title,
+          download: () => place.downloads.downloadAlbum(album),
+        ),
+        ...albumDetailsItems(
+          context,
+          session: place.session,
+          account: place.account,
+          downloads: place.downloads,
+          album: album,
+          onChanged: onChanged,
+        ),
+      ];
 
 /// The download choices for the album or playlist [key] named [name]: Download — through
 /// [download] — while it is neither stored nor on its way, or its download failed; Cancel download
@@ -197,7 +236,7 @@ Future<void> _findDetails(
     ),
   );
   if (matched != null) {
-    await AlbumCover.forget(session, album.id);
+    await AlbumCover.forget(BookServerMusic(session), album.key);
     unawaited(downloads.refreshAlbum(matched));
     onChanged(matched);
   }
@@ -235,36 +274,7 @@ Future<void> _forgetDetails(
       );
     return;
   }
-  await AlbumCover.forget(session, album.id);
+  await AlbumCover.forget(BookServerMusic(session), album.key);
   unawaited(downloads.refreshAlbum(forgotten));
   onChanged(forgotten);
-}
-
-/// The tracks of album [albumId], as [offerMusicMenu] loads them: the server's, else — while it
-/// doesn't answer — those of its download in [downloads].
-Future<List<MusicTrack>> Function() albumTracks(
-  SessionController session,
-  int albumId, {
-  DownloadsController? downloads,
-}) =>
-    () => tracksOrStored(
-      () => session.authorized(
-        (api, token) => MusicApi(api).tracksOf(albumId, token),
-      ),
-      downloads?.storedMusic((kind: MusicListKind.album, id: albumId)),
-    );
-
-/// The tracks [load] answers; when that fails, [stored]'s, if there is one.
-Future<List<MusicTrack>> tracksOrStored(
-  Future<List<MusicTrack>> Function() load,
-  StoredMusicList? stored,
-) async {
-  try {
-    return await load();
-  } on Exception {
-    if (stored == null) {
-      rethrow;
-    }
-    return stored.tracks;
-  }
 }

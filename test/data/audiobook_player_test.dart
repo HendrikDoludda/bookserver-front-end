@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -15,9 +17,11 @@ import 'package:http/http.dart' as http;
 
 import '../support/downloads_server.dart';
 import '../support/fake_audio_engine.dart';
+import '../support/fake_music_source.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/recording_time_log.dart';
+import '../support/music_server.dart';
 import '../support/screens.dart';
 
 void main() {
@@ -486,7 +490,10 @@ void main() {
     );
     final log = RecordingTimeLog();
     final (player, _) = await start({}, timeLog: log);
-    await player.playTracks([song(1), song(2)]);
+    await player.playTracks([
+      song(1),
+      song(2),
+    ], from: BookServerMusic(player.session));
     engine.report(playing: true);
     log.pass(const Duration(minutes: 1));
     engine.report(track: 1);
@@ -1264,13 +1271,15 @@ void main() {
       artists: const [],
     );
     final songs = [song(1), song(2), song(3)];
-    String file(int id) => MusicApi.trackFilePath(id);
-    String listOf(List<int> ids) => ids.map(file).join(',');
+    // Each its place in the list opened, then its track.
+    String listOf(List<int> ids) =>
+        [for (final (index, id) in ids.indexed) '/$index/$id'].join(',');
 
     /// A player like [start]'s, shuffling with [seed]; its book 5 is [threeTracks].
     Future<AudiobookPlayer> startQueue({
       int seed = 1,
       Preferences? kept,
+      FakeServer? server,
     }) async {
       engine = FakeAudioEngine();
       focus = FakeAudioFocus();
@@ -1279,7 +1288,7 @@ void main() {
       );
       await preferences.load();
       final player = AudiobookPlayer(
-        session: await signedInSession(audioServer({5: threeTracks})),
+        session: await signedInSession(server ?? audioServer({5: threeTracks})),
         engine: engine,
         focus: focus,
         preferences: preferences,
@@ -1290,7 +1299,7 @@ void main() {
     }
 
     List<int> order(AudiobookPlayer player) => [
-      for (final entry in player.queue!.entries) entry.track.id,
+      for (final entry in player.queue!.entries) int.parse(entry.track.key),
     ];
 
     test('plays its tracks as one list from the server, from the one chosen, at the normal speed '
@@ -1301,7 +1310,11 @@ void main() {
 
       engine.calls.clear();
 
-      await player.playTracks(songs, start: 1);
+      await player.playTracks(
+        songs,
+        from: BookServerMusic(player.session),
+        start: 1,
+      );
 
       expect(engine.calls, [
         'rate 1.0',
@@ -1313,14 +1326,14 @@ void main() {
       expect(focus.taken, 1);
       expect(player.loaded, isTrue);
       expect(player.book, isNull);
-      expect(player.track?.id, 2);
+      expect(player.track?.key, '2');
       expect(player.chapters, isEmpty);
     });
 
     test('no tracks loads nothing', () async {
       final player = await startQueue();
 
-      await player.playTracks(const []);
+      await player.playTracks(const [], from: BookServerMusic(player.session));
 
       expect(player.loaded, isFalse);
       expect(engine.calls, isEmpty);
@@ -1329,7 +1342,7 @@ void main() {
     test('a track runs on its own timeline: its place, its length — the server\'s until the engine '
         'knows it — and a seek held within it', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
 
       expect(player.length, const Duration(seconds: 4));
       engine.report(
@@ -1349,13 +1362,11 @@ void main() {
     test('shuffled without a track chosen, it starts at any and plays every other once', () async {
       final player = await startQueue(seed: 4);
 
-      await player.playTracks([
-        song(1),
-        song(2),
-        song(3),
-        song(4),
-        song(5),
-      ], shuffle: true);
+      await player.playTracks(
+        [song(1), song(2), song(3), song(4), song(5)],
+        from: BookServerMusic(player.session),
+        shuffle: true,
+      );
 
       final ids = order(player);
       expect(player.queue!.shuffled, isTrue);
@@ -1366,19 +1377,19 @@ void main() {
 
     test('follows the engine on to the next track', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
 
       engine.report(track: 1, position: Duration.zero);
 
       expect(player.queue!.index, 1);
-      expect(player.track?.id, 2);
+      expect(player.track?.key, '2');
     });
 
     test(
       'repeating one, the track that ended plays again in place of the next',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs);
+        await player.playTracks(songs, from: BookServerMusic(player.session));
         player.setRepeat(QueueRepeat.one);
         engine.calls.clear();
 
@@ -1392,7 +1403,11 @@ void main() {
     test('at the last track\'s end it stops; repeating all it starts over from the first, repeating '
         'one the last plays again', () async {
       final player = await startQueue();
-      await player.playTracks(songs, start: 2);
+      await player.playTracks(
+        songs,
+        from: BookServerMusic(player.session),
+        start: 2,
+      );
       engine.calls.clear();
 
       engine.report(completed: true, playing: false);
@@ -1416,7 +1431,11 @@ void main() {
 
     test('next goes to the next track, and after the last only while it repeats all', () async {
       final player = await startQueue();
-      await player.playTracks(songs, start: 2);
+      await player.playTracks(
+        songs,
+        from: BookServerMusic(player.session),
+        start: 2,
+      );
       engine.calls.clear();
 
       await player.next();
@@ -1431,7 +1450,11 @@ void main() {
     test('previous goes to the track before within its first seconds, else to the start of the one '
         'playing — the first\'s too', () async {
       final player = await startQueue();
-      await player.playTracks(songs, start: 1);
+      await player.playTracks(
+        songs,
+        from: BookServerMusic(player.session),
+        start: 1,
+      );
       engine.calls.clear();
 
       engine.report(position: AudiobookPlayer.restartAfter + second);
@@ -1452,21 +1475,25 @@ void main() {
       'a chosen entry plays from its start, also once the list has ended',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs);
+        await player.playTracks(songs, from: BookServerMusic(player.session));
         engine.report(completed: true, playing: false);
         engine.calls.clear();
 
         await player.playEntry(1);
 
         expect(engine.calls, ['seek 1/0', 'play']);
-        expect(player.track?.id, 2);
+        expect(player.track?.key, '2');
       },
     );
 
     test('shuffling while it plays opens the new order at the same place in the same track and '
         'plays on; off puts the order back', () async {
       final player = await startQueue(seed: 2);
-      await player.playTracks([song(1), song(2), song(3), song(4)], start: 2);
+      await player.playTracks(
+        [song(1), song(2), song(3), song(4)],
+        from: BookServerMusic(player.session),
+        start: 2,
+      );
       engine.report(position: second);
       engine.calls.clear();
 
@@ -1487,11 +1514,11 @@ void main() {
 
     test('a paused queue reopened stays paused', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       await player.pause();
       engine.calls.clear();
 
-      await player.addToQueue([song(4)]);
+      await player.addToQueue([song(4)], from: BookServerMusic(player.session));
 
       expect(engine.calls, [
         'open ${listOf([1, 2, 3, 4])} at 0/0',
@@ -1502,11 +1529,13 @@ void main() {
       'play next, add to queue and remove change the list the engine plays',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs);
+        await player.playTracks(songs, from: BookServerMusic(player.session));
 
-        await player.playNext([song(7)]);
+        await player.playNext([song(7)], from: BookServerMusic(player.session));
         expect(order(player), [1, 7, 2, 3]);
-        await player.addToQueue([song(8)]);
+        await player.addToQueue([
+          song(8),
+        ], from: BookServerMusic(player.session));
         expect(order(player), [1, 7, 2, 3, 8]);
         await player.removeFromQueue(player.queue!.entries[2]);
         expect(order(player), [1, 7, 3, 8]);
@@ -1521,7 +1550,7 @@ void main() {
       final player = await startQueue();
       await player.open(dune);
 
-      await player.playNext([song(7)]);
+      await player.playNext([song(7)], from: BookServerMusic(player.session));
 
       expect(player.book, isNull);
       expect(order(player), [7]);
@@ -1536,7 +1565,7 @@ void main() {
       await player.open(dune);
       expect(player.rate, 1.5);
 
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       expect(player.book, isNull);
       expect(player.rate, 1.0);
       expect(engine.calls, contains('rate 1.0'));
@@ -1551,7 +1580,7 @@ void main() {
 
     test('a book\'s speed changed while a queue plays leaves the queue at the normal speed', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       engine.calls.clear();
 
       await preferences.setAudiobookSpeed(200);
@@ -1562,7 +1591,7 @@ void main() {
 
     test('closing unloads the queue', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
 
       await player.close();
 
@@ -1574,7 +1603,7 @@ void main() {
     test('the sleep timer set for the end of a track pauses as the next one starts, and lets a '
         'repeated track play no more', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
 
       player.sleepAtChapterEnd();
       expect(player.sleepsAtChapterEnd, isTrue);
@@ -1583,7 +1612,7 @@ void main() {
 
       expect(engine.calls.last, 'pause');
       expect(player.sleepsAtChapterEnd, isFalse);
-      expect(player.track?.id, 2);
+      expect(player.track?.key, '2');
 
       await player.play();
       player
@@ -1599,15 +1628,151 @@ void main() {
     test('a sleep timer waiting for a track\'s end ends with a new queue; one counting time counts '
         'on', () async {
       final player = await startQueue();
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       player.sleepAtChapterEnd();
 
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       expect(player.sleepsAtChapterEnd, isFalse);
 
       player.sleepAfter(const Duration(minutes: 5));
-      await player.playTracks(songs);
+      await player.playTracks(songs, from: BookServerMusic(player.session));
       expect(player.sleepLeft, const Duration(minutes: 5));
     });
+
+    group('of several servers', () {
+      final plex = FakeMusicSource('plex');
+      final jellyfin = FakeMusicSource('jellyfin');
+      setUp(() {
+        for (final source in [plex, jellyfin]) {
+          source.asked.clear();
+          source.failure = null;
+        }
+      });
+
+      /// What the engine gets for the [index]th path of the last list it opened.
+      Future<String> played(int index, {String? range}) async {
+        final paths = engine.calls
+            .lastWhere((call) => call.startsWith('open'))
+            .split(' ')[1]
+            .split(',');
+        final answer = await engine.fetch!('GET', paths[index], range: range);
+        return answer.stream.bytesToString();
+      }
+
+      test('each track is asked of its own server alone, also where the ids are the same, with '
+          'the range the engine wants', () async {
+        final player = await startQueue();
+        await player.playTracks(const [FakeTrack('1', 'A')], from: plex);
+        await player.addToQueue(const [FakeTrack('1', 'B')], from: jellyfin);
+
+        expect(await played(0, range: 'bytes=5-'), 'plex 1');
+        expect(plex.asked, ['GET 1 bytes=5-']);
+        expect(jellyfin.asked, isEmpty);
+        expect(await played(1), 'jellyfin 1');
+        expect(plex.asked, hasLength(1));
+        expect(jellyfin.asked, ['GET 1 null']);
+      });
+
+      test("the book server's own track goes to it with the session, and to no other", () async {
+        final server = MusicServer().server;
+        final player = await startQueue(server: server);
+        await player.playTracks([
+          song(2),
+        ], from: BookServerMusic(player.session));
+        await player.addToQueue(const [FakeTrack('2', 'B')], from: plex);
+
+        expect(await played(0), 'song 2');
+        expect(
+          server.requests.last.headers['authorization'],
+          startsWith('Bearer '),
+        );
+        expect(plex.asked, isEmpty);
+      });
+
+      test('a shuffled queue and one with a track taken out still reach the right server', () async {
+        final player = await startQueue();
+        await player.playTracks(const [
+          FakeTrack('1', 'A'),
+          FakeTrack('2', 'B'),
+          FakeTrack('3', 'C'),
+        ], from: plex);
+        await player.playNext(const [
+          FakeTrack('1', 'D'),
+          FakeTrack('2', 'E'),
+        ], from: jellyfin);
+        await player.setShuffle(on: true);
+        await player.removeFromQueue(player.queue!.upNext.first);
+
+        for (final (index, entry) in player.queue!.entries.indexed) {
+          expect(await played(index), '${entry.source.id} ${entry.track.key}');
+        }
+      });
+
+      test('it repeats from the last server to the first', () async {
+        final player = await startQueue();
+        await player.playTracks(const [FakeTrack('1', 'A')], from: plex);
+        await player.addToQueue(const [FakeTrack('1', 'B')], from: jellyfin);
+        player.setRepeat(QueueRepeat.all);
+        engine.report(track: 1, position: Duration.zero);
+        expect(player.queue!.current.source, jellyfin);
+
+        await player.next();
+
+        expect(player.queue!.current.source, plex);
+        expect(engine.calls.last, 'seek 0/0');
+      });
+
+      test("a server that doesn't answer fails its own track alone", () async {
+        final player = await startQueue();
+        await player.playTracks(const [FakeTrack('1', 'A')], from: plex);
+        await player.addToQueue(const [FakeTrack('1', 'B')], from: jellyfin);
+        plex.failure = const ConnectionException('gone');
+
+        await expectLater(played(0), throwsA(isA<ConnectionException>()));
+        expect(await played(1), 'jellyfin 1');
+      });
+
+      test('a path that names no track of the list is refused, and asked of nobody', () async {
+        final player = await startQueue();
+        await player.playTracks(const [FakeTrack('1', 'A')], from: plex);
+
+        for (final path in ['/1/1', '/-1/1', '/x', '/', '/api/v1/account']) {
+          expect(() => engine.fetch!('GET', path), throwsFormatException);
+        }
+        expect(plex.asked, isEmpty);
+      });
+
+      test('an id with a slash stays one part of its path', () async {
+        final player = await startQueue();
+        await player.playTracks(const [FakeTrack('a/b?c', 'A')], from: plex);
+
+        expect(engine.calls, contains('open /0/a%2Fb%3Fc at 0/0'));
+        expect(await played(0), 'plex a/b?c');
+      });
+
+      test('the track playing is known by its server too', () async {
+        final player = await startQueue();
+        const track = FakeTrack('1', 'A');
+        await player.playTracks(const [track], from: plex);
+
+        expect(player.isPlaying(track, plex), isTrue);
+        expect(player.isPlaying(track, jellyfin), isFalse);
+        await player.close();
+        expect(player.isPlaying(track, plex), isFalse);
+      });
+    });
+  });
+
+  test("another server's track counts no time on the book server", () async {
+    final log = RecordingTimeLog();
+    final (player, _) = await start({}, timeLog: log);
+    await player.playTracks(const [
+      FakeTrack('1', 'A'),
+    ], from: FakeMusicSource('plex'));
+    engine.report(playing: true);
+    log.pass(const Duration(minutes: 1));
+    await player.close();
+
+    expect(log.added, isEmpty);
   });
 }

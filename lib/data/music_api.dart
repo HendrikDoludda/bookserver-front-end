@@ -1,14 +1,19 @@
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart' show SortDirection;
+import 'package:bookserver/data/music_items.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// An artist as a track or an album names them.
 @immutable
-class ArtistName {
+class ArtistName implements ArtistCredit {
   const ArtistName({required this.id, required this.name});
 
   final int id;
+  @override
   final String name;
+
+  @override
+  String get key => '$id';
 
   @override
   bool operator ==(Object other) =>
@@ -19,7 +24,7 @@ class ArtistName {
 }
 
 /// An artist in a music library's list: a main artist of [albumCount] of its albums.
-class MusicArtist {
+class MusicArtist implements Artist {
   const MusicArtist({
     required this.id,
     required this.name,
@@ -28,16 +33,22 @@ class MusicArtist {
   });
 
   final int id;
+  @override
   final String name;
 
   /// The letter the server files the name under, `#` for a digit, a sign or another script.
+  @override
   final String initial;
+  @override
   final int albumCount;
+
+  @override
+  String get key => '$id';
 }
 
 /// An album: its one main artist, else [variousArtists] when it has several. Its [year] and cover
 /// are its files', else MusicBrainz's.
-class MusicAlbum {
+class MusicAlbum implements Album {
   const MusicAlbum({
     required this.id,
     required this.title,
@@ -55,19 +66,32 @@ class MusicAlbum {
   });
 
   final int id;
+  @override
   final String title;
+  @override
   final String initial;
+  @override
   final ArtistName? artist;
+  @override
   final bool variousArtists;
+  @override
   final int? year;
+  @override
   final int trackCount;
+  @override
   final int durationMs;
+  @override
   final bool hasCover;
 
+  @override
+  String get key => '$id';
+
   /// MusicBrainz's genres, joined by ", ".
+  @override
   final String? genres;
 
   /// MusicBrainz's type of the release, such as Album or EP.
+  @override
   final String? releaseType;
 
   /// How it was matched to a MusicBrainz release; told admins alone.
@@ -177,7 +201,7 @@ class AlbumPassStatus {
 }
 
 /// A track, its artists in their order.
-class MusicTrack {
+class MusicTrack implements Track {
   const MusicTrack({
     required this.id,
     required this.title,
@@ -189,12 +213,23 @@ class MusicTrack {
   });
 
   final int id;
+  @override
   final String title;
   final int albumId;
+  @override
   final int? discNumber;
+  @override
   final int? trackNumber;
+  @override
   final int? durationMs;
+  @override
   final List<ArtistName> artists;
+
+  @override
+  String get key => '$id';
+
+  @override
+  String get albumKey => '$albumId';
 }
 
 /// What a music search finds, best first, at most 50 of each.

@@ -4,7 +4,11 @@ import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/fake_music_source.dart';
+
 void main() {
+  final source = FakeMusicSource('a');
+
   MusicTrack track(int id) => MusicTrack(
     id: id,
     title: 'Track $id',
@@ -16,12 +20,13 @@ void main() {
   );
 
   List<int> ids(Iterable<QueueEntry> entries) => [
-    for (final entry in entries) entry.track.id,
+    for (final entry in entries) int.parse(entry.track.key),
   ];
 
   MusicQueue queueOf(List<int> tracks, {int start = 0, int seed = 1}) =>
       MusicQueue(
         [for (final id in tracks) track(id)],
+        from: source,
         start: start,
         random: math.Random(seed),
       );
@@ -31,14 +36,14 @@ void main() {
 
     expect(ids(queue.entries), [1, 2, 3, 4]);
     expect(queue.index, 1);
-    expect(queue.current.track.id, 2);
+    expect(queue.current.track.key, '2');
     expect(ids(queue.upNext), [3, 4]);
     expect(queue.shuffled, isFalse);
     expect(queue.repeat, QueueRepeat.off);
   });
 
   test('refuses no tracks, and a start outside them', () {
-    expect(() => MusicQueue(const []), throwsArgumentError);
+    expect(() => MusicQueue(const [], from: source), throwsArgumentError);
     expect(() => queueOf([1, 2], start: 2), throwsRangeError);
     expect(() => queueOf([1, 2], start: -1), throwsRangeError);
   });
@@ -85,7 +90,7 @@ void main() {
 
     expect(queue.shuffled, isTrue);
     expect(queue.index, 0);
-    expect(queue.current.track.id, 4);
+    expect(queue.current.track.key, '4');
     expect(ids(queue.upNext).toSet(), {1, 2, 3, 5, 6, 7, 8});
     expect(queue.entries, hasLength(8));
     expect(
@@ -97,10 +102,10 @@ void main() {
     queue
       ..moveTo(5)
       ..shuffle(on: false);
-    final playing = queue.current.track.id;
+    final playing = queue.current.track.key;
     expect(ids(queue.entries), [1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(queue.current.track.id, playing);
-    expect(queue.index, playing - 1);
+    expect(queue.current.track.key, playing);
+    expect(queue.index, int.parse(playing) - 1);
   });
 
   test('shuffling to the way it is already changes nothing', () {
@@ -114,31 +119,32 @@ void main() {
       'shuffle is off', () {
     final queue = queueOf([1, 2, 3, 4], seed: 3)
       ..moveTo(1)
-      ..playNext([track(9), track(10)]);
+      ..playNext([track(9), track(10)], from: source);
 
     expect(ids(queue.entries), [1, 2, 9, 10, 3, 4]);
-    expect(queue.current.track.id, 2);
+    expect(queue.current.track.key, '2');
 
     queue.shuffle(on: true);
-    final playing = queue.current.track.id;
-    queue.playNext([track(11)]);
-    expect(queue.upNext.first.track.id, 11);
+    final playing = queue.current.track.key;
+    queue.playNext([track(11)], from: source);
+    expect(queue.upNext.first.track.key, '11');
 
     queue.shuffle(on: false);
     expect(
       ids(queue.entries),
-      [1, 2, 9, 10, 3, 4]..insert([1, 2, 9, 10, 3, 4].indexOf(playing) + 1, 11),
+      [1, 2, 9, 10, 3, 4]
+        ..insert([1, 2, 9, 10, 3, 4].indexOf(int.parse(playing)) + 1, 11),
     );
   });
 
   test('add puts tracks at the end, shuffled or not', () {
-    final queue = queueOf([1, 2])..add([track(3)]);
+    final queue = queueOf([1, 2])..add([track(3)], from: source);
     expect(ids(queue.entries), [1, 2, 3]);
 
     queue
       ..shuffle(on: true)
-      ..add([track(4)]);
-    expect(queue.entries.last.track.id, 4);
+      ..add([track(4)], from: source);
+    expect(queue.entries.last.track.key, '4');
     queue.shuffle(on: false);
     expect(ids(queue.entries), [1, 2, 3, 4]);
   });
@@ -151,8 +157,8 @@ void main() {
 
     expect(ids(queue.entries), [1, 2, 3]);
     expect(
-      queue.current.track.id,
-      1,
+      queue.current.track.key,
+      '1',
       reason: 'the first entry of track 1 stays',
     );
     queue.shuffle(on: true);
@@ -171,7 +177,10 @@ void main() {
 
       expect(() => queue.remove(queue.current), throwsArgumentError);
       expect(() => queue.remove(queue.entries.first), throwsArgumentError);
-      expect(() => queue.remove(QueueEntry(track(3))), throwsArgumentError);
+      expect(
+        () => queue.remove(QueueEntry(track(3), source)),
+        throwsArgumentError,
+      );
       expect(ids(queue.entries), [1, 2, 3]);
     },
   );
@@ -180,7 +189,7 @@ void main() {
     final queue = queueOf([1, 2]);
 
     expect(
-      () => queue.entries.add(QueueEntry(track(3))),
+      () => queue.entries.add(QueueEntry(track(3), source)),
       throwsUnsupportedError,
     );
     expect(() => queue.upNext.clear(), throwsUnsupportedError);

@@ -23,6 +23,7 @@ import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/artist_screen.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/music/music_menu.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/music/track_row.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/open_series.dart';
@@ -198,8 +199,15 @@ class _SearchScreenState extends State<SearchScreen> {
     BuildContext context,
     MusicSearchResults music,
   ) {
-    final session = widget.session;
     final player = widget.audiobooks;
+    final place = MusicPlace.bookServer(
+      session: widget.session,
+      catalogs: widget.catalogs,
+      account: widget.account,
+      downloads: widget.downloads,
+      audiobooks: player,
+      mediaServers: widget.mediaServers,
+    );
     return [
       CoverSection(
         title: context.t('music.artists'),
@@ -214,15 +222,7 @@ class _SearchScreenState extends State<SearchScreen> {
             detail: context.plural('music.album_count', artist.albumCount),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ArtistScreen(
-                  session: session,
-                  catalogs: widget.catalogs,
-                  account: widget.account,
-                  downloads: widget.downloads,
-                  audiobooks: player,
-                  mediaServers: widget.mediaServers,
-                  artist: ArtistName(id: artist.id, name: artist.name),
-                ),
+                builder: (_) => ArtistScreen(place: place, artist: artist),
               ),
             ),
           );
@@ -234,12 +234,7 @@ class _SearchScreenState extends State<SearchScreen> {
         withDetail: true,
         aspectRatio: Covers.albumAspectRatio,
         itemBuilder: (context, index) => AlbumCard(
-          session: session,
-          catalogs: widget.catalogs,
-          account: widget.account,
-          downloads: widget.downloads,
-          audiobooks: player,
-          mediaServers: widget.mediaServers,
+          place: place,
           album: music.albums[index],
           onDetailsChanged: _searchAgain,
         ),
@@ -255,13 +250,17 @@ class _SearchScreenState extends State<SearchScreen> {
               track: track,
               leading: SizedBox(
                 width: 40,
-                child: AlbumCover(session: session, albumId: track.albumId),
+                child: AlbumCover(
+                  source: place.source,
+                  albumKey: track.albumKey,
+                ),
               ),
-              playing: player.track?.id == track.id,
-              onTap: () => unawaited(player.playTracks([track])),
+              playing: player.isPlaying(track, place.source),
+              onTap: () =>
+                  unawaited(player.playTracks([track], from: place.source)),
               onMore: (anchor) => offerMusicMenu(
                 anchor,
-                session: session,
+                source: place.source,
                 player: player,
                 load: () async => [track],
               ),

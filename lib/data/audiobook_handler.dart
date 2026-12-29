@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/music_queue.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -29,13 +28,16 @@ class AudiobookHandler extends BaseAudioHandler {
   // where it runs it to isn't worth a call to the platform.
   static const _drift = Duration(seconds: 1);
 
+  // Sharp on a phone's lock screen, which shows it about as wide as the screen.
+  static const _coverWidth = 1024;
+
   final AudiobookPlayer _player;
   final Future<Directory> Function() _folder;
   final DateTime Function() _clock;
 
   /// The book or album whose cover was saved or is on its way, the file it is in once saved, and
   /// the files saved so far, which name each one.
-  String? _coverOf;
+  Object? _coverOf;
   File? _cover;
   var _saved = 0;
   var _saving = Future<void>.value();
@@ -163,14 +165,16 @@ class AudiobookHandler extends BaseAudioHandler {
   void _publishItem() {
     final book = _player.book;
     final track = _player.track;
-    final String coverOf;
+    final entry = _player.queue?.current;
+    final Object coverOf;
     final Future<List<int>> Function() coverBytes;
     if (book != null) {
       coverOf = 'book ${book.id}';
       coverBytes = () => _bookCover(book);
-    } else if (track != null) {
-      coverOf = 'album ${track.albumId}';
-      coverBytes = () => _albumCover(track.albumId);
+    } else if (entry != null) {
+      final QueueEntry(:track, :source) = entry;
+      coverOf = (source.id, track.albumKey);
+      coverBytes = () => source.cover(track.albumKey, width: _coverWidth);
     } else {
       return;
     }
@@ -194,7 +198,7 @@ class AudiobookHandler extends BaseAudioHandler {
         artUri: _cover?.uri,
       ),
       (_, final track?) => MediaItem(
-        id: 'track ${track.id}',
+        id: 'track ${track.key}',
         title: track.title,
         artist: track.artists.isEmpty
             ? null
@@ -230,23 +234,10 @@ class AudiobookHandler extends BaseAudioHandler {
         ),
       );
 
-  /// Album [albumId]'s cover: a downloaded album's from the device.
-  Future<List<int>> _albumCover(int albumId) async =>
-      await _player.downloads
-          ?.storedMusic((kind: MusicListKind.album, id: albumId))
-          ?.cover
-          ?.readAsBytes() ??
-      await _player.session.authorized(
-        (api, sessionToken) => api.getBytes(
-          MusicApi.albumCoverPath(albumId),
-          bearer: sessionToken,
-        ),
-      );
-
   /// Saves the cover [bytes] gives, of [coverOf], to a file of its own for the system's controls,
   /// which can't send the sign-in for it; one without a cover shows none.
   Future<void> _saveCover(
-    String coverOf,
+    Object coverOf,
     Future<List<int>> Function() bytes,
   ) async {
     final File file;

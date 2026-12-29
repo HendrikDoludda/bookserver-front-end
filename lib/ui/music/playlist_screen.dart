@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -64,6 +65,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     _reloads.dispose();
     super.dispose();
   }
+
+  BookServerMusic get _source =>
+      BookServerMusic(widget.session, downloads: widget.downloads);
 
   MusicListKey get _key => (kind: MusicListKind.playlist, id: _playlist.id);
 
@@ -179,7 +183,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
             tooltip: context.t('player.more'),
             onPressed: () => offerMusicMenu(
               button,
-              session: session,
+              source: _source,
               player: widget.audiobooks,
               load: _loadForMenu,
               more: [
@@ -230,14 +234,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
             label: Text(context.t('player.play')),
             onPressed: tracks.isEmpty
                 ? null
-                : () => unawaited(player.playTracks(tracks)),
+                : () => unawaited(player.playTracks(tracks, from: _source)),
           ),
           OutlinedButton.icon(
             icon: const Icon(Icons.shuffle),
             label: Text(context.t('music.shuffle')),
             onPressed: tracks.isEmpty
                 ? null
-                : () => unawaited(player.playTracks(tracks, shuffle: true)),
+                : () => unawaited(
+                    player.playTracks(tracks, from: _source, shuffle: true),
+                  ),
           ),
         ],
       ),
@@ -291,18 +297,19 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                   SizedBox(
                     width: 40,
                     child: AlbumCover(
-                      session: widget.session,
-                      albumId: track.albumId,
-                      downloads: widget.downloads,
+                      source: _source,
+                      albumKey: track.albumKey,
                     ),
                   ),
                 ],
               ),
-              playing: player.track?.id == track.id,
-              onTap: () => unawaited(player.playTracks(tracks, start: index)),
+              playing: player.isPlaying(track, _source),
+              onTap: () => unawaited(
+                player.playTracks(tracks, from: _source, start: index),
+              ),
               onMore: (anchor) => offerMusicMenu(
                 anchor,
-                session: widget.session,
+                source: _source,
                 player: player,
                 load: () async => [track],
                 more: [

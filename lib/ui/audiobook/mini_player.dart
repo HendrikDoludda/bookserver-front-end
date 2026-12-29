@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/cover.dart';
@@ -80,21 +81,17 @@ class MiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final book = player.book;
-    final track = player.track;
+    final entry = player.queue?.current;
     final chapter = player.chapter;
     final text = Theme.of(context).textTheme;
-    final (cover, title, detail) = switch ((book, track)) {
+    final (cover, title, detail) = switch ((book, entry)) {
       (final book?, _) => (
         Cover(session: player.session, kind: CoverKind.book, id: book.id),
         book.shownTitle,
         chapter == null ? null : chapterName(context, chapter),
       ),
-      (_, final track?) => (
-        AlbumCover(
-          session: player.session,
-          albumId: track.albumId,
-          downloads: player.downloads,
-        ),
+      (_, QueueEntry(:final track, :final source)) => (
+        AlbumCover(source: source, albumKey: track.albumKey),
         track.title,
         trackArtistNames(context, track),
       ),
@@ -151,7 +148,7 @@ class MiniPlayer extends StatelessWidget {
                       player.playing ? player.pause() : player.play(),
                     ),
                   ),
-                  if (track != null)
+                  if (entry != null)
                     IconButton(
                       icon: const Icon(Icons.skip_next),
                       tooltip: context.t('music.next'),

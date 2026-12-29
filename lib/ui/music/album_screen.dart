@@ -1,27 +1,21 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/music_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/music_items.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/duration_text.dart';
-import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/artist_screen.dart';
 import 'package:bookserver/ui/music/music_menu.dart';
 import 'package:bookserver/ui/music/music_names.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/music/track_row.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// An album: its cover, title, artist — who opens their albums — year, number of tracks and
@@ -30,30 +24,10 @@ import 'package:material_ui/material_ui.dart';
 /// menu queues it or puts it on a playlist, as the app bar's does the whole album — and for an
 /// admin finds its details on MusicBrainz, or forgets them.
 class AlbumScreen extends StatefulWidget {
-  const AlbumScreen({
-    super.key,
-    required this.session,
-    required this.catalogs,
-    required this.account,
-    required this.downloads,
-    required this.audiobooks,
-    required this.mediaServers,
-    required this.album,
-    this.library,
-    this.libraries,
-  });
+  const AlbumScreen({super.key, required this.place, required this.album});
 
-  final SessionController session;
-  final CatalogController catalogs;
-  final AccountController account;
-  final DownloadsController downloads;
-  final AudiobookPlayer audiobooks;
-  final MediaServersController mediaServers;
-  final MusicAlbum album;
-
-  /// The library it is browsed in, and every library, for the sidebar; none from a search.
-  final Library? library;
-  final List<Library>? libraries;
+  final MusicPlace place;
+  final Album album;
 
   @override
   State<AlbumScreen> createState() => _AlbumScreenState();
@@ -61,26 +35,20 @@ class AlbumScreen extends StatefulWidget {
 
 class _AlbumScreenState extends State<AlbumScreen> {
   /// The album as the server last answered it: a match or a forget changes it.
-  late var album = widget.album;
+  late Album album = widget.album;
 
-  SessionController get session => widget.session;
-  CatalogController get catalogs => widget.catalogs;
-  AccountController get account => widget.account;
-  DownloadsController get downloads => widget.downloads;
-  AudiobookPlayer get audiobooks => widget.audiobooks;
-  MediaServersController get mediaServers => widget.mediaServers;
+  MusicPlace get place => widget.place;
+  AudiobookPlayer get audiobooks => place.audiobooks;
 
   @override
   Widget build(BuildContext context) {
-    final library = widget.library;
-    final libraries = widget.libraries;
-    return ListScreen<MusicTrack>(
+    return ListScreen<Track>(
       title: album.title,
       // An album holds at least one track: the server drops one whose last track went.
       emptyKey: 'music.albums_empty',
       buildEmpty: true,
       reloadKey: 'browse.reload',
-      load: albumTracks(session, album.id, downloads: downloads),
+      load: () => place.source.tracksOf(album),
       actions: [
         Builder(
           builder: (button) => IconButton(
@@ -88,53 +56,25 @@ class _AlbumScreenState extends State<AlbumScreen> {
             tooltip: context.t('player.more'),
             onPressed: () => offerMusicMenu(
               button,
-              session: session,
+              source: place.source,
               player: audiobooks,
-              load: albumTracks(session, album.id, downloads: downloads),
-              more: [
-                ...musicDownloadItems(
-                  button,
-                  downloads: downloads,
-                  key: (kind: MusicListKind.album, id: album.id),
-                  name: album.title,
-                  download: () => downloads.downloadAlbum(album),
-                ),
-                ...albumDetailsItems(
-                  button,
-                  session: session,
-                  account: account,
-                  downloads: downloads,
-                  album: album,
-                  onChanged: (changed) {
-                    if (mounted) {
-                      setState(() => album = changed);
-                    }
-                  },
-                ),
-              ],
+              load: () => place.source.tracksOf(album),
+              more: albumItems(
+                button,
+                place: place,
+                album: album,
+                onChanged: (changed) {
+                  if (mounted) {
+                    setState(() => album = changed);
+                  }
+                },
+              ),
             ),
           ),
         ),
-        UserMenu(
-          session: session,
-          catalogs: catalogs,
-          account: account,
-          downloads: downloads,
-          mediaServers: mediaServers,
-        ),
+        place.userMenu(),
       ],
-      sidebar: library != null && libraries != null
-          ? LibrarySidebar(
-              session: session,
-              catalogs: catalogs,
-              account: account,
-              downloads: downloads,
-              audiobooks: audiobooks,
-              mediaServers: mediaServers,
-              libraries: libraries,
-              current: library,
-            )
-          : null,
+      sidebar: place.sidebar,
       builder: (context, tracks) => ListenableBuilder(
         listenable: audiobooks,
         builder: (context, _) => _tracks(context, tracks),
@@ -142,32 +82,21 @@ class _AlbumScreenState extends State<AlbumScreen> {
     );
   }
 
-  void _openArtist(BuildContext context, ArtistName artist) =>
+  void _openArtist(BuildContext context, ArtistCredit artist) =>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => ArtistScreen(
-            session: session,
-            catalogs: catalogs,
-            account: account,
-            downloads: downloads,
-            audiobooks: audiobooks,
-            mediaServers: mediaServers,
-            artist: artist,
-            library: widget.library,
-            libraries: widget.libraries,
-          ),
+          builder: (_) => ArtistScreen(place: place, artist: artist),
         ),
       );
 
-  Widget _header(BuildContext context, List<MusicTrack> tracks) {
+  Widget _header(BuildContext context, List<Track> tracks) {
     final artist = album.artist;
     final theme = Theme.of(context);
     return DetailHeader(
       picture: AlbumCover(
-        session: session,
-        albumId: album.id,
+        source: place.source,
+        albumKey: album.key,
         hasCover: album.hasCover,
-        downloads: downloads,
       ),
       title: album.title,
       details: [
@@ -205,8 +134,9 @@ class _AlbumScreenState extends State<AlbumScreen> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        // Only MusicBrainz gives an album genres, which its licence asks to credit.
-        if (album.genres != null) const SourceCredit(provider: 'musicbrainz'),
+        // Only MusicBrainz gives the book server's albums genres, which its licence asks to credit.
+        if (album is MusicAlbum && album.genres != null)
+          const SourceCredit(provider: 'musicbrainz'),
         Wrap(
           spacing: Spacing.small,
           runSpacing: Spacing.small,
@@ -216,15 +146,22 @@ class _AlbumScreenState extends State<AlbumScreen> {
               label: Text(context.t('player.play')),
               onPressed: tracks.isEmpty
                   ? null
-                  : () => unawaited(audiobooks.playTracks(tracks)),
+                  : () => unawaited(
+                      audiobooks.playTracks(tracks, from: place.source),
+                    ),
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.shuffle),
               label: Text(context.t('music.shuffle')),
               onPressed: tracks.isEmpty
                   ? null
-                  : () =>
-                        unawaited(audiobooks.playTracks(tracks, shuffle: true)),
+                  : () => unawaited(
+                      audiobooks.playTracks(
+                        tracks,
+                        from: place.source,
+                        shuffle: true,
+                      ),
+                    ),
             ),
           ],
         ),
@@ -232,7 +169,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
     );
   }
 
-  Widget _tracks(BuildContext context, List<MusicTrack> tracks) {
+  Widget _tracks(BuildContext context, List<Track> tracks) {
     final discs = {for (final track in tracks) ?track.discNumber};
     final artist = album.artist;
     // Each track names its artists only where they aren't simply the album's.
@@ -240,7 +177,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
       (track) =>
           artist != null &&
           track.artists.length == 1 &&
-          track.artists.single == artist,
+          track.artists.single.key == artist.key,
     );
     final rows = <Widget>[];
     int? disc;
@@ -262,11 +199,13 @@ class _AlbumScreenState extends State<AlbumScreen> {
             }, textAlign: TextAlign.end),
           ),
           withArtists: !sameArtists,
-          playing: audiobooks.track?.id == track.id,
-          onTap: () => unawaited(audiobooks.playTracks(tracks, start: index)),
+          playing: audiobooks.isPlaying(track, place.source),
+          onTap: () => unawaited(
+            audiobooks.playTracks(tracks, from: place.source, start: index),
+          ),
           onMore: (anchor) => offerMusicMenu(
             anchor,
-            session: session,
+            source: place.source,
             player: audiobooks,
             load: () async => [track],
           ),

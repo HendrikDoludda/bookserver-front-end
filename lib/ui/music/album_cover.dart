@@ -1,54 +1,52 @@
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/data/music_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/music_source.dart';
 import 'package:bookserver/ui/cover.dart';
-import 'package:bookserver/ui/server_image.dart';
+import 'package:bookserver/ui/source_image.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// An album's square cover — from the device while the album is downloaded in [downloads], drawn
-/// again as its download changes — the placeholder while it loads, and in its place when the album
-/// has none ([hasCover] false).
+/// The square cover of the album [albumKey] on [source] — from the device while the album is
+/// downloaded, drawn again as its download changes — the placeholder while it loads, and in its
+/// place when the album has none ([hasCover] false).
 class AlbumCover extends StatelessWidget {
   const AlbumCover({
     super.key,
-    required this.session,
-    required this.albumId,
+    required this.source,
+    required this.albumKey,
     this.hasCover = true,
-    this.downloads,
   });
 
-  final SessionController session;
-  final int albumId;
+  final MusicSource source;
+  final String albumKey;
   final bool hasCover;
-  final DownloadsController? downloads;
 
   /// The image an [AlbumCover] shows, as the image cache knows it.
-  static ImageProvider imageOf(SessionController session, int albumId) =>
+  static ImageProvider imageOf(MusicSource source, String albumKey) =>
       ResizeImage(
-        ServerImage(session, MusicApi.albumCoverPath(albumId)),
+        SourceImage(
+          of: (source.id, 'album cover', albumKey),
+          load: () => source.cover(albumKey, width: Covers.decodeWidth),
+        ),
         width: Covers.decodeWidth,
       );
 
-  /// Drops album [albumId]'s cover from the image cache, so it loads again where it shows next: a
-  /// match or a forget changes the picture but not its path.
-  static Future<void> forget(SessionController session, int albumId) =>
-      imageOf(session, albumId).evict();
+  /// Drops the album [albumKey]'s cover from the image cache, so it loads again where it shows
+  /// next: a match or a forget changes the picture but not its key.
+  static Future<void> forget(MusicSource source, String albumKey) =>
+      imageOf(source, albumKey).evict();
 
   @override
-  Widget build(BuildContext context) => switch (downloads) {
-    final downloads? => ListenableBuilder(
-      listenable: downloads,
-      builder: (context, _) => _cover(downloads),
-    ),
-    null => _cover(null),
+  Widget build(BuildContext context) => switch (source) {
+    final BookServerMusic music when music.downloads != null =>
+      ListenableBuilder(
+        listenable: music.downloads!,
+        builder: (context, _) => _cover(music.storedAlbum(albumKey)),
+      ),
+    _ => _cover(null),
   };
 
-  Widget _cover(DownloadsController? downloads) {
-    final stored = downloads?.storedMusic((
-      kind: MusicListKind.album,
-      id: albumId,
-    ));
+  Widget _cover(StoredMusicList? stored) {
     final file = stored?.cover;
     return AspectRatio(
       aspectRatio: Covers.albumAspectRatio,
@@ -56,7 +54,7 @@ class AlbumCover extends StatelessWidget {
           ? Image(
               image: file != null
                   ? ResizeImage(FileImage(file), width: Covers.decodeWidth)
-                  : imageOf(session, albumId),
+                  : imageOf(source, albumKey),
               fit: BoxFit.cover,
               // The title next to the cover says what it shows.
               excludeFromSemantics: true,

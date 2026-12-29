@@ -6,6 +6,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/api_version.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -2014,19 +2015,19 @@ void main() {
       addTearDown(player.dispose);
       final tracks = downloads.storedMusic(albumKey)!.tracks;
 
-      await player.playTracks(tracks);
+      await player.playTracks(tracks, from: BookServerMusic(player.session));
       final files = [
         for (final track in tracks) downloads.storedTrack(track.id)!.path,
       ];
       expect(engine.calls, contains('open ${files.join(',')} at 0/0'));
       expect(engine.fetch, isNull);
 
-      await player.addToQueue([MusicApi.trackFrom(song(3, albumId: 8))]);
+      await player.addToQueue([
+        MusicApi.trackFrom(song(3, albumId: 8)),
+      ], from: BookServerMusic(player.session));
       expect(
         engine.calls.lastWhere((call) => call.startsWith('open')),
-        startsWith(
-          'open ${[1, 2, 3].map(MusicApi.trackFilePath).join(',')} at 0/',
-        ),
+        startsWith('open /0/1,/1/2,/2/3 at 0/'),
       );
       expect(engine.fetch, isNotNull);
     });

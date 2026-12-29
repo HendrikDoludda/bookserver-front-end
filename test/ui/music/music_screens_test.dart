@@ -2,16 +2,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bookserver/app.dart';
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/audiobook/mini_player.dart';
+import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/music/album_candidates_screen.dart';
+import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/album_screen.dart';
 import 'package:bookserver/ui/music/artist_screen.dart';
+import 'package:bookserver/ui/music/music_library_screen.dart';
+import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/music/now_playing_screen.dart';
 import 'package:bookserver/ui/music/playlist_screen.dart';
 import 'package:bookserver/ui/music/playlists_screen.dart';
@@ -22,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../support/downloads_server.dart';
 import '../../support/fake_audio_engine.dart';
+import '../../support/fake_music_source.dart';
 import '../../support/fake_server.dart';
 import '../../support/images.dart';
 import '../../support/memory_preferences_store.dart';
@@ -116,7 +124,9 @@ void main() {
         '${request.url.path}${request.url.hasQuery ? '?${request.url.query}' : ''}',
   ];
 
-  String files(List<int> ids) => ids.map(MusicApi.trackFilePath).join(',');
+  /// The list the player opens of [ids]: each track's place in it, then the track.
+  String files(List<int> ids) =>
+      [for (final (index, id) in ids.indexed) '/$index/$id'].join(',');
 
   /// The titles of the track rows on screen, top to bottom.
   List<String> rowTitles(WidgetTester tester) => [
@@ -323,13 +333,19 @@ void main() {
 
         final player = audiobooksOf(tester);
         expect(
-          [for (final entry in player.queue!.upNext) entry.track.id],
+          [
+            for (final entry in player.queue!.upNext)
+              int.parse(entry.track.key),
+          ],
           [4, 5, 5],
         );
 
         await chooseInMenu(tester, 'music.add_to_queue');
         expect(
-          [for (final entry in player.queue!.upNext) entry.track.id],
+          [
+            for (final entry in player.queue!.upNext)
+              int.parse(entry.track.key),
+          ],
           [4, 5, 5, 4, 5],
         );
       },
@@ -930,7 +946,10 @@ void main() {
               .last,
         );
         expect(
-          [for (final entry in player.queue!.entries) entry.track.id],
+          [
+            for (final entry in player.queue!.entries)
+              int.parse(entry.track.key),
+          ],
           [1, 3],
         );
         expect(
@@ -1338,4 +1357,125 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
     },
   );
+
+  group("another server's music", () {
+    const miles = FakeArtist('m1', 'Miles');
+    const album = FakeAlbum('x9', 'Kind of Blue', artist: miles);
+    late FakeMusicSource plex;
+
+    /// Opens [plex]'s library `7`, on a page as its media server's would be.
+    Future<void> open(WidgetTester tester, {bool empty = false}) async {
+      await start(tester, MusicServer(role: 'admin'), followAccount: true);
+      plex = FakeMusicSource(
+        'plex',
+        artistList: empty ? const [] : const [miles],
+        albumList: const [album],
+        trackList: const [
+          FakeTrack('1', 'So What'),
+          FakeTrack('2', 'Blue in Green'),
+        ],
+      );
+      final app = tester.widget<BookserverApp>(find.byType(BookserverApp));
+      const library = (key: '7', name: 'Jazz');
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator).first)
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => MusicLibraryScreen(
+                  place: MusicPlace(
+                    session: app.session,
+                    catalogs: app.catalogs,
+                    account: app.account,
+                    downloads: app.downloads,
+                    audiobooks: app.audiobooks,
+                    mediaServers: app.mediaServers,
+                    source: plex,
+                    library: library,
+                  ),
+                  library: library,
+                ),
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is browsed from its artists to a track, which plays from it', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(find.byTooltip(english.text('browse.search')), findsNothing);
+      await tapAndSettle(tester, cardNamed('Miles'));
+      await tapAndSettle(tester, cardNamed('Kind of Blue'));
+      expect(find.byType(SourceCredit), findsNothing);
+      await tapAndSettle(tester, find.text('Blue in Green'));
+
+      expect(plex.asked, [
+        'artists 7',
+        'albums of m1 in 7',
+        'tracks x9',
+        'cover x9',
+      ]);
+      final entry = audiobooksOf(tester).queue!.current;
+      expect((entry.track.key, entry.source), ('2', plex));
+      expect(find.byType(MiniPlayer), findsOneWidget);
+    });
+
+    testWidgets(
+      "an album's menu queues it and offers nothing the book server keeps",
+      (tester) async {
+        await open(tester);
+        await tapAndSettle(tester, find.text(english.text('music.albums')));
+        await tester.longPress(cardNamed('Kind of Blue'));
+        await tester.pumpAndSettle();
+
+        for (final key in [
+          'music.playlist_add_to',
+          'music.download_album',
+          'music.find_details',
+        ]) {
+          expect(find.text(english.text(key)), findsNothing, reason: key);
+        }
+        await tapAndSettle(
+          tester,
+          find.text(english.text('music.add_to_queue')),
+        );
+        expect(audiobooksOf(tester).queue!.entries, hasLength(2));
+      },
+    );
+
+    testWidgets("that doesn't load says why", (tester) async {
+      await open(tester);
+      plex.failure = const MediaServerSignedOut();
+      await tapAndSettle(tester, cardNamed('Miles'));
+      expect(
+        find.text(english.text('media.signed_out_by_server')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an empty library says so', (tester) async {
+      await open(tester, empty: true);
+
+      expect(find.text(english.text('music.artists_empty')), findsOneWidget);
+    });
+
+    testWidgets("a cover that doesn't load leaves the placeholder", (
+      tester,
+    ) async {
+      await open(tester);
+      plex.failure = const ConnectionException('gone');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AlbumCover(source: plex, albumKey: 'x9'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(plex.asked, contains('cover x9'));
+      expect(find.byIcon(Icons.album), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
