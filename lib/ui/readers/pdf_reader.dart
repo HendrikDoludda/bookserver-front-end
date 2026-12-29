@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/annotation_list.dart';
+import 'package:bookserver/data/annotations_api.dart';
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/chapter_list.dart';
@@ -10,17 +12,22 @@ import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/session_http_client.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/readers/add_checkpoint_button.dart';
+import 'package:bookserver/ui/readers/annotation_dialog.dart';
+import 'package:bookserver/ui/readers/area_picker.dart';
 import 'package:bookserver/ui/readers/contents_list.dart';
 import 'package:bookserver/ui/readers/double_pages_button.dart';
 import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/data/progress_saver.dart';
+import 'package:bookserver/ui/readers/pdf_marks.dart';
 import 'package:bookserver/ui/readers/reader_frame.dart';
 import 'package:bookserver/ui/readers/reading_mode_button.dart';
 import 'package:bookserver/ui/readers/spreads.dart';
 import 'package:bookserver/ui/readers/tap_zones.dart';
 import 'package:bookserver/ui/readers/zoom.dart';
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -29,7 +36,8 @@ import 'package:pdfrx/pdfrx.dart';
 /// through the session: in one column scrolled top to bottom, or one page at a time — two side by
 /// side, where [pairsShown] — from left to right or right to left, as the user's mode says. Its
 /// contents are the PDF's outline and the chapters an admin added; [account] says whether the user
-/// is one. A copy in [downloads] is read from its file.
+/// is one. A copy in [downloads] is read from its file. Over the pages lie the user's own highlights,
+/// made from selected text or a dragged area, each with a comment or without.
 class PdfReader extends StatefulWidget {
   const PdfReader({
     super.key,
@@ -71,6 +79,10 @@ class _PdfReaderState extends State<PdfReader> {
 
   final _frame = GlobalKey<ReaderFrameState>();
   late final ChapterList _chapters;
+  late final AnnotationList _annotations;
+
+  /// Whether a drag marks an area instead of moving the pages.
+  var _markingArea = false;
   PdfDocumentRefDirect? _document;
   int? _seriesId;
   var _mode = ReadingMode.continuous;
@@ -112,6 +124,10 @@ class _PdfReaderState extends State<PdfReader> {
     super.initState();
     _chapters = ChapterList(session: widget.session, bookId: widget.book.id);
     unawaited(_chapters.load());
+    _annotations = AnnotationList(
+      session: widget.session,
+      bookId: widget.book.id,
+    )..addListener(_annotationsChanged);
     _open();
   }
 
@@ -136,6 +152,7 @@ class _PdfReaderState extends State<PdfReader> {
   void dispose() {
     _saver?.close();
     _chapters.dispose();
+    _annotations.dispose();
     _atEnd.dispose();
     unawaited(_close(_document?.document));
     super.dispose();
@@ -217,6 +234,7 @@ class _PdfReaderState extends State<PdfReader> {
         }
       }
       unawaited(_loadOutline(document));
+      unawaited(_loadAnnotations());
     } on Exception {
       // pdfrx wraps every cause, a lost connection as much as a damaged file.
       if (mounted) {
@@ -243,6 +261,126 @@ class _PdfReaderState extends State<PdfReader> {
     } on Exception {
       // A PDF whose outline can't be read shows no contents; it reads as before.
     }
+  }
+
+  Future<void> _loadAnnotations() async {
+    if (!await _annotations.load() && mounted) {
+      _say(context.t('reader.annotations_failed'));
+    }
+  }
+
+  void _annotationsChanged() => setState(() {});
+
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  /// Highlights the text selected in the viewer, each page's part on its own; [commented], once the
+  /// user has typed the comment, which the first part gets.
+  Future<void> _markText(
+    PdfTextSelectionDelegate selection, {
+    bool commented = false,
+  }) async {
+    final pages = _document?.document.pages;
+    final ranges = await selection.getSelectedTextRanges();
+    if (!mounted || pages == null) {
+      return;
+    }
+    final marks = [
+      for (final range in ranges)
+        ?markOfText(range, pages[range.pageNumber - 1]),
+    ];
+    if (marks.isEmpty) {
+      return;
+    }
+    if (commented) {
+      await showAnnotationDialog(
+        context,
+        save: (comment) => _addMarks(marks, selection, comment: comment),
+      );
+    } else {
+      await _trySaving(() => _addMarks(marks, selection));
+    }
+  }
+
+  /// Saves [marks] one after the other, taking each off the list, so that a second try after a
+  /// failure adds only what is missing.
+  Future<void> _addMarks(
+    List<PdfMark> marks,
+    PdfTextSelectionDelegate selection, {
+    String? comment,
+  }) async {
+    var first = comment;
+    while (marks.isNotEmpty) {
+      final (:page, :rects) = marks.first;
+      await _annotations.add(page: page, rects: rects, comment: first);
+      marks.removeAt(0);
+      first = null;
+    }
+    if (mounted) {
+      await selection.clearTextSelection();
+    }
+  }
+
+  /// Highlights the [area] dragged over the viewer; one that marks nothing leaves the user to drag
+  /// again.
+  Future<void> _markArea(Rect area) async {
+    final viewer = _viewer;
+    if (!viewer.isReady) {
+      return;
+    }
+    final mark = markOfArea(
+      Rect.fromPoints(
+        viewer.localToDocument(area.topLeft),
+        viewer.localToDocument(area.bottomRight),
+      ),
+      viewer.layout.pageLayouts,
+      smallest: kTouchSlop / 2 / viewer.currentZoom,
+    );
+    if (mark == null) {
+      return;
+    }
+    setState(() => _markingArea = false);
+    await _trySaving(
+      () => _annotations.add(page: mark.page, rects: mark.rects),
+    );
+  }
+
+  /// Runs [save] and says why when it is refused.
+  Future<void> _trySaving(Future<void> Function() save) async {
+    try {
+      await save();
+    } on Exception catch (error) {
+      if (mounted) {
+        _say(context.t(errorTextKey(error, CatalogScope.of(context))));
+      }
+    }
+  }
+
+  /// Opens the user's highlight at [point], in the viewer's document; false when there is none.
+  bool _openAnnotation(Offset point) {
+    final viewer = _viewer;
+    if (!viewer.isReady) {
+      return false;
+    }
+    final annotation = annotationAt(
+      point,
+      _annotations.value,
+      viewer.layout.pageLayouts,
+      slop: 4 / viewer.currentZoom,
+    );
+    if (annotation == null) {
+      return false;
+    }
+    unawaited(
+      showAnnotationDialog(
+        context,
+        comment: annotation.comment,
+        save: (comment) => _annotations.setComment(annotation, comment),
+        remove: () => _annotations.remove(annotation),
+      ),
+    );
+    return true;
   }
 
   void _goToDest(PdfDest dest) {
@@ -433,6 +571,13 @@ class _PdfReaderState extends State<PdfReader> {
               total: null,
             ),
           ),
+        if (opened)
+          IconButton(
+            icon: const Icon(Icons.highlight_alt),
+            isSelected: _markingArea,
+            tooltip: context.t('reader.annotation_area'),
+            onPressed: () => setState(() => _markingArea = !_markingArea),
+          ),
         if (opened) ZoomButton(step: _zoom, onChanged: _setZoom),
         if (opened && _mode != ReadingMode.continuous && pairsFit(context))
           const DoublePagesButton(),
@@ -482,7 +627,7 @@ class _PdfReaderState extends State<PdfReader> {
         action: const CircularProgressIndicator(),
       );
     }
-    return PdfViewer(
+    final viewer = PdfViewer(
       document,
       // A mode, or pages pairing up or parting, is a new layout: its own viewer, opening at the page
       // on screen, finds that page however the pages lay before.
@@ -500,7 +645,20 @@ class _PdfReaderState extends State<PdfReader> {
         onInteractionEnd: _interactionEnded,
         onViewerReady: _viewerReady,
         onLink: _goToDest,
+        annotations: _annotations.value,
+        onAnnotationAt: _openAnnotation,
+        onMarkText: _markText,
+        highlightLabel: context.t('reader.annotation_highlight'),
+        commentLabel: context.t('reader.annotation_comment'),
       ),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        viewer,
+        if (_markingArea)
+          AreaPicker(onPicked: (area) => unawaited(_markArea(area))),
+      ],
     );
   }
 }
@@ -514,6 +672,10 @@ class _PdfReaderState extends State<PdfReader> {
 /// on an outer third in a paged mode; [onInteractionStart] and [onInteractionEnd] when a drag or a
 /// pinch starts and ends; [onViewerReady] once the viewer has laid out its first pages; [onLink]
 /// with the place a link to one of the PDF's own pages goes to — a link out of it does nothing.
+///
+/// [annotations] are drawn over the pages. A tap goes to [onAnnotationAt] first, with its place in
+/// the document, which answers whether it opened one there; [onMarkText] highlights the selected
+/// text, from the menu on it.
 PdfViewerParams pdfViewerParams({
   required ReadingMode mode,
   bool pairs = false,
@@ -525,6 +687,12 @@ PdfViewerParams pdfViewerParams({
   required VoidCallback onInteractionEnd,
   required VoidCallback onViewerReady,
   required ValueChanged<PdfDest> onLink,
+  List<BookAnnotation> annotations = const [],
+  bool Function(Offset point)? onAnnotationAt,
+  void Function(PdfTextSelectionDelegate selection, {bool commented})?
+  onMarkText,
+  String highlightLabel = '',
+  String commentLabel = '',
 }) {
   final paged = mode != ReadingMode.continuous;
   final paired = pairs && paged;
@@ -578,6 +746,35 @@ PdfViewerParams pdfViewerParams({
         }
       },
     ),
+    pagePaintCallbacks: [
+      // pdfrx counts pages from 1.
+      (canvas, pageRect, page) =>
+          paintAnnotations(canvas, pageRect, page.pageNumber - 1, annotations),
+    ],
+    customizeContextMenuItems: onMarkText == null
+        ? null
+        : (menu, items) {
+            final selection = menu.textSelectionDelegate;
+            // Not for the whole book at once: it would be a highlight for each of its pages.
+            if (!selection.hasSelectedText || selection.isSelectingAllText) {
+              return;
+            }
+            void mark({required bool commented}) {
+              menu.dismissContextMenu();
+              onMarkText(selection, commented: commented);
+            }
+
+            items.insertAll(0, [
+              ContextMenuButtonItem(
+                label: highlightLabel,
+                onPressed: () => mark(commented: false),
+              ),
+              ContextMenuButtonItem(
+                label: commentLabel,
+                onPressed: () => mark(commented: true),
+              ),
+            ]);
+          },
     // pdfrx's own arrow keys only nudge a paged view, which then snaps back.
     onKey: paged
         ? (params, key, isRealKeyPress) {
@@ -595,6 +792,9 @@ PdfViewerParams pdfViewerParams({
     onGeneralTap: (context, controller, details) {
       if (details.type != PdfViewerGeneralTapType.tap) {
         return false;
+      }
+      if (onAnnotationAt?.call(details.documentPosition) ?? false) {
+        return true;
       }
       final width = context.size?.width;
       if (!paged || width == null) {

@@ -170,6 +170,13 @@ final ThemeData darkTheme = _theme(
   ),
 );
 
+/// What the user marked in a PDF, the same in every theme: it lies on the PDF's own pages.
+abstract final class PdfMarkColors {
+  /// See-through, as the text under it has to stay readable, on a dark page as on a white one.
+  static const highlight = Color(0x66FFEB3B);
+  static const commentDot = Color(0xFFEF6C00);
+}
+
 ThemeData _theme(ColorScheme colors) => ThemeData(
   colorScheme: colors,
   checkboxTheme: CheckboxThemeData(
