@@ -1,3 +1,4 @@
+import 'package:bookserver/data/photo_items.dart';
 import 'package:bookserver/data/photos_api.dart';
 import 'package:bookserver/ui/photos/photo_pages.dart';
 
@@ -19,7 +20,7 @@ class TimelinePages extends PhotoPages<PhotoMonths> {
   ];
 
   @override
-  bool matches(PhotoMonths head, int offset, List<Photo> photos) {
+  bool matches(PhotoMonths head, int offset, List<SourcePhoto> photos) {
     if (!super.matches(head, offset, photos)) {
       return false;
     }

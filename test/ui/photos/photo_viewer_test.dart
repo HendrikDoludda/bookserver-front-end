@@ -46,11 +46,11 @@ void main() {
   tearDown(() => HeicSupport.forTests = null);
 
   Finder tileOf(int id) => find.byWidgetPredicate(
-    (widget) => widget is PhotoTile && widget.photo?.id == id,
+    (widget) => widget is PhotoTile && widget.photo?.key == '$id',
   );
 
   Finder viewed(int id) => find.byWidgetPredicate(
-    (widget) => widget is ViewedPhoto && widget.photo?.id == id,
+    (widget) => widget is ViewedPhoto && widget.photo?.key == '$id',
   );
 
   /// Pumps while real time passes, in which pictures decode.
@@ -91,11 +91,13 @@ void main() {
   }
 
   /// The photo in the middle of the window.
-  int shown(WidgetTester tester) => tester
-      .widgetList<ViewedPhoto>(find.byType(ViewedPhoto).hitTestable())
-      .single
-      .photo!
-      .id;
+  int shown(WidgetTester tester) => int.parse(
+    tester
+        .widgetList<ViewedPhoto>(find.byType(ViewedPhoto).hitTestable())
+        .single
+        .photo!
+        .key,
+  );
 
   Future<void> swipe(WidgetTester tester, {bool back = false}) async {
     await tester.fling(
@@ -270,11 +272,13 @@ void main() {
     timeline(tester).jumpTo(3200);
     await tester.pumpAndSettle();
     expect(photos.offsets, [0]);
-    final first = tester
-        .widgetList<PhotoTile>(find.byType(PhotoTile).hitTestable())
-        .last
-        .photo!
-        .id;
+    final first = int.parse(
+      tester
+          .widgetList<PhotoTile>(find.byType(PhotoTile).hitTestable())
+          .last
+          .photo!
+          .key,
+    );
     await tester.tap(tileOf(first));
     await settle(tester);
     expect(shown(tester), first);

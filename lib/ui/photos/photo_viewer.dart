@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bookserver/data/photos_api.dart';
+import 'package:bookserver/data/photo_items.dart';
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/data/preferences.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/photos/photo_details.dart';
@@ -20,7 +20,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 /// last, once it closes.
 Future<int> viewPhoto(
   BuildContext context, {
-  required SessionController session,
+  required PhotoSource source,
   required PhotoPages<Object> pages,
   required int index,
 }) async {
@@ -28,7 +28,7 @@ Future<int> viewPhoto(
   await Navigator.of(context).push(
     FullScreenRoute<void>(
       builder: (_) => PhotoViewer(
-        session: session,
+        source: source,
         pages: pages,
         initialIndex: index,
         onShown: (index) => last = index,
@@ -56,7 +56,7 @@ void bringIntoView(ScrollController controller, double top, double extent) {
 class PhotoViewer extends StatefulWidget {
   const PhotoViewer({
     super.key,
-    required this.session,
+    required this.source,
     required this.pages,
     required this.initialIndex,
     required this.onShown,
@@ -67,7 +67,7 @@ class PhotoViewer extends StatefulWidget {
 
   static const doubleTapScale = 2.5;
 
-  final SessionController session;
+  final PhotoSource source;
   final PhotoPages<Object> pages;
   final int initialIndex;
 
@@ -83,14 +83,14 @@ class _PhotoViewerState extends State<PhotoViewer> {
   late var _index = widget.initialIndex;
 
   /// The photo on screen, kept while the list behind it changes.
-  late Photo? _photo = widget.pages.photoAt(_index);
+  late SourcePhoto? _photo = widget.pages.photoAt(_index);
 
   /// The photo whose original loads first; its neighbours' follow once it is in.
   late var _restedAt = _index;
 
-  /// The ids of the photos in the tree whose originals came in, and of those whose failed.
-  final _originals = <int>{};
-  final _failed = <int>{};
+  /// The keys of the photos in the tree whose originals came in, and of those whose failed.
+  final _originals = <String>{};
+  final _failed = <String>{};
   Timer? _resting;
   var _barShown = true;
 
@@ -161,10 +161,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
 
   /// Starts the time of the photo on screen, once its original is in or has failed.
   void _countDown() {
-    final id = _photo?.id;
+    final key = _photo?.key;
     if (!_playing ||
         _next != null ||
-        !(_originals.contains(id) || _failed.contains(id))) {
+        !(_originals.contains(key) || _failed.contains(key))) {
       return;
     }
     final seconds = PreferencesScope.read(context).preferences.slideshowSeconds;
@@ -223,10 +223,10 @@ class _PhotoViewerState extends State<PhotoViewer> {
       setState(() => _photo = widget.pages.photoAt(_index));
       return;
     }
-    if (widget.pages.photoAt(_index)?.id == photo.id) {
+    if (widget.pages.photoAt(_index)?.key == photo.key) {
       return;
     }
-    switch (widget.pages.find(photo.id, near: _index)) {
+    switch (widget.pages.find(photo.key, near: _index)) {
       case null:
         break;
       case -1:
@@ -251,45 +251,45 @@ class _PhotoViewerState extends State<PhotoViewer> {
     }
   }
 
-  void _showDetails() {
+  void _showDetails(PhotoDetailsSource source) {
     if (_photo case final photo?) {
-      unawaited(showPhotoDetails(context, widget.session, photo.id));
+      unawaited(showPhotoDetails(context, source, photo.key));
     }
   }
 
-  Photo? _photoAt(int index) =>
+  SourcePhoto? _photoAt(int index) =>
       index == _index ? _photo : widget.pages.photoAt(index);
 
   Widget _page(BuildContext context, int index, int decodeWidth) {
     final photo = _photoAt(index);
     return ViewedPhoto(
-      key: ValueKey(photo?.id),
-      session: widget.session,
+      key: ValueKey(photo?.key),
+      source: widget.source,
       photo: photo,
       loadOriginal:
           index == _restedAt ||
           ((index - _restedAt).abs() == 1 &&
-              _originals.contains(_photoAt(_restedAt)?.id)),
+              _originals.contains(_photoAt(_restedAt)?.key)),
       onOriginal: () {
-        if (photo != null && _originals.add(photo.id)) {
+        if (photo != null && _originals.add(photo.key)) {
           setState(() {});
           _countDown();
         }
       },
       onFailed: () {
-        if (photo != null && _failed.add(photo.id)) {
+        if (photo != null && _failed.add(photo.key)) {
           _countDown();
         }
       },
       onGone: () {
-        _originals.remove(photo?.id);
-        _failed.remove(photo?.id);
+        _originals.remove(photo?.key);
+        _failed.remove(photo?.key);
       },
     );
   }
 
   double? _shapeOf(int index) => switch (_photoAt(index)) {
-    Photo(:final width, :final height) when height > 0 => width / height,
+    SourcePhoto(:final width, :final height) when height > 0 => width / height,
     _ => null,
   };
 
@@ -369,11 +369,12 @@ class _PhotoViewerState extends State<PhotoViewer> {
                 onPressed: widget.pages.count < 2 ? null : _play,
               ),
               _timeButton(context),
-              IconButton(
-                icon: const Icon(Icons.info_outline),
-                tooltip: context.t('photos.details'),
-                onPressed: _photo == null ? null : _showDetails,
-              ),
+              if (widget.source case final PhotoDetailsSource source)
+                IconButton(
+                  icon: const Icon(Icons.info_outline),
+                  tooltip: context.t('photos.details'),
+                  onPressed: _photo == null ? null : () => _showDetails(source),
+                ),
             ],
           ),
         ),

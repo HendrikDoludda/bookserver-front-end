@@ -37,7 +37,7 @@ void main() {
   Finder reload() => find.byTooltip(english.text('browse.reload'));
 
   Finder tileOf(int id) => find.byWidgetPredicate(
-    (widget) => widget is PhotoTile && widget.photo?.id == id,
+    (widget) => widget is PhotoTile && widget.photo?.key == '$id',
   );
 
   int asked(PhotoServer photos, String path) => photos.server.requests
@@ -272,9 +272,9 @@ void main() {
           for (final tile in tester.widgetList<PhotoTile>(
             find.byType(PhotoTile),
           ))
-            tile.photo!.id,
+            tile.photo!.key,
         ],
-        [11, 12, 13, 14],
+        ['11', '12', '13', '14'],
       );
       expect(
         tester.getRect(tileOf(11)).top,
@@ -437,11 +437,13 @@ void main() {
       }
     }
 
-    int shown(WidgetTester tester) => tester
-        .widgetList<ViewedPhoto>(find.byType(ViewedPhoto).hitTestable())
-        .single
-        .photo!
-        .id;
+    int shown(WidgetTester tester) => int.parse(
+      tester
+          .widgetList<ViewedPhoto>(find.byType(ViewedPhoto).hitTestable())
+          .single
+          .photo!
+          .key,
+    );
 
     testWidgets('stays within it, oldest first', (tester) async {
       await openAlbum(

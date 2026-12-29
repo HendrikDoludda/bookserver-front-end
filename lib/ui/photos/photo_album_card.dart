@@ -1,9 +1,9 @@
-import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/photo_items.dart';
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
-import 'package:bookserver/ui/server_image.dart';
+import 'package:bookserver/ui/photos/photo_images.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,13 +11,13 @@ import 'package:material_ui/material_ui.dart';
 class PhotoAlbumCard extends StatelessWidget {
   const PhotoAlbumCard({
     super.key,
-    required this.session,
+    required this.source,
     required this.album,
     required this.onTap,
   });
 
-  final SessionController session;
-  final PhotoAlbum album;
+  final PhotoSource source;
+  final SourceAlbum album;
   final VoidCallback onTap;
 
   @override
@@ -26,9 +26,9 @@ class PhotoAlbumCard extends StatelessWidget {
     return CoverCard(
       cover: AspectRatio(
         aspectRatio: Covers.albumAspectRatio,
-        child: switch (album.coverPhotoId) {
+        child: switch (album.coverPhotoKey) {
           final photo? => Image(
-            image: ServerImage(session, PhotosApi.thumbnailPath(photo)),
+            image: thumbnailOf(source, photo),
             fit: BoxFit.cover,
             // The name under the picture says what it shows.
             excludeFromSemantics: true,

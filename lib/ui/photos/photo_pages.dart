@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bookserver/data/photos_api.dart';
+import 'package:bookserver/data/photo_items.dart';
 import 'package:flutter/foundation.dart';
 
 /// A list of photos too long to load whole: its [head], which counts them, and those that were on
@@ -19,7 +19,7 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
   static const retryAfter = Duration(seconds: 5);
 
   final Future<H> Function() loadHead;
-  final Future<List<Photo>> Function(int offset, int limit) loadPhotos;
+  final Future<List<SourcePhoto>> Function(int offset, int limit) loadPhotos;
 
   H? _head;
   Exception? _error;
@@ -28,10 +28,10 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
   /// Counts the loads of everything: an answer to a request from before the last is dropped.
   var _generation = 0;
 
-  final _pages = <int, List<Photo>>{};
+  final _pages = <int, List<SourcePhoto>>{};
 
   /// The pages from before the last load of everything, shown until the new ones are in.
-  var _before = const <int, List<Photo>>{};
+  var _before = const <int, List<SourcePhoto>>{};
 
   /// The pages in, on their way, or waiting for their next try.
   final _asked = <int>{};
@@ -66,7 +66,7 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
 
   /// Whether [photos], the page from [offset] on, are what [head] promises there.
   @protected
-  bool matches(H head, int offset, List<Photo> photos) =>
+  bool matches(H head, int offset, List<SourcePhoto> photos) =>
       photos.length == (countIn(head) - offset).clamp(0, pageSize);
 
   /// Why the head didn't load.
@@ -76,15 +76,15 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
   bool get loading => _loading;
 
   /// The photo at [index] in the whole list, once its page is in.
-  Photo? photoAt(int index) {
+  SourcePhoto? photoAt(int index) {
     final (page, at) = (index ~/ pageSize, index % pageSize);
     final photos = _pages[page] ?? _before[page];
     return photos == null || at >= photos.length ? null : photos[at];
   }
 
-  /// Where photo [id] is in the list now, looked for around [near]; -1 when it isn't there, null
+  /// Where the photo [key] is in the list now, looked for around [near]; -1 when it isn't there, null
   /// while the pages it may be on, asked for here, aren't all in.
-  int? find(int id, {required int near}) {
+  int? find(String key, {required int near}) {
     if (_head == null) {
       return null;
     }
@@ -100,7 +100,7 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
         complete = false;
         continue;
       }
-      final at = photos.indexWhere((photo) => photo.id == id);
+      final at = photos.indexWhere((photo) => photo.key == key);
       if (at >= 0) {
         return page * pageSize + at;
       }

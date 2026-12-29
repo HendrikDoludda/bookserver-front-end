@@ -1,8 +1,8 @@
-import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/photo_items.dart';
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/date_text.dart';
-import 'package:bookserver/ui/server_image.dart';
+import 'package:bookserver/ui/photos/photo_images.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 class ViewedPhoto extends StatefulWidget {
   const ViewedPhoto({
     super.key,
-    required this.session,
+    required this.source,
     required this.photo,
     required this.loadOriginal,
     required this.onOriginal,
@@ -24,8 +24,8 @@ class ViewedPhoto extends StatefulWidget {
   // 24 megapixels would take 98.
   static const decodeSide = 3072;
 
-  final SessionController session;
-  final Photo? photo;
+  final PhotoSource source;
+  final SourcePhoto? photo;
 
   /// Lets the original load; one that started stays when this turns false.
   final bool loadOriginal;
@@ -39,18 +39,6 @@ class ViewedPhoto extends StatefulWidget {
   /// Called as this leaves the tree, where a rebuild can't be asked for: its original loads anew
   /// the next time.
   final VoidCallback onGone;
-
-  static ImageProvider originalOf(SessionController session, int id) =>
-      ResizeImage(
-        ServerImage(
-          session,
-          PhotosApi.originalPath(id),
-          timeout: PhotosApi.originalTimeout,
-        ),
-        width: decodeSide,
-        height: decodeSide,
-        policy: ResizeImagePolicy.fit,
-      );
 
   @override
   State<ViewedPhoto> createState() => _ViewedPhotoState();
@@ -121,10 +109,7 @@ class _ViewedPhotoState extends State<ViewedPhoto> {
         fit: StackFit.expand,
         children: [
           Image(
-            image: ServerImage(
-              widget.session,
-              PhotosApi.thumbnailPath(photo.id),
-            ),
+            image: thumbnailOf(widget.source, photo.key),
             fit: BoxFit.contain,
             excludeFromSemantics: true,
             errorBuilder: (context, error, stackTrace) =>
@@ -133,7 +118,12 @@ class _ViewedPhotoState extends State<ViewedPhoto> {
           if (_original)
             Image(
               key: ValueKey(_attempt),
-              image: ViewedPhoto.originalOf(widget.session, photo.id),
+              image: ResizeImage(
+                originalOf(widget.source, photo.key),
+                width: ViewedPhoto.decodeSide,
+                height: ViewedPhoto.decodeSide,
+                policy: ResizeImagePolicy.fit,
+              ),
               fit: BoxFit.contain,
               excludeFromSemantics: true,
               frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {

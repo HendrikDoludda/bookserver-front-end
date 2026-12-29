@@ -60,7 +60,7 @@ void main() {
     pages.want(450, 600);
     await tester.pump(moment);
     expect(album.offsets, [0, 400]);
-    expect(pages.photoAt(499)!.id, 499);
+    expect(pages.photoAt(499)!.key, '499');
     expect(pages.photoAt(300), isNull);
     expect(album.loads, 1);
     pages.dispose();
@@ -88,7 +88,7 @@ void main() {
       await tester.pump(moment);
       expect(album.loads, 2);
       expect(pages.count, now);
-      expect(pages.photoAt(now - 1)!.id, now - 1);
+      expect(pages.photoAt(now - 1)!.key, '${now - 1}');
       pages.dispose();
     }
   });
@@ -120,7 +120,7 @@ void main() {
     await tester.pump(moment);
     held.complete();
     await tester.pump(moment);
-    expect(pages.photoAt(7)!.id, 7);
+    expect(pages.photoAt(7)!.key, '7');
     expect(album.offsets, [0, 0]);
     expect(album.loads, 2);
     pages.dispose();

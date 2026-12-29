@@ -1,55 +1,34 @@
 import 'dart:async';
 
-import 'package:bookserver/data/account_controller.dart';
-import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/data/heic_support.dart';
-import 'package:bookserver/data/media/media_servers_controller.dart';
-import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/photo_items.dart';
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
-import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/photos/loaded_body.dart';
 import 'package:bookserver/ui/photos/photo_album_card.dart';
 import 'package:bookserver/ui/photos/photo_album_screen.dart';
+import 'package:bookserver/ui/photos/photo_place.dart';
 import 'package:bookserver/ui/photos/photo_timeline.dart';
 import 'package:bookserver/ui/photos/timeline_pages.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
+import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A photo library: its timeline — its photos under month headings, newest first — and its albums on
-/// two tabs, with the [libraries] to switch to beside them. A device that can't display HEIC is told
-/// how many photos it is shown.
+/// two tabs, or its albums alone where [place]'s source keeps no timeline, with the libraries to
+/// switch to beside them. A device that can't display HEIC is told how many photos it is shown.
 class PhotoLibraryScreen extends StatefulWidget {
   const PhotoLibraryScreen({
     super.key,
-    required this.session,
-    required this.catalogs,
-    required this.account,
-    required this.downloads,
-    required this.audiobooks,
-    required this.mediaServers,
+    required this.place,
     required this.library,
-    required this.libraries,
   });
 
-  final SessionController session;
-  final CatalogController catalogs;
-  final AccountController account;
-  final DownloadsController downloads;
-  final AudiobookPlayer audiobooks;
-  final MediaServersController mediaServers;
-  final Library library;
-
-  /// Every library, as the library grid loaded them.
-  final List<Library> libraries;
+  final PhotoPlace place;
+  final SourceLibrary library;
 
   @override
   State<PhotoLibraryScreen> createState() => _PhotoLibraryScreenState();
@@ -61,47 +40,35 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
   late final _tabs = TabController(length: 2, vsync: this)
     ..addListener(_tabChanged);
 
-  late final _pages = TimelinePages(
-    loadMonths: () async {
-      final heic = await HeicSupport.check();
-      return widget.session.authorized(
-        (api, token) =>
-            PhotosApi(api).monthsOf(widget.library.id, token, heic: heic),
-      );
-    },
-    loadPhotos: (offset, limit) async {
-      final heic = await HeicSupport.check();
-      return widget.session.authorized(
-        (api, token) => PhotosApi(api).photosOf(
-          widget.library.id,
-          token,
-          heic: heic,
-          offset: offset,
-          limit: limit,
-        ),
-      );
-    },
-  );
+  /// The timeline's photos; null without a timeline.
+  late final TimelinePages? _pages = switch (widget.place.source) {
+    final PhotoTimelineSource source => TimelinePages(
+      loadMonths: () => source.monthsOf(widget.library.key),
+      loadPhotos: (offset, limit) =>
+          source.photosOf(widget.library.key, offset: offset, limit: limit),
+    ),
+    _ => null,
+  };
 
-  List<PhotoAlbum>? _albums;
+  List<SourceAlbum>? _albums;
   Exception? _albumsError;
   var _albumsLoading = false;
 
   /// The tab on screen.
   var _tab = 0;
 
-  bool get _onAlbums => _tab == 1;
+  bool get _onAlbums => _pages == null || _tab == 1;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_pages.load());
+    unawaited(_pages?.load() ?? _loadAlbums());
   }
 
   @override
   void dispose() {
     _tabs.dispose();
-    _pages.dispose();
+    _pages?.dispose();
     super.dispose();
   }
 
@@ -118,9 +85,7 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
   Future<void> _loadAlbums() async {
     setState(() => _albumsLoading = true);
     try {
-      final albums = await widget.session.authorized(
-        (api, token) => PhotosApi(api).albumsOf(widget.library.id, token),
-      );
+      final albums = await widget.place.source.albums(widget.library.key);
       if (mounted) {
         setState(() {
           _albums = albums;
@@ -138,47 +103,20 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
     }
   }
 
-  void _openAlbum(PhotoAlbum album) => Navigator.of(context).push(
+  void _openAlbum(SourceAlbum album) => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => PhotoAlbumScreen(
-        session: widget.session,
-        catalogs: widget.catalogs,
-        account: widget.account,
-        downloads: widget.downloads,
-        audiobooks: widget.audiobooks,
-        mediaServers: widget.mediaServers,
-        library: widget.library,
-        libraries: widget.libraries,
-        album: album,
-      ),
+      builder: (_) => PhotoAlbumScreen(place: widget.place, album: album),
     ),
   );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _pages,
-    builder: (context, _) {
-      final loading = _onAlbums ? _albumsLoading : _pages.loading;
-      return SidebarScaffold(
-        title: widget.library.name,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: context.t('browse.reload'),
-            onPressed: loading
-                ? null
-                : _onAlbums
-                ? _loadAlbums
-                : _pages.load,
-          ),
-          UserMenu(
-            session: widget.session,
-            catalogs: widget.catalogs,
-            account: widget.account,
-            downloads: widget.downloads,
-            mediaServers: widget.mediaServers,
-          ),
-        ],
+  Widget build(BuildContext context) => switch (_pages) {
+    final pages? => ListenableBuilder(
+      listenable: pages,
+      builder: (context, _) => _screen(
+        context,
+        loading: _onAlbums ? _albumsLoading : pages.loading,
+        onReload: _onAlbums ? _loadAlbums : pages.load,
         bottom: TabBar(
           controller: _tabs,
           tabs: [
@@ -186,41 +124,60 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
             Tab(text: context.t('photos.albums')),
           ],
         ),
-        sidebar: LibrarySidebar(
-          session: widget.session,
-          catalogs: widget.catalogs,
-          account: widget.account,
-          downloads: widget.downloads,
-          audiobooks: widget.audiobooks,
-          mediaServers: widget.mediaServers,
-          libraries: widget.libraries,
-          current: widget.library,
-        ),
         // Both stay built, so the timeline is where it was when its tab comes back.
         body: IndexedStack(
           index: _tab,
           sizing: StackFit.expand,
           children: [
             LoadedBody(
-              loading: _pages.loading,
-              error: _pages.error,
-              onReload: _pages.load,
-              child: _timeline(context),
+              loading: pages.loading,
+              error: pages.error,
+              onReload: pages.load,
+              child: _timeline(context, pages),
             ),
-            LoadedBody(
-              loading: _albumsLoading,
-              error: _albumsError,
-              onReload: _loadAlbums,
-              child: _albumGrid(context),
-            ),
+            _albumsBody(context),
           ],
         ),
-      );
-    },
+      ),
+    ),
+    null => _screen(
+      context,
+      loading: _albumsLoading,
+      onReload: _loadAlbums,
+      body: _albumsBody(context),
+    ),
+  };
+
+  Widget _screen(
+    BuildContext context, {
+    required bool loading,
+    required VoidCallback onReload,
+    required Widget body,
+    PreferredSizeWidget? bottom,
+  }) => SidebarScaffold(
+    title: widget.library.name,
+    actions: [
+      IconButton(
+        icon: const Icon(Icons.refresh),
+        tooltip: context.t('browse.reload'),
+        onPressed: loading ? null : onReload,
+      ),
+      widget.place.userMenu(),
+    ],
+    bottom: bottom,
+    sidebar: widget.place.sidebar,
+    body: body,
   );
 
-  Widget? _timeline(BuildContext context) {
-    final months = _pages.months;
+  Widget _albumsBody(BuildContext context) => LoadedBody(
+    loading: _albumsLoading,
+    error: _albumsError,
+    onReload: _loadAlbums,
+    child: _albumGrid(context),
+  );
+
+  Widget? _timeline(BuildContext context, TimelinePages pages) {
+    final months = pages.months;
     if (months == null) {
       return null;
     }
@@ -232,7 +189,7 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
       // Flutter's grid asks a layout of its own for a first child even when there is none.
       months.listedCount == 0
           ? const SizedBox.expand()
-          : PhotoTimeline(session: widget.session, pages: _pages),
+          : PhotoTimeline(source: widget.place.source, pages: pages),
     );
   }
 
@@ -251,7 +208,7 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
         withDetail: true,
         aspectRatio: Covers.albumAspectRatio,
         itemBuilder: (context, index) => PhotoAlbumCard(
-          session: widget.session,
+          source: widget.place.source,
           album: albums[index],
           onTap: () => _openAlbum(albums[index]),
         ),

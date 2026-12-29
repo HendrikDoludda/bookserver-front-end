@@ -15,11 +15,13 @@ import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
+import 'package:bookserver/ui/photos/photo_place.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/reports/reports_scope.dart';
 import 'package:bookserver/ui/reports/reports_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
+import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -242,17 +244,20 @@ class LibrarySidebar extends StatelessWidget {
           library: library,
           libraries: libraries,
         ),
-        library: (key: '${library.id}', name: library.name),
+        library: SourcePlace.libraryOf(library),
       ),
       LibraryType.photos => PhotoLibraryScreen(
-        session: session,
-        catalogs: catalogs,
-        account: account,
-        downloads: downloads,
-        audiobooks: audiobooks,
-        mediaServers: mediaServers,
-        library: library,
-        libraries: libraries,
+        place: PhotoPlace.bookServer(
+          session: session,
+          catalogs: catalogs,
+          account: account,
+          downloads: downloads,
+          audiobooks: audiobooks,
+          mediaServers: mediaServers,
+          library: library,
+          libraries: libraries,
+        ),
+        library: SourcePlace.libraryOf(library),
       ),
       LibraryType.reports => ReportsScreen(
         reports: ReportsScope.read(context)!,

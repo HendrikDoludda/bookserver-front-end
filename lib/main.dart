@@ -76,7 +76,6 @@ Future<void> main() async {
   final reports = ReportsController(session: session, account: account);
   await reports.load();
   final audiobooks = AudiobookPlayer(
-    session: session,
     engine: MediaKitAudioEngine(),
     focus: SessionAudioFocus(),
     preferences: preferences,

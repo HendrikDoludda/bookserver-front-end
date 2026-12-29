@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/audiobook_source.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
@@ -9,7 +10,7 @@ import 'package:bookserver/data/session_controller.dart';
 /// [rest], at once the first time the book's end is reached, and what still waits when asked to
 /// ([saveNow]) or when the reader closes. With [local], each place is also kept there as reached
 /// and when.
-class ProgressSaver {
+class ProgressSaver implements PlaceKeeper {
   ProgressSaver({
     required this.session,
     required this.bookId,
@@ -44,6 +45,7 @@ class ProgressSaver {
   Timer? _timer;
 
   /// The reader moved to [position] of [total]: saved once it rests there.
+  @override
   void moved(int position, int total) {
     final place = (position: position, total: total);
     if (place == _last) {
@@ -57,6 +59,7 @@ class ProgressSaver {
 
   /// The book's end is on screen at [position] of [total]: the first time, saved at once and
   /// marked finished; after that, a move.
+  @override
   void ended(int position, int total) {
     if (_ended) {
       moved(position, total);
@@ -75,12 +78,14 @@ class ProgressSaver {
       index == count - 1 ? ended(index, count) : moved(index, count);
 
   /// Sends a place still waiting, at once, without waiting for it to rest.
+  @override
   void saveNow() {
     _timer?.cancel();
     _flush();
   }
 
   /// Sends a place still waiting, at once: the reader closes.
+  @override
   void close() => saveNow();
 
   void _flush() {

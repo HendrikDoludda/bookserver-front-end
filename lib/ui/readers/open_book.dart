@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
+import 'package:bookserver/data/book_server_audiobook.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/time_log.dart';
-import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/readers/epub_reader.dart';
+import 'package:bookserver/ui/readers/next_book.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/pdf_reader.dart';
 import 'package:bookserver/ui/time_log_scope.dart';
@@ -34,11 +35,15 @@ Future<void> openBook(
 }) async {
   if (book.format == BookFormat.unsupported ||
       (book.format.isAudio && audiobooks == null)) {
-    _sayUnsupported(context);
+    sayUnsupported(context);
     return;
   }
   if (audiobooks != null && book.format.isAudio) {
-    unawaited(audiobooks.open(book));
+    unawaited(
+      audiobooks.open(
+        BookServerAudiobook(session, book, downloads: audiobooks.downloads),
+      ),
+    );
     await Navigator.of(context).push(
       FullScreenRoute<void>(
         builder: (_) => AudiobookScreen(player: audiobooks),
@@ -57,12 +62,6 @@ Future<void> openBook(
       ),
     ),
   );
-}
-
-void _sayUnsupported(BuildContext context) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(context.t('reader.unsupported'))));
 }
 
 /// The one screen books are read in: the first book, then each next one its reader opens. The time
@@ -125,7 +124,7 @@ class _ReadingScreenState extends State<_ReadingScreen> {
 
   void _openNext(Book next) {
     if (next.format == BookFormat.unsupported || next.format.isAudio) {
-      _sayUnsupported(context);
+      sayUnsupported(context);
       return;
     }
     _time?.closed();

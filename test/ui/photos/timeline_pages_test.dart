@@ -67,7 +67,7 @@ void main() {
     await tester.pump(moment);
 
     expect(library.offsets, [0]);
-    expect(pages.photoAt(199)!.id, 199);
+    expect(pages.photoAt(199)!.key, '199');
     expect(pages.photoAt(200), isNull);
 
     pages.want(390, 410);
@@ -77,7 +77,7 @@ void main() {
     pages.want(990, 5000);
     await tester.pump(moment);
     expect(library.offsets, [0, 200, 400, 800]);
-    expect(pages.photoAt(999)!.id, 999);
+    expect(pages.photoAt(999)!.key, '999');
     expect(library.monthLoads, 1, reason: 'every page matched its months');
     pages.dispose();
   });
@@ -207,16 +207,16 @@ void main() {
   ) async {
     final library = _Library({july: 1000});
     final pages = library.pages;
-    expect(pages.find(5, near: 5), isNull);
+    expect(pages.find('5', near: 5), isNull);
     await pages.load();
     pages.want(150, 160);
     await tester.pump(moment);
-    expect(pages.find(155, near: 150), 155);
-    expect(pages.find(205, near: 190), isNull, reason: 'its page is not in');
+    expect(pages.find('155', near: 150), 155);
+    expect(pages.find('205', near: 190), isNull, reason: 'its page is not in');
     await tester.pump(moment);
     expect(library.offsets, [0, 200]);
-    expect(pages.find(205, near: 190), 205);
-    expect(pages.find(5000, near: 190), -1);
+    expect(pages.find('205', near: 190), 205);
+    expect(pages.find('5000', near: 190), -1);
     pages.dispose();
   });
 

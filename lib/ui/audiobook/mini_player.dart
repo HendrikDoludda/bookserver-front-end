@@ -1,11 +1,10 @@
 import 'dart:async';
 
 import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/audiobook/audiobook_cover.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
-import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
 import 'package:bookserver/ui/music/music_names.dart';
@@ -86,8 +85,8 @@ class MiniPlayer extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final (cover, title, detail) = switch ((book, entry)) {
       (final book?, _) => (
-        Cover(session: player.session, kind: CoverKind.book, id: book.id),
-        book.shownTitle,
+        AudiobookCover(book: book),
+        book.title,
         chapter == null ? null : chapterName(context, chapter),
       ),
       (_, QueueEntry(:final track, :final source)) => (

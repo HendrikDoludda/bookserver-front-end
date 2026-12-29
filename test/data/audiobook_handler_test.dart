@@ -10,16 +10,20 @@ import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/session_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../support/book_server_player.dart';
 import '../support/downloads_server.dart';
 import '../support/fake_audio_engine.dart';
+import '../support/fake_audiobook.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
 void main() {
+  late SessionController session;
   const dune = Book(
     id: 5,
     title: 'dune',
@@ -86,8 +90,8 @@ void main() {
           return notFound();
       }
     });
+    session = await signedInSession(server);
     player = AudiobookPlayer(
-      session: await signedInSession(server),
       engine: engine,
       focus: FakeAudioFocus(),
       preferences: preferences,
@@ -112,7 +116,7 @@ void main() {
     'play, pause, seek, back 15 s and forward 30 s reach the player',
     () async {
       await start();
-      await player.open(dune);
+      await player.openBook(session, dune);
       engine.calls.clear();
 
       await handler.play();
@@ -135,7 +139,7 @@ void main() {
       'the chapter playing, within 3 s of it to the one before, before the first to the '
       "book's start", () async {
     await start();
-    await player.open(dune);
+    await player.openBook(session, dune);
     engine.calls.clear();
 
     at(60);
@@ -166,7 +170,7 @@ void main() {
     "a book without chapters goes back to its start, and nowhere next",
     () async {
       await start();
-      await player.open(hyperion);
+      await player.openBook(session, hyperion);
       engine.calls.clear();
 
       at(40);
@@ -185,7 +189,7 @@ void main() {
     expect(state().controls, isEmpty);
     expect(state().systemActions, isEmpty);
 
-    final opening = player.open(dune);
+    final opening = player.openBook(session, dune);
     expect(state().processingState, AudioProcessingState.loading);
     hold.complete();
     await opening;
@@ -212,7 +216,7 @@ void main() {
 
   test('a book without chapters shows no Previous and Next', () async {
     await start();
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
 
     expect(state().controls, [
       MediaControl.rewind,
@@ -224,7 +228,7 @@ void main() {
 
   test("its speed is the player's", () async {
     await start();
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     await preferences.setAudiobookSpeed(150);
     engine.report(position: const Duration(seconds: 1));
@@ -237,7 +241,7 @@ void main() {
     'itself: on at the speed while it plays, held while it is paused',
     () async {
       await start();
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       at(10);
       final sent = state();
@@ -274,13 +278,13 @@ void main() {
 
   test("Stop unloads the book, as the mini player's Close does, and the controls let it go", () async {
     await start();
-    await player.open(dune);
+    await player.openBook(session, dune);
     await player.play();
 
     await handler.stop();
 
     expect(engine.calls.last, 'stop');
-    expect(player.book, isNull);
+    expect(player.serverBook, isNull);
     expect(state().processingState, AudioProcessingState.idle);
     expect(state().controls, isEmpty);
   });
@@ -288,7 +292,7 @@ void main() {
   test("the media item carries the book's title, author, series and length, and its cover "
       'saved to a file of its own; another book replaces it, and its cover file goes', () async {
     await start();
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     await handler.coversSaved;
     final withCover = handler.mediaItem.value;
@@ -311,7 +315,7 @@ void main() {
     final cover = File.fromUri(withCover.artUri!);
     expect(await cover.readAsBytes(), [1, 2, 3]);
 
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
     final item = handler.mediaItem.value!;
     expect((item.id, item.title, item.artUri), ('6', 'Hyperion', null));
     await handler.coversSaved;
@@ -337,8 +341,8 @@ void main() {
             return notFound();
         }
       });
+      session = await signedInSession(server);
       final slow = AudiobookPlayer(
-        session: await signedInSession(server),
         engine: FakeAudioEngine(),
         focus: FakeAudioFocus(),
         preferences: preferences,
@@ -350,8 +354,8 @@ void main() {
         clock: () => now,
       );
 
-      await slow.open(dune);
-      await slow.open(hyperion);
+      await slow.openBook(session, dune);
+      await slow.openBook(session, hyperion);
       hold.complete();
       await slowHandler.coversSaved;
 
@@ -394,7 +398,6 @@ void main() {
     await until(() => downloads.count == 1);
     final cover = downloads.stored(10)!.cover!;
     final player = AudiobookPlayer(
-      session: session,
       engine: FakeAudioEngine(),
       focus: FakeAudioFocus(),
       preferences: PreferencesController(store: MemoryPreferencesStore()),
@@ -409,18 +412,29 @@ void main() {
     );
     offline = true;
 
-    await player.open(stored.book);
+    await player.openBook(session, stored.book);
     await handler.coversSaved;
     final shown = File.fromUri(handler.mediaItem.value!.artUri!);
     expect(shown.readAsStringSync(), 'cover');
     expect(shown.path, isNot(cover.path));
 
-    await player.open(
+    await player.openBook(
+      session,
       const Book(id: 11, title: 'Hyperion', format: BookFormat.audio),
     );
     await handler.coversSaved;
     expect(shown.existsSync(), isFalse);
     expect(cover.readAsStringSync(), 'cover');
+  });
+
+  test("another server's book shows its own title, author and cover", () async {
+    await start();
+    await player.open(FakeAudiobook('jellyfin', 'e1'));
+    await handler.coversSaved;
+
+    final item = handler.mediaItem.value!;
+    expect((item.id, item.title, item.artist), ('e1', 'Emma', 'Jane Austen'));
+    expect(File.fromUri(item.artUri!).readAsStringSync(), 'cover of e1');
   });
 
   group('a queue', () {
@@ -446,7 +460,7 @@ void main() {
         'cover; a track of the same album keeps the cover, one of an album without any shows '
         'none', () async {
       await start();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       await handler.coversSaved;
 
       final first = handler.mediaItem.value!;
@@ -481,7 +495,7 @@ void main() {
     test('the controls are Previous, play or pause and Next, all three in the compact '
         'notification; Next and Previous go by tracks', () async {
       await start();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
 
       expect(state().controls, [
         MediaControl.skipToPrevious,

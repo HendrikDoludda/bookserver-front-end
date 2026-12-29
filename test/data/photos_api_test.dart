@@ -263,8 +263,8 @@ void main() {
     final server = FakeServer((_) async => jsonAnswer(details));
     final read = await apiFor(server).detailsOf(7, 'session-1');
     expect(
-      (read.photo.id, read.fileName, read.albumName, read.camera),
-      (7, 'IMG_1.HEIC', 'Trip', 'Apple iPhone 15'),
+      (read.photo.key, read.fileName, read.albumName, read.camera),
+      ('7', 'IMG_1.HEIC', 'Trip', 'Apple iPhone 15'),
     );
     expect(read.hasLocation, isTrue);
     expect(server.requests.single.url.path, '/api/v1/photos/items/7');

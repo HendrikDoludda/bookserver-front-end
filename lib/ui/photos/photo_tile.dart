@@ -1,9 +1,9 @@
-import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/photo_items.dart';
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/date_text.dart';
-import 'package:bookserver/ui/server_image.dart';
+import 'package:bookserver/ui/photos/photo_images.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A photo's thumbnail, cropped to fill its tile; plain gray while it loads, and before [photo] is
@@ -11,13 +11,13 @@ import 'package:material_ui/material_ui.dart';
 class PhotoTile extends StatelessWidget {
   const PhotoTile({
     super.key,
-    required this.session,
+    required this.source,
     required this.photo,
     required this.onTap,
   });
 
-  final SessionController session;
-  final Photo? photo;
+  final PhotoSource source;
+  final SourcePhoto? photo;
   final VoidCallback onTap;
 
   @override
@@ -40,7 +40,7 @@ class PhotoTile extends StatelessWidget {
         children: [
           Image(
             // Decoded as it is: the server's thumbnails are small already.
-            image: ServerImage(session, PhotosApi.thumbnailPath(photo.id)),
+            image: thumbnailOf(source, photo.key),
             fit: BoxFit.cover,
             excludeFromSemantics: true,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>

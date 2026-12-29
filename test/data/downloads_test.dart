@@ -2006,7 +2006,6 @@ void main() {
       );
       await preferences.load();
       final player = AudiobookPlayer(
-        session: session,
         engine: engine,
         focus: FakeAudioFocus(),
         preferences: preferences,
@@ -2015,7 +2014,7 @@ void main() {
       addTearDown(player.dispose);
       final tracks = downloads.storedMusic(albumKey)!.tracks;
 
-      await player.playTracks(tracks, from: BookServerMusic(player.session));
+      await player.playTracks(tracks, from: BookServerMusic(session));
       final files = [
         for (final track in tracks) downloads.storedTrack(track.id)!.path,
       ];
@@ -2024,7 +2023,7 @@ void main() {
 
       await player.addToQueue([
         MusicApi.trackFrom(song(3, albumId: 8)),
-      ], from: BookServerMusic(player.session));
+      ], from: BookServerMusic(session));
       expect(
         engine.calls.lastWhere((call) => call.startsWith('open')),
         startsWith('open /0/1,/1/2,/2/3 at 0/'),

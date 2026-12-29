@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/audiobook_source.dart';
+import 'package:bookserver/data/book_server_audiobook.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/ui/cover.dart';
+import 'package:bookserver/ui/audiobook/audiobook_cover.dart';
+import 'package:bookserver/ui/book_names.dart';
 import 'package:bookserver/ui/duration_text.dart';
 import 'package:bookserver/ui/player/chapters.dart';
 import 'package:bookserver/ui/player/player_menu.dart';
@@ -30,7 +32,7 @@ class AudiobookScreen extends StatelessWidget {
       final book = player.book;
       return Scaffold(
         appBar: AppBar(
-          title: Text(book?.shownTitle ?? ''),
+          title: Text(book?.title ?? ''),
           actions: [
             if (player.chapters.isNotEmpty)
               IconButton(
@@ -52,13 +54,7 @@ class AudiobookScreen extends StatelessWidget {
                 child: Column(
                   children: [
                     if (book != null)
-                      Expanded(
-                        child: Cover(
-                          session: player.session,
-                          kind: CoverKind.book,
-                          id: book.id,
-                        ),
-                      ),
+                      Expanded(child: AudiobookCover(book: book)),
                     const SizedBox(height: Spacing.medium),
                     ..._state(context, book),
                   ],
@@ -71,7 +67,7 @@ class AudiobookScreen extends StatelessWidget {
     },
   );
 
-  List<Widget> _state(BuildContext context, Book? book) {
+  List<Widget> _state(BuildContext context, Audiobook? book) {
     if (player.failed) {
       return [Text(context.t('player.audio_failed'))];
     }
@@ -150,19 +146,27 @@ class AudiobookScreen extends StatelessWidget {
           ),
         ],
       ),
-      NextBookButton(
+      NextButton<Audiobook>(
         // A key of its own for each book: the next book's button asks for the one after it.
         key: ValueKey(book.id),
-        session: player.session,
-        bookId: book.id,
+        ask: book.next,
+        nameOf: (context, next) => switch (next) {
+          BookServerAudiobook(:final book) => bookName(context, book),
+          _ => next.title,
+        },
         atEnd: _PlayedToEnd(player),
-        onOpen: (next) => unawaited(_playNext(next)),
+        onOpen: (next) => unawaited(_playNext(context, next)),
       ),
     ];
   }
 
-  /// Opens [next] in the player, in place of the book that ended, and plays it.
-  Future<void> _playNext(Book next) async {
+  /// Opens [next] in the player, in place of the book that ended, and plays it; says so when it is
+  /// a book to read, as a series of the book server's may hold.
+  Future<void> _playNext(BuildContext context, Audiobook next) async {
+    if (next case BookServerAudiobook(:final book) when !book.format.isAudio) {
+      sayUnsupported(context);
+      return;
+    }
     await player.open(next);
     await player.play();
   }

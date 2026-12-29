@@ -228,7 +228,6 @@ Future<SessionController> pumpApp(
   final shownPreferences =
       preferences ?? PreferencesController(store: MemoryPreferencesStore());
   final audiobooks = AudiobookPlayer(
-    session: session,
     engine: audioEngine ?? FakeAudioEngine(),
     focus: audioFocus ?? FakeAudioFocus(),
     preferences: shownPreferences,

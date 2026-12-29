@@ -1,58 +1,30 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bookserver/data/account_controller.dart';
-import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
-import 'package:bookserver/data/downloads.dart';
-import 'package:bookserver/data/heic_support.dart';
-import 'package:bookserver/data/media/media_servers_controller.dart';
+import 'package:bookserver/data/photo_items.dart';
 import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
-import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/photos/album_pages.dart';
 import 'package:bookserver/ui/photos/loaded_body.dart';
 import 'package:bookserver/ui/photos/photo_album_card.dart';
+import 'package:bookserver/ui/photos/photo_place.dart';
 import 'package:bookserver/ui/photos/photo_tile.dart';
 import 'package:bookserver/ui/photos/photo_viewer.dart';
 import 'package:bookserver/ui/photos/timeline_layout.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
 import 'package:bookserver/ui/theme.dart';
-import 'package:bookserver/ui/user_menu.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// An album of a photo [library]: the albums in it, then the photos directly in it, oldest first,
-/// with the [libraries] to switch to beside them.
+/// An album of a photo library: the albums in it, then the photos directly in it, oldest first,
+/// with the libraries to switch to beside them.
 class PhotoAlbumScreen extends StatefulWidget {
-  const PhotoAlbumScreen({
-    super.key,
-    required this.session,
-    required this.catalogs,
-    required this.account,
-    required this.downloads,
-    required this.audiobooks,
-    required this.mediaServers,
-    required this.library,
-    required this.libraries,
-    required this.album,
-  });
+  const PhotoAlbumScreen({super.key, required this.place, required this.album});
 
-  final SessionController session;
-  final CatalogController catalogs;
-  final AccountController account;
-  final DownloadsController downloads;
-  final AudiobookPlayer audiobooks;
-  final MediaServersController mediaServers;
-  final Library library;
-
-  /// Every library, as the library grid loaded them.
-  final List<Library> libraries;
-  final PhotoAlbum album;
+  final PhotoPlace place;
+  final SourceAlbum album;
 
   @override
   State<PhotoAlbumScreen> createState() => _PhotoAlbumScreenState();
@@ -60,25 +32,12 @@ class PhotoAlbumScreen extends StatefulWidget {
 
 class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
   late final _pages = AlbumPages(
-    loadContents: () async {
-      final heic = await HeicSupport.check();
-      return widget.session.authorized(
-        (api, token) =>
-            PhotosApi(api).albumOf(widget.album.id, token, heic: heic),
-      );
-    },
-    loadPhotos: (offset, limit) async {
-      final heic = await HeicSupport.check();
-      return widget.session.authorized(
-        (api, token) => PhotosApi(api).photosOfAlbum(
-          widget.album.id,
-          token,
-          heic: heic,
-          offset: offset,
-          limit: limit,
-        ),
-      );
-    },
+    loadContents: () => widget.place.source.contentsOf(widget.album),
+    loadPhotos: (offset, limit) => widget.place.source.photosIn(
+      widget.album,
+      offset: offset,
+      limit: limit,
+    ),
   );
 
   final _controller = ScrollController();
@@ -99,19 +58,9 @@ class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
     super.dispose();
   }
 
-  void _openAlbum(PhotoAlbum album) => Navigator.of(context).push(
+  void _openAlbum(SourceAlbum album) => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => PhotoAlbumScreen(
-        session: widget.session,
-        catalogs: widget.catalogs,
-        account: widget.account,
-        downloads: widget.downloads,
-        audiobooks: widget.audiobooks,
-        mediaServers: widget.mediaServers,
-        library: widget.library,
-        libraries: widget.libraries,
-        album: album,
-      ),
+      builder: (_) => PhotoAlbumScreen(place: widget.place, album: album),
     ),
   );
 
@@ -119,7 +68,7 @@ class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
   Future<void> _openPhoto(int index) async {
     final last = await viewPhoto(
       context,
-      session: widget.session,
+      source: widget.place.source,
       pages: _pages,
       index: index,
     );
@@ -145,24 +94,9 @@ class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
           tooltip: context.t('browse.reload'),
           onPressed: _pages.loading ? null : _pages.load,
         ),
-        UserMenu(
-          session: widget.session,
-          catalogs: widget.catalogs,
-          account: widget.account,
-          downloads: widget.downloads,
-          mediaServers: widget.mediaServers,
-        ),
+        widget.place.userMenu(),
       ],
-      sidebar: LibrarySidebar(
-        session: widget.session,
-        catalogs: widget.catalogs,
-        account: widget.account,
-        downloads: widget.downloads,
-        audiobooks: widget.audiobooks,
-        mediaServers: widget.mediaServers,
-        libraries: widget.libraries,
-        current: widget.library,
-      ),
+      sidebar: widget.place.sidebar,
       body: LoadedBody(
         loading: _pages.loading,
         error: _pages.error,
@@ -203,7 +137,7 @@ class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
                     withDetail: true,
                     aspectRatio: Covers.albumAspectRatio,
                     itemBuilder: (context, index) => PhotoAlbumCard(
-                      session: widget.session,
+                      source: widget.place.source,
                       album: albums[index],
                       onTap: () => _openAlbum(albums[index]),
                     ),
@@ -261,7 +195,7 @@ class _PhotoAlbumScreenState extends State<PhotoAlbumScreen> {
       ),
       itemCount: count,
       itemBuilder: (context, index) => PhotoTile(
-        session: widget.session,
+        source: widget.place.source,
         photo: _pages.photoAt(index),
         onTap: () => _openPhoto(index),
       ),

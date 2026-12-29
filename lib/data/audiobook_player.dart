@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bookserver/data/browse_api.dart';
+import 'package:bookserver/data/audiobook_source.dart';
+import 'package:bookserver/data/book_server_audiobook.dart';
 import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/data/music_api.dart';
@@ -9,11 +10,8 @@ import 'package:bookserver/data/music_items.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/music_source.dart';
 import 'package:bookserver/data/preferences.dart';
-import 'package:bookserver/data/progress_saver.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/time_log.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 
 /// What the engine is doing: the track it is on, counted from 0, where it is in that track and how
 /// long the track runs, and whether it plays, waits for data, reached the last track's end or gave
@@ -121,12 +119,11 @@ typedef BookChapter = ({int number, Duration start, String? name});
 /// The audio book or the music queue loaded, one for the whole app; opening one unloads the other.
 /// A book's tracks are one timeline, from the first track's start to the last one's end, with its
 /// chapters on it: it plays at the speed the preferences keep, and the user's place in it is saved
-/// on the server. A book kept on the device plays from its files, its place kept there as well. A
+/// where the book's [Audiobook] keeps it. A
 /// queue's tracks each have their own timeline: it plays at the normal speed, shuffled or repeated
 /// as chosen, and saves no place. The sleep timer pauses either.
 class AudiobookPlayer extends ChangeNotifier {
   AudiobookPlayer({
-    required this.session,
     required this._engine,
     required this._focus,
     required this._preferences,
@@ -153,9 +150,7 @@ class AudiobookPlayer extends ChangeNotifier {
   /// How often the place is saved while the book plays.
   static const saveEvery = Duration(seconds: 15);
 
-  final SessionController session;
-
-  /// The books kept on the device; null keeps every book on the server.
+  /// The music kept on the device; null plays every track from its server.
   final DownloadsController? downloads;
   final AudioEngine _engine;
   final AudioFocus _focus;
@@ -193,8 +188,8 @@ class AudiobookPlayer extends ChangeNotifier {
   /// report from before a seek back doesn't end it.
   var _lastPosition = Duration.zero;
 
-  Book? _book;
-  BookTracks? _tracks;
+  Audiobook? _book;
+  AudiobookContents? _contents;
 
   /// Each track's length: the server's, else the engine's once it reached the track; null while
   /// neither knows it.
@@ -208,7 +203,7 @@ class AudiobookPlayer extends ChangeNotifier {
 
   /// Saves the place in the book loaded, in milliseconds of [_total]; null while there is none to
   /// save, or the user's place in it didn't load.
-  ProgressSaver? _saver;
+  PlaceKeeper? _saver;
   var _total = 0;
 
   /// Saves the place every [saveEvery] while the book plays.
@@ -219,7 +214,7 @@ class AudiobookPlayer extends ChangeNotifier {
   var _disposed = false;
 
   /// The book loaded; null before the first, and while a queue is.
-  Book? get book => _book;
+  Audiobook? get book => _book;
 
   /// The music queue loaded; null while a book is, or nothing.
   MusicQueue? get queue => _queue;
@@ -258,7 +253,7 @@ class AudiobookPlayer extends ChangeNotifier {
     if (_queue != null) {
       return _status.position;
     }
-    if (_tracks == null) {
+    if (_contents == null) {
       return Duration.zero;
     }
     final status = _status;
@@ -299,7 +294,7 @@ class AudiobookPlayer extends ChangeNotifier {
   /// at its end; unless the user's place didn't load. The book loaded already stays as it is,
   /// unless it failed. A sleep timer waiting for a chapter's end ends with the book it was set in;
   /// one counting time counts on.
-  Future<void> open(Book book, {Duration? start}) async {
+  Future<void> open(Audiobook book, {Duration? start}) async {
     if (_book?.id == book.id && !failed) {
       return;
     }
@@ -311,7 +306,7 @@ class AudiobookPlayer extends ChangeNotifier {
     }
     final opens = ++_opens;
     _book = book;
-    _tracks = null;
+    _contents = null;
     _lengths = [];
     _measure();
     _loading = true;
@@ -320,58 +315,37 @@ class AudiobookPlayer extends ChangeNotifier {
     _applyRate();
     notifyListeners();
     try {
-      final stored = switch (downloads?.stored(book.id)) {
-        final copy? when copy.tracks != null => copy,
-        _ => null,
-      };
-      final details = _detailsOf(book);
-      final BookTracks tracks =
-          stored?.tracks ??
-          await session.authorized(
-            (api, sessionToken) =>
-                BrowseApi(api).tracksOf(book.id, sessionToken),
-          );
-      final known = await details;
+      final contents = await book.load();
       if (opens != _opens || _disposed) {
         return;
       }
-      if (tracks.tracks.isEmpty) {
+      if (contents.tracks.isEmpty) {
         throw const FormatException('An audio book without tracks.');
       }
-      _tracks = tracks;
+      _contents = contents;
       _lengths = [
-        for (final track in tracks.tracks)
+        for (final track in contents.tracks)
           if (track.durationMs case final ms?)
             Duration(milliseconds: ms)
           else
             null,
       ];
       _measure();
-      final total = known?.durationMs ?? length?.inMilliseconds ?? 0;
-      final progress = known?.progress ?? Progress.none;
+      final total = contents.durationMs ?? length?.inMilliseconds ?? 0;
+      final place = contents.place;
       final at = _within(
-        start ?? Duration(milliseconds: progress.openAt(total)),
+        start ?? Duration(milliseconds: place?.openAt(total) ?? 0),
       );
       final (track, offset) = _placeOf(at);
       await _engine.open(
-        [
-          for (final track in tracks.tracks)
-            stored?.trackFile(track.number).path ??
-                trackPath(book.id, track.number),
-        ],
-        stored == null ? _fetch : null,
+        [for (final track in contents.tracks) track.path],
+        contents.fetch,
         track: track,
         start: offset,
       );
-      if (known != null && total > 0 && opens == _opens && !_disposed) {
+      if (place != null && total > 0 && opens == _opens && !_disposed) {
         _total = total;
-        _saver = ProgressSaver(
-          session: session,
-          bookId: book.id,
-          opening: (position: _millisecondsOf(at), total: total),
-          restarting: progress.finished,
-          local: downloads,
-        );
+        _saver = place.keep((position: _millisecondsOf(at), total: total));
       }
     } on Exception {
       if (opens == _opens && !_disposed) {
@@ -386,7 +360,7 @@ class AudiobookPlayer extends ChangeNotifier {
   }
 
   Future<void> play() async {
-    if (_tracks == null && _queue == null) {
+    if (_contents == null && _queue == null) {
       return;
     }
     await _focus.take();
@@ -405,7 +379,7 @@ class AudiobookPlayer extends ChangeNotifier {
     _stopSaving();
     _opens++;
     _book = null;
-    _tracks = null;
+    _contents = null;
     _lengths = [];
     _measure();
     _loading = false;
@@ -427,7 +401,7 @@ class AudiobookPlayer extends ChangeNotifier {
       await _engine.seek(queue.index, at);
       return;
     }
-    if (_tracks == null) {
+    if (_contents == null) {
       return;
     }
     final at = _within(to);
@@ -447,19 +421,6 @@ class AudiobookPlayer extends ChangeNotifier {
 
   /// The place [at] in the book as it is saved: in milliseconds, before the end of [_total].
   int _millisecondsOf(Duration at) => math.min(at.inMilliseconds, _total - 1);
-
-  /// [book]'s details, for the user's place in it — a stored copy's from the device when the server
-  /// doesn't answer; null when they don't come.
-  Future<BookDetails?> _detailsOf(Book book) async {
-    try {
-      return await (downloads?.detailsFor(book.id) ??
-          session.authorized(
-            (api, sessionToken) => BrowseApi(api).book(book.id, sessionToken),
-          ));
-    } on Exception {
-      return null;
-    }
-  }
 
   /// Hands the saver the place while the book plays — its end once it played to it — saves it
   /// every [saveEvery] while it plays, and at once when it stops.
@@ -487,7 +448,7 @@ class AudiobookPlayer extends ChangeNotifier {
   void _stopSaving() {
     _saveTicks?.cancel();
     _saveTicks = null;
-    _saver?.saveNow();
+    _saver?.close();
     _saver = null;
   }
 
@@ -512,7 +473,7 @@ class AudiobookPlayer extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_tracks == null) {
+    if (_contents == null) {
       return;
     }
     _clearSleep();
@@ -663,7 +624,7 @@ class AudiobookPlayer extends ChangeNotifier {
     }
     _starts.add(at);
     _chapters = [
-      for (final (index, chapter) in (_tracks?.chapters ?? const []).indexed)
+      for (final (index, chapter) in (_contents?.chapters ?? const []).indexed)
         (
           number: index + 1,
           start:
@@ -680,10 +641,13 @@ class AudiobookPlayer extends ChangeNotifier {
     _time?.playing(
       !status.playing || status.completed || _loading
           ? null
-          // The server counts time by its own ids: another server's track has none.
-          : switch ((_queue?.current.track, _book?.id)) {
+          // The server counts time by its own ids: nothing on another server has one.
+          : switch ((_queue?.current.track, _book)) {
               (MusicTrack(:final id), _) => (kind: TimedKind.track, id: id),
-              (_, final book?) => (kind: TimedKind.book, id: book),
+              (_, BookServerAudiobook(:final book)) => (
+                kind: TimedKind.book,
+                id: book.id,
+              ),
               _ => null,
             },
     );
@@ -739,7 +703,7 @@ class AudiobookPlayer extends ChangeNotifier {
       _setVolume(1);
     }
     _book = null;
-    _tracks = null;
+    _contents = null;
     _lengths = [];
     _measure();
     _queue = queue;
@@ -980,16 +944,6 @@ class AudiobookPlayer extends ChangeNotifier {
       _setVolume(1);
     }
   }
-
-  Future<http.StreamedResponse> _fetch(
-    String method,
-    String path, {
-    String? range,
-    Future<void>? abort,
-  }) => session.authorized(
-    (api, sessionToken) =>
-        api.stream(path, bearer: sessionToken, headers: {'range': ?range}),
-  );
 
   @override
   void dispose() {

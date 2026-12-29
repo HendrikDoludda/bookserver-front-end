@@ -292,8 +292,8 @@ void main() {
       expect(label('January 2017'), findsNothing);
       expect(photos.offsets.length, lessThanOrEqualTo(3));
       expect(
-        tester.widgetList<PhotoTile>(find.byType(PhotoTile)).last.photo?.id,
-        12000,
+        tester.widgetList<PhotoTile>(find.byType(PhotoTile)).last.photo?.key,
+        '12000',
       );
     },
   );
@@ -317,7 +317,7 @@ void main() {
     await tester.pumpAndSettle();
     int topPhoto() => [
       for (final element in find.byType(PhotoTile).hitTestable().evaluate())
-        (element.widget as PhotoTile).photo!.id,
+        int.parse((element.widget as PhotoTile).photo!.key),
     ].reduce((a, b) => a < b ? a : b);
     final before = topPhoto();
     tester.view.physicalSize = const Size(800, 800);

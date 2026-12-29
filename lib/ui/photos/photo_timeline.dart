@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/data/photos_api.dart';
 import 'package:bookserver/data/preferences.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/photos/month_scroll_thumb.dart';
 import 'package:bookserver/ui/photos/photo_tile.dart';
@@ -18,9 +18,9 @@ import 'package:material_ui/material_ui.dart';
 /// The scrolling part of a photo library: its headings and photos, and the handle that scrolls
 /// along the months.
 class PhotoTimeline extends StatefulWidget {
-  const PhotoTimeline({super.key, required this.session, required this.pages});
+  const PhotoTimeline({super.key, required this.source, required this.pages});
 
-  final SessionController session;
+  final PhotoSource source;
   final TimelinePages pages;
 
   @override
@@ -89,7 +89,7 @@ class _PhotoTimelineState extends State<PhotoTimeline> {
   Future<void> _open(int index) async {
     final last = await viewPhoto(
       context,
-      session: widget.session,
+      source: widget.source,
       pages: widget.pages,
       index: index,
     );
@@ -154,7 +154,7 @@ class _PhotoTimelineState extends State<PhotoTimeline> {
     final (:month, :photo) = layout.childAt(index);
     if (photo != null) {
       return PhotoTile(
-        session: widget.session,
+        source: widget.source,
         photo: widget.pages.photoAt(photo),
         onTap: () => _open(photo),
       );

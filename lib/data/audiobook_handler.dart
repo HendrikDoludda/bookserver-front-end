@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:bookserver/data/audiobook_player.dart';
-import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -169,8 +168,8 @@ class AudiobookHandler extends BaseAudioHandler {
     final Object coverOf;
     final Future<List<int>> Function() coverBytes;
     if (book != null) {
-      coverOf = 'book ${book.id}';
-      coverBytes = () => _bookCover(book);
+      coverOf = book.id;
+      coverBytes = () => book.cover(width: _coverWidth);
     } else if (entry != null) {
       final QueueEntry(:track, :source) = entry;
       coverOf = (source.id, track.albumKey);
@@ -190,10 +189,10 @@ class AudiobookHandler extends BaseAudioHandler {
     }
     final item = switch ((book, track)) {
       (final book?, _) => MediaItem(
-        id: '${book.id}',
-        title: book.shownTitle,
+        id: book.key,
+        title: book.title,
         artist: book.author,
-        album: book.seriesName,
+        album: book.series,
         duration: _player.length,
         artUri: _cover?.uri,
       ),
@@ -223,16 +222,6 @@ class AudiobookHandler extends BaseAudioHandler {
     }
     mediaItem.add(item);
   }
-
-  /// [book]'s cover: a downloaded book's from the device.
-  Future<List<int>> _bookCover(Book book) async =>
-      await _player.downloads?.stored(book.id)?.cover?.readAsBytes() ??
-      await _player.session.authorized(
-        (api, sessionToken) => api.getBytes(
-          coverPath(CoverKind.book, book.id),
-          bearer: sessionToken,
-        ),
-      );
 
   /// Saves the cover [bytes] gives, of [coverOf], to a file of its own for the system's controls,
   /// which can't send the sign-in for it; one without a cover shows none.

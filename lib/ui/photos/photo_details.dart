@@ -1,5 +1,5 @@
+import 'package:bookserver/data/photo_source.dart';
 import 'package:bookserver/data/photos_api.dart';
-import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/error_text.dart';
@@ -17,23 +17,23 @@ String takenText(BuildContext context, DateTime time) {
   return '${dayText(context, time)} $clock';
 }
 
-/// Opens a sheet with what the server knows of photo [id].
+/// Opens a sheet with what [source] knows of the photo [photoKey].
 Future<void> showPhotoDetails(
   BuildContext context,
-  SessionController session,
-  int id,
+  PhotoDetailsSource source,
+  String photoKey,
 ) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
-  builder: (_) => _PhotoDetailsSheet(session: session, id: id),
+  builder: (_) => _PhotoDetailsSheet(source: source, photoKey: photoKey),
 );
 
 class _PhotoDetailsSheet extends StatefulWidget {
-  const _PhotoDetailsSheet({required this.session, required this.id});
+  const _PhotoDetailsSheet({required this.source, required this.photoKey});
 
-  final SessionController session;
-  final int id;
+  final PhotoDetailsSource source;
+  final String photoKey;
 
   @override
   State<_PhotoDetailsSheet> createState() => _PhotoDetailsSheetState();
@@ -42,9 +42,7 @@ class _PhotoDetailsSheet extends StatefulWidget {
 class _PhotoDetailsSheetState extends State<_PhotoDetailsSheet> {
   late Future<PhotoDetails> _details = _load();
 
-  Future<PhotoDetails> _load() => widget.session.authorized(
-    (api, token) => PhotosApi(api).detailsOf(widget.id, token),
-  );
+  Future<PhotoDetails> _load() => widget.source.detailsOf(widget.photoKey);
 
   @override
   Widget build(BuildContext context) => SafeArea(

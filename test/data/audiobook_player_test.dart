@@ -11,12 +11,15 @@ import 'package:bookserver/data/downloads.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/music_queue.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/time_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../support/book_server_player.dart';
 import '../support/downloads_server.dart';
 import '../support/fake_audio_engine.dart';
+import '../support/fake_audiobook.dart';
 import '../support/fake_music_source.dart';
 import '../support/fake_server.dart';
 import '../support/memory_preferences_store.dart';
@@ -25,6 +28,7 @@ import '../support/music_server.dart';
 import '../support/screens.dart';
 
 void main() {
+  late SessionController session;
   const dune = Book(id: 5, title: 'Dune', format: BookFormat.audioFolder);
   const hyperion = Book(id: 6, title: 'Hyperion', format: BookFormat.audio);
 
@@ -123,8 +127,8 @@ void main() {
     );
     await preferences.load();
     final server = audioServer(tracks, known: known, hold: hold);
+    session = await signedInSession(server);
     final player = AudiobookPlayer(
-      session: await signedInSession(server),
       engine: engine,
       focus: focus,
       preferences: preferences,
@@ -148,7 +152,7 @@ void main() {
     final loading = <bool>[];
     player.addListener(() => loading.add(player.loading));
 
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     final request = server.requests.singleWhere(
       (request) => request.url.path.endsWith('/tracks'),
@@ -160,12 +164,15 @@ void main() {
     ]);
     expect(loading.first, isTrue);
     expect(player.loading, isFalse);
-    expect((player.book, player.failed, player.playing), (dune, false, false));
+    expect(
+      (player.serverBook, player.failed, player.playing),
+      (dune, false, false),
+    );
   });
 
   test('its place runs over the tracks as one timeline, and its length is theirs added up', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     expect(
       (player.position, player.length),
@@ -182,7 +189,7 @@ void main() {
   test("its chapters lie on the book's timeline, numbered in its order; the one playing is the "
       'last to start at or before its place', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     expect(player.chapters, [
       (number: 1, start: Duration.zero, name: 'Opening'),
@@ -216,7 +223,7 @@ void main() {
           'chapters': [chapter(1, 2000, 'Late')],
         },
       });
-      await player.open(dune);
+      await player.openBook(session, dune);
 
       expect(player.chapter, isNull);
       engine.report(position: const Duration(seconds: 2));
@@ -236,7 +243,7 @@ void main() {
         ],
       },
     });
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     expect(player.length, const Duration(seconds: 4));
     expect(
@@ -257,7 +264,7 @@ void main() {
 
   test('a track whose length the server read keeps it, whatever the engine reports', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     engine.report(track: 1, length: const Duration(seconds: 9));
 
@@ -267,7 +274,7 @@ void main() {
   test("a place to go to in the whole book is found in its track: within the track playing, "
       'across tracks, and held within the book', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
     engine.calls.clear();
 
     for (final ms in [500, 999, 1000, 2999, 3000, 5999, 6000, 9000, -100]) {
@@ -291,7 +298,7 @@ void main() {
     'a skip goes forward or back from the place, held within the book',
     () async {
       final (player, _) = await start({5: threeTracks});
-      await player.open(dune);
+      await player.openBook(session, dune);
       engine
         ..report(track: 1, position: const Duration(milliseconds: 1500))
         ..calls.clear();
@@ -309,7 +316,11 @@ void main() {
     () async {
       final (player, _) = await start({5: threeTracks});
 
-      await player.open(dune, start: const Duration(milliseconds: 4200));
+      await player.openBook(
+        session,
+        dune,
+        start: const Duration(milliseconds: 4200),
+      );
 
       expect(engine.calls.single, endsWith(' at 2/1200'));
       expect(player.position, const Duration(milliseconds: 4200));
@@ -324,7 +335,7 @@ void main() {
       },
     });
 
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
 
     expect(engine.calls, ['open /api/v1/books/6/tracks/1 at 0/0']);
     expect(player.length, const Duration(milliseconds: 3128));
@@ -332,7 +343,7 @@ void main() {
 
   test('play takes the audio focus first; losing it pauses', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
     engine.calls.clear();
 
     await player.play();
@@ -368,16 +379,16 @@ void main() {
       6: {'tracks': [], 'chapters': []},
     });
 
-    await player.open(dune);
+    await player.openBook(session, dune);
     expect((player.failed, player.loading), (true, false));
     expect(engine.calls, isEmpty);
 
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
     expect(player.failed, isTrue);
     expect(engine.calls, isEmpty);
 
     final (other, _) = await start({5: threeTracks});
-    await other.open(dune);
+    await other.openBook(session, dune);
     expect(other.failed, isFalse);
     engine.report(failed: true);
     expect(other.failed, isTrue);
@@ -396,16 +407,16 @@ void main() {
         .where((request) => request.url.path.endsWith('/tracks'))
         .length;
 
-    await player.open(dune);
-    await player.open(dune);
+    await player.openBook(session, dune);
+    await player.openBook(session, dune);
     expect(tracksAsked(), 1);
 
-    await player.open(hyperion);
-    expect(player.book, hyperion);
+    await player.openBook(session, hyperion);
+    expect(player.serverBook, hyperion);
     expect(engine.calls.last, 'open /api/v1/books/6/tracks/1 at 0/0');
 
     engine.report(failed: true);
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
     expect(tracksAsked(), 3);
   });
 
@@ -420,13 +431,13 @@ void main() {
       },
     }, hold: hold.future);
 
-    final first = player.open(dune);
+    final first = player.openBook(session, dune);
     await pumpEventQueue();
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
     hold.complete();
     await first;
 
-    expect(player.book, hyperion);
+    expect(player.serverBook, hyperion);
     expect(engine.calls, ['open /api/v1/books/6/tracks/1 at 0/0']);
     expect(
       (player.loading, player.length),
@@ -437,7 +448,7 @@ void main() {
   test('the engine fetches a track from the server with the session, asking for the range it '
       'wants', () async {
     final (player, server) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
 
     final answer = await engine.fetch!(
       'GET',
@@ -458,7 +469,7 @@ void main() {
       5: threeTracks,
       6: twoMinutes,
     }, timeLog: log);
-    await player.open(dune);
+    await player.openBook(session, dune);
     log.pass(const Duration(minutes: 1));
 
     engine.report(playing: true);
@@ -468,7 +479,7 @@ void main() {
     log.pass(const Duration(hours: 1));
     engine.report(playing: true);
     log.pass(const Duration(minutes: 2));
-    await player.open(hyperion);
+    await player.openBook(session, hyperion);
     engine.report(playing: false);
     log.pass(const Duration(minutes: 5));
 
@@ -490,10 +501,7 @@ void main() {
     );
     final log = RecordingTimeLog();
     final (player, _) = await start({}, timeLog: log);
-    await player.playTracks([
-      song(1),
-      song(2),
-    ], from: BookServerMusic(player.session));
+    await player.playTracks([song(1), song(2)], from: BookServerMusic(session));
     engine.report(playing: true);
     log.pass(const Duration(minutes: 1));
     engine.report(track: 1);
@@ -509,7 +517,7 @@ void main() {
 
   test('every change of the engine reaches the listeners', () async {
     final (player, _) = await start({5: threeTracks});
-    await player.open(dune);
+    await player.openBook(session, dune);
     var heard = 0;
     player.addListener(() => heard++);
 
@@ -523,8 +531,8 @@ void main() {
   test('disposing the player disposes its engine, and it follows the speed no more', () async {
     final engine = FakeAudioEngine();
     final preferences = PreferencesController(store: MemoryPreferencesStore());
+    session = await signedInSession(bookServer());
     final player = AudiobookPlayer(
-      session: await signedInSession(bookServer()),
       engine: engine,
       focus: FakeAudioFocus(),
       preferences: preferences,
@@ -557,7 +565,7 @@ void main() {
     testWidgets('a time set counts down while the book plays, fades out over its last 10 s, then '
         'pauses and turns the sound back up', (tester) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
 
       player.sleepAfter(const Duration(seconds: 30));
@@ -586,7 +594,7 @@ void main() {
 
     testWidgets('time counts only while the book plays', (tester) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
 
       player.sleepAfter(const Duration(seconds: 30));
       await tester.pump(const Duration(minutes: 1));
@@ -608,7 +616,7 @@ void main() {
     testWidgets('another time set or turning it off puts the sound back up, and the count it '
         'replaces stops', (tester) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
 
       player.sleepAfter(second * 15);
@@ -632,7 +640,7 @@ void main() {
     testWidgets("at a chapter's end it fades out over the last 10 s before it, then pauses and "
         'turns the sound back up', (tester) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       engine.report(position: second * 5);
 
@@ -660,7 +668,7 @@ void main() {
       final (player, _) = await start({
         5: twoMinutes,
       }, kept: const Preferences(audiobookSpeed: 200));
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
 
       player.sleepAtChapterEnd();
@@ -672,7 +680,7 @@ void main() {
       tester,
     ) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       engine.report(track: 1, position: second * 35);
 
@@ -691,7 +699,7 @@ void main() {
     testWidgets('a seek waits for the end of the chapter it lands in, and a place reported from '
         "before a seek back doesn't end that one", (tester) async {
       final (player, _) = await start({5: twoMinutes});
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       engine.report(track: 1, position: second * 20);
 
@@ -713,16 +721,16 @@ void main() {
     testWidgets("opening another book ends a chapter's timer and puts the sound back up; a time "
         'counts on', (tester) async {
       final (player, _) = await start({5: twoMinutes, 6: threeTracks});
-      await player.open(dune);
+      await player.openBook(session, dune);
       engine.report(position: second * 55);
       player.sleepAtChapterEnd();
       expect(engine.volume, 0.5);
 
-      await player.open(hyperion);
+      await player.openBook(session, hyperion);
       expect((player.sleepsAtChapterEnd, engine.volume), (false, 1.0));
 
       player.sleepAfter(const Duration(minutes: 1));
-      await player.open(dune);
+      await player.openBook(session, dune);
       expect(player.sleepLeft, const Duration(minutes: 1));
     });
 
@@ -739,15 +747,15 @@ void main() {
 
     testWidgets('disposing the player stops its count', (tester) async {
       final engine = FakeAudioEngine();
+      session = await signedInSession(
+        bookServer((_) async => jsonAnswer(twoMinutes)),
+      );
       final player = AudiobookPlayer(
-        session: await signedInSession(
-          bookServer((_) async => jsonAnswer(twoMinutes)),
-        ),
         engine: engine,
         focus: FakeAudioFocus(),
         preferences: PreferencesController(store: MemoryPreferencesStore()),
       );
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       player.sleepAfter(const Duration(minutes: 1));
 
@@ -761,7 +769,7 @@ void main() {
       'stops and unloads the book, its sleep timer off and its sound back up',
       (tester) async {
         final (player, _) = await start({5: twoMinutes});
-        await player.open(dune);
+        await player.openBook(session, dune);
         await player.play();
         player.sleepAfter(second * 15);
         await tester.pump(second * 10);
@@ -776,7 +784,7 @@ void main() {
           'stop',
         ]);
         expect(heard, greaterThan(0));
-        expect(player.book, isNull);
+        expect(player.serverBook, isNull);
         expect(player.chapters, isEmpty);
         expect(player.length, isNull);
         expect(player.position, Duration.zero);
@@ -792,17 +800,17 @@ void main() {
         final hold = Completer<void>();
         final (player, _) = await start({5: twoMinutes}, hold: hold.future);
 
-        final opening = player.open(dune);
+        final opening = player.openBook(session, dune);
         await player.close();
         hold.complete();
         await opening;
 
         expect(engine.calls, ['stop']);
-        expect((player.book, player.loading), (null, false));
+        expect((player.serverBook, player.loading), (null, false));
 
-        await player.open(dune);
+        await player.openBook(session, dune);
         expect(engine.calls.last, startsWith('open '));
-        expect(player.book, dune);
+        expect(player.serverBook, dune);
       },
     );
 
@@ -852,7 +860,7 @@ void main() {
         },
       );
 
-      await player.open(dune);
+      await player.openBook(session, dune);
       expect(engine.calls.last, endsWith(' at 2/1200'));
       expect(player.position, const Duration(milliseconds: 4200));
       expect(
@@ -862,7 +870,11 @@ void main() {
         hasLength(1),
       );
 
-      await player.open(hyperion, start: const Duration(milliseconds: 2500));
+      await player.openBook(
+        session,
+        hyperion,
+        start: const Duration(milliseconds: 2500),
+      );
       expect(engine.calls.last, endsWith(' at 1/1500'));
     });
 
@@ -876,9 +888,9 @@ void main() {
         },
       );
 
-      await player.open(dune);
+      await player.openBook(session, dune);
       expect(player.position, const Duration(milliseconds: 4200));
-      await player.open(hyperion);
+      await player.openBook(session, hyperion);
       expect(player.position, const Duration(seconds: 6));
     });
 
@@ -888,7 +900,7 @@ void main() {
         final (player, server) = await start({
           5: twoMinutes,
         }, known: duneAt(null));
-        await player.open(dune);
+        await player.openBook(session, dune);
         await player.play();
 
         await playFor(tester, 14);
@@ -908,7 +920,7 @@ void main() {
       final (player, server) = await start({
         5: twoMinutes,
       }, known: duneAt(null));
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       await playFor(tester, 5);
 
@@ -930,7 +942,7 @@ void main() {
       final (player, server) = await start({
         5: twoMinutes,
       }, known: duneAt((position: 1000, total: 120000)));
-      await player.open(dune);
+      await player.openBook(session, dune);
 
       await player.seek(const Duration(seconds: 70));
       await tester.pump(second);
@@ -951,7 +963,7 @@ void main() {
           {5: twoMinutes},
           known: {5: details(durationMs: 100000)},
         );
-        await player.open(dune);
+        await player.openBook(session, dune);
 
         await player.seek(const Duration(seconds: 110));
         await tester.pump(second * 2);
@@ -968,7 +980,7 @@ void main() {
       final (player, server) = await start({
         5: twoMinutes,
       }, known: duneAt((position: 110000, total: 120000)));
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
 
       engine.report(
@@ -1001,7 +1013,7 @@ void main() {
         final (player, server) = await start({
           5: twoMinutes,
         }, known: duneAt((position: 119999, total: 120000), finished: true));
-        await player.open(dune);
+        await player.openBook(session, dune);
         expect(engine.calls.last, endsWith(' at 0/0'));
 
         await player.play();
@@ -1022,11 +1034,11 @@ void main() {
           {5: twoMinutes, 6: twoMinutes},
           known: {...duneAt(null), 6: details(durationMs: 120000)},
         );
-        await player.open(dune);
+        await player.openBook(session, dune);
         await player.play();
         await playFor(tester, 3);
 
-        await player.open(hyperion);
+        await player.openBook(session, hyperion);
         await tester.pump();
         expect(saves(server), [
           {'position': 3000, 'total': 120000},
@@ -1048,13 +1060,13 @@ void main() {
     ) async {
       engine = FakeAudioEngine();
       final server = audioServer({5: twoMinutes}, known: duneAt(null));
+      session = await signedInSession(server);
       final player = AudiobookPlayer(
-        session: await signedInSession(server),
         engine: engine,
         focus: FakeAudioFocus(),
         preferences: PreferencesController(store: MemoryPreferencesStore()),
       );
-      await player.open(dune);
+      await player.openBook(session, dune);
       await player.play();
       await playFor(tester, 3);
 
@@ -1070,7 +1082,7 @@ void main() {
       "without the user's place the book opens at its start, and nothing is saved",
       (tester) async {
         final (player, server) = await start({5: twoMinutes});
-        await player.open(dune);
+        await player.openBook(session, dune);
         expect(engine.calls.last, endsWith(' at 0/0'));
 
         await player.play();
@@ -1094,7 +1106,7 @@ void main() {
         },
         known: {5: details()},
       );
-      await player.open(dune);
+      await player.openBook(session, dune);
 
       await player.play();
       engine.report(length: second * 60);
@@ -1112,7 +1124,7 @@ void main() {
         final (player, server) = await start({
           5: twoMinutes,
         }, known: duneAt((position: 30000, total: 120000)));
-        await player.open(dune);
+        await player.openBook(session, dune);
 
         engine.report(position: Duration.zero);
         await tester.pump(const Duration(minutes: 1));
@@ -1129,11 +1141,11 @@ void main() {
         known: {...duneAt(null), 6: details(durationMs: 120000)},
         hold: hold.future,
       );
-      await player.open(hyperion);
+      await player.openBook(session, hyperion);
       await player.play();
       await playFor(tester, 3);
 
-      final opening = player.open(dune);
+      final opening = player.openBook(session, dune);
       await playFor(tester, 20, from: second * 3);
       hold.complete();
       await opening;
@@ -1152,10 +1164,10 @@ void main() {
       );
       final hold = Completer<void>();
       engine.holdOpen = hold.future;
-      final first = player.open(dune);
+      final first = player.openBook(session, dune);
       await tester.pump();
       engine.holdOpen = null;
-      await player.open(hyperion);
+      await player.openBook(session, hyperion);
       hold.complete();
       await first;
 
@@ -1175,7 +1187,7 @@ void main() {
           {5: twoMinutes},
           known: {5: details(place: (position: 30000, total: 120000))},
         );
-        await player.open(dune);
+        await player.openBook(session, dune);
         expect(engine.calls.last, endsWith(' at 0/30000'));
 
         await player.seek(const Duration(seconds: 90));
@@ -1223,7 +1235,6 @@ void main() {
     final copy = downloads.stored(10)!;
     engine = FakeAudioEngine();
     final player = AudiobookPlayer(
-      session: session,
       engine: engine,
       focus: FakeAudioFocus(),
       preferences: PreferencesController(store: MemoryPreferencesStore()),
@@ -1233,7 +1244,7 @@ void main() {
     offline = true;
     final asked = server.requests.length;
 
-    await player.open(stored.book);
+    await player.openBook(session, stored.book);
     expect(engine.calls, [
       'open ${copy.trackFile(1).path},${copy.trackFile(2).path} at 0/0',
     ]);
@@ -1256,8 +1267,93 @@ void main() {
 
     await player.close();
     engine.calls.clear();
-    await player.open(stored.book);
+    await player.openBook(session, stored.book);
     expect(engine.calls.single, endsWith(' at 0/500'));
+  });
+
+  group("another server's book", () {
+    test('opens at its own place, on one timeline with its chapters, and is fetched from its server '
+        'alone', () async {
+      final (player, server) = await start({});
+      final before = server.requests.length;
+      final emma = FakeAudiobook('jellyfin', 'e1', openedAt: 1500);
+
+      await player.open(emma);
+
+      expect(engine.calls.last, 'open /e1/a,/e1/b at 1/500');
+      expect(player.book, emma);
+      expect((player.length, player.chapter?.name), (second * 3, 'Two'));
+      final answer = await engine.fetch!('GET', '/e1/b');
+      expect(await answer.stream.bytesToString(), 'jellyfin/e1/b');
+      expect(server.requests, hasLength(before));
+    });
+
+    test('its place goes to it alone: while it plays, at its end, and as it closes', () async {
+      final (player, server) = await start({});
+      final before = server.requests.length;
+      final emma = FakeAudiobook('jellyfin', 'e1');
+      await player.open(emma);
+
+      await player.play();
+      engine.report(position: const Duration(milliseconds: 400));
+      await player.seek(const Duration(milliseconds: 2500));
+      expect(emma.kept, containsAllInOrder(['400/3000', '2500/3000']));
+      engine.report(completed: true, playing: false);
+      expect(emma.kept.last, 'end 2999/3000');
+      await player.close();
+
+      expect(emma.kept.last, 'close');
+      expect(server.requests, hasLength(before));
+    });
+
+    test('without its place it plays from the start, and keeps none', () async {
+      final (player, _) = await start({});
+      final emma = FakeAudiobook('jellyfin', 'e1', hasPlace: false);
+      await player.open(emma);
+      await player.play();
+      engine.report(position: second);
+      await player.close();
+
+      expect(engine.calls, contains('open /e1/a,/e1/b at 0/0'));
+      expect(emma.kept, isEmpty);
+    });
+
+    test('the same id on another server is another book; the same book stays as it is', () async {
+      final (player, _) = await start({});
+      final emma = FakeAudiobook('jellyfin', '5');
+      await player.open(emma);
+      final again = FakeAudiobook('jellyfin', '5');
+      await player.open(again);
+      expect(again.asked, isEmpty);
+
+      final other = FakeAudiobook('emby', '5');
+      await player.open(other);
+      expect(player.book, other);
+      expect(emma.kept, ['close']);
+    });
+
+    test("one that doesn't load says so, and opens once it does", () async {
+      final (player, _) = await start({});
+      final emma = FakeAudiobook('jellyfin', 'e1')
+        ..failure = const ConnectionException('gone');
+      await player.open(emma);
+      expect((player.failed, player.loading), (true, false));
+
+      emma.failure = null;
+      await player.open(emma);
+      expect(player.failed, isFalse);
+    });
+
+    test('counts no time on the book server', () async {
+      final log = RecordingTimeLog();
+      final (player, _) = await start({}, timeLog: log);
+      await player.open(FakeAudiobook('jellyfin', '5'));
+      engine.report(playing: true);
+      log.pass(const Duration(minutes: 1));
+      await player.close();
+
+      expect(log.added, isEmpty);
+    });
   });
 
   group('a queue', () {
@@ -1287,8 +1383,8 @@ void main() {
         store: MemoryPreferencesStore()..preferences = kept,
       );
       await preferences.load();
+      session = await signedInSession(server ?? audioServer({5: threeTracks}));
       final player = AudiobookPlayer(
-        session: await signedInSession(server ?? audioServer({5: threeTracks})),
         engine: engine,
         focus: focus,
         preferences: preferences,
@@ -1310,11 +1406,7 @@ void main() {
 
       engine.calls.clear();
 
-      await player.playTracks(
-        songs,
-        from: BookServerMusic(player.session),
-        start: 1,
-      );
+      await player.playTracks(songs, from: BookServerMusic(session), start: 1);
 
       expect(engine.calls, [
         'rate 1.0',
@@ -1325,7 +1417,7 @@ void main() {
       expect(player.rate, 1.0);
       expect(focus.taken, 1);
       expect(player.loaded, isTrue);
-      expect(player.book, isNull);
+      expect(player.serverBook, isNull);
       expect(player.track?.key, '2');
       expect(player.chapters, isEmpty);
     });
@@ -1333,7 +1425,7 @@ void main() {
     test('no tracks loads nothing', () async {
       final player = await startQueue();
 
-      await player.playTracks(const [], from: BookServerMusic(player.session));
+      await player.playTracks(const [], from: BookServerMusic(session));
 
       expect(player.loaded, isFalse);
       expect(engine.calls, isEmpty);
@@ -1342,7 +1434,7 @@ void main() {
     test('a track runs on its own timeline: its place, its length — the server\'s until the engine '
         'knows it — and a seek held within it', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
 
       expect(player.length, const Duration(seconds: 4));
       engine.report(
@@ -1364,7 +1456,7 @@ void main() {
 
       await player.playTracks(
         [song(1), song(2), song(3), song(4), song(5)],
-        from: BookServerMusic(player.session),
+        from: BookServerMusic(session),
         shuffle: true,
       );
 
@@ -1377,7 +1469,7 @@ void main() {
 
     test('follows the engine on to the next track', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
 
       engine.report(track: 1, position: Duration.zero);
 
@@ -1389,7 +1481,7 @@ void main() {
       'repeating one, the track that ended plays again in place of the next',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs, from: BookServerMusic(player.session));
+        await player.playTracks(songs, from: BookServerMusic(session));
         player.setRepeat(QueueRepeat.one);
         engine.calls.clear();
 
@@ -1403,11 +1495,7 @@ void main() {
     test('at the last track\'s end it stops; repeating all it starts over from the first, repeating '
         'one the last plays again', () async {
       final player = await startQueue();
-      await player.playTracks(
-        songs,
-        from: BookServerMusic(player.session),
-        start: 2,
-      );
+      await player.playTracks(songs, from: BookServerMusic(session), start: 2);
       engine.calls.clear();
 
       engine.report(completed: true, playing: false);
@@ -1431,11 +1519,7 @@ void main() {
 
     test('next goes to the next track, and after the last only while it repeats all', () async {
       final player = await startQueue();
-      await player.playTracks(
-        songs,
-        from: BookServerMusic(player.session),
-        start: 2,
-      );
+      await player.playTracks(songs, from: BookServerMusic(session), start: 2);
       engine.calls.clear();
 
       await player.next();
@@ -1450,11 +1534,7 @@ void main() {
     test('previous goes to the track before within its first seconds, else to the start of the one '
         'playing — the first\'s too', () async {
       final player = await startQueue();
-      await player.playTracks(
-        songs,
-        from: BookServerMusic(player.session),
-        start: 1,
-      );
+      await player.playTracks(songs, from: BookServerMusic(session), start: 1);
       engine.calls.clear();
 
       engine.report(position: AudiobookPlayer.restartAfter + second);
@@ -1475,7 +1555,7 @@ void main() {
       'a chosen entry plays from its start, also once the list has ended',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs, from: BookServerMusic(player.session));
+        await player.playTracks(songs, from: BookServerMusic(session));
         engine.report(completed: true, playing: false);
         engine.calls.clear();
 
@@ -1491,7 +1571,7 @@ void main() {
       final player = await startQueue(seed: 2);
       await player.playTracks(
         [song(1), song(2), song(3), song(4)],
-        from: BookServerMusic(player.session),
+        from: BookServerMusic(session),
         start: 2,
       );
       engine.report(position: second);
@@ -1514,11 +1594,11 @@ void main() {
 
     test('a paused queue reopened stays paused', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       await player.pause();
       engine.calls.clear();
 
-      await player.addToQueue([song(4)], from: BookServerMusic(player.session));
+      await player.addToQueue([song(4)], from: BookServerMusic(session));
 
       expect(engine.calls, [
         'open ${listOf([1, 2, 3, 4])} at 0/0',
@@ -1529,13 +1609,11 @@ void main() {
       'play next, add to queue and remove change the list the engine plays',
       () async {
         final player = await startQueue();
-        await player.playTracks(songs, from: BookServerMusic(player.session));
+        await player.playTracks(songs, from: BookServerMusic(session));
 
-        await player.playNext([song(7)], from: BookServerMusic(player.session));
+        await player.playNext([song(7)], from: BookServerMusic(session));
         expect(order(player), [1, 7, 2, 3]);
-        await player.addToQueue([
-          song(8),
-        ], from: BookServerMusic(player.session));
+        await player.addToQueue([song(8)], from: BookServerMusic(session));
         expect(order(player), [1, 7, 2, 3, 8]);
         await player.removeFromQueue(player.queue!.entries[2]);
         expect(order(player), [1, 7, 3, 8]);
@@ -1548,11 +1626,11 @@ void main() {
 
     test('play next and add to queue without a queue play the tracks as one, in place of a book', () async {
       final player = await startQueue();
-      await player.open(dune);
+      await player.openBook(session, dune);
 
-      await player.playNext([song(7)], from: BookServerMusic(player.session));
+      await player.playNext([song(7)], from: BookServerMusic(session));
 
-      expect(player.book, isNull);
+      expect(player.serverBook, isNull);
       expect(order(player), [7]);
       expect(engine.calls.last, 'play');
     });
@@ -1562,25 +1640,25 @@ void main() {
       final player = await startQueue(
         kept: const Preferences(audiobookSpeed: 150),
       );
-      await player.open(dune);
+      await player.openBook(session, dune);
       expect(player.rate, 1.5);
 
-      await player.playTracks(songs, from: BookServerMusic(player.session));
-      expect(player.book, isNull);
+      await player.playTracks(songs, from: BookServerMusic(session));
+      expect(player.serverBook, isNull);
       expect(player.rate, 1.0);
       expect(engine.calls, contains('rate 1.0'));
 
-      await player.open(dune);
+      await player.openBook(session, dune);
       expect(player.queue, isNull);
       expect(player.track, isNull);
-      expect(player.book, dune);
+      expect(player.serverBook, dune);
       expect(player.rate, 1.5);
       expect(engine.calls.last, startsWith('open /api/v1/books/5/'));
     });
 
     test('a book\'s speed changed while a queue plays leaves the queue at the normal speed', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       engine.calls.clear();
 
       await preferences.setAudiobookSpeed(200);
@@ -1591,7 +1669,7 @@ void main() {
 
     test('closing unloads the queue', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
 
       await player.close();
 
@@ -1603,7 +1681,7 @@ void main() {
     test('the sleep timer set for the end of a track pauses as the next one starts, and lets a '
         'repeated track play no more', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
 
       player.sleepAtChapterEnd();
       expect(player.sleepsAtChapterEnd, isTrue);
@@ -1628,14 +1706,14 @@ void main() {
     test('a sleep timer waiting for a track\'s end ends with a new queue; one counting time counts '
         'on', () async {
       final player = await startQueue();
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       player.sleepAtChapterEnd();
 
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       expect(player.sleepsAtChapterEnd, isFalse);
 
       player.sleepAfter(const Duration(minutes: 5));
-      await player.playTracks(songs, from: BookServerMusic(player.session));
+      await player.playTracks(songs, from: BookServerMusic(session));
       expect(player.sleepLeft, const Duration(minutes: 5));
     });
 
@@ -1676,9 +1754,7 @@ void main() {
       test("the book server's own track goes to it with the session, and to no other", () async {
         final server = MusicServer().server;
         final player = await startQueue(server: server);
-        await player.playTracks([
-          song(2),
-        ], from: BookServerMusic(player.session));
+        await player.playTracks([song(2)], from: BookServerMusic(session));
         await player.addToQueue(const [FakeTrack('2', 'B')], from: plex);
 
         expect(await played(0), 'song 2');

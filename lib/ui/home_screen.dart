@@ -25,11 +25,13 @@ import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/modules_scope.dart';
+import 'package:bookserver/ui/photos/photo_place.dart';
 import 'package:bookserver/ui/reports/reports_scope.dart';
 import 'package:bookserver/ui/reports/reports_screen.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/shortcuts.dart';
+import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/time_log_scope.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -268,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
               library: library,
               libraries: libraries,
             ),
-            library: (key: '${library.id}', name: library.name),
+            library: SourcePlace.libraryOf(library),
           ),
         );
       case LibraryType.photos:
@@ -277,14 +279,17 @@ class _HomeScreenState extends State<HomeScreen> {
           library,
           Icons.photo_library,
           () => PhotoLibraryScreen(
-            session: widget.session,
-            catalogs: widget.catalogs,
-            account: widget.account,
-            downloads: widget.downloads,
-            audiobooks: widget.audiobooks,
-            mediaServers: widget.mediaServers,
-            library: library,
-            libraries: libraries,
+            place: PhotoPlace.bookServer(
+              session: widget.session,
+              catalogs: widget.catalogs,
+              account: widget.account,
+              downloads: widget.downloads,
+              audiobooks: widget.audiobooks,
+              mediaServers: widget.mediaServers,
+              library: library,
+              libraries: libraries,
+            ),
+            library: SourcePlace.libraryOf(library),
           ),
         );
       case LibraryType.reports:

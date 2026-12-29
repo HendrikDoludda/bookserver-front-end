@@ -1,7 +1,8 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/photo_items.dart';
 
 /// A photo as a library's timeline lists it.
-class Photo {
+class Photo implements SourcePhoto {
   const Photo({
     required this.id,
     required this.takenAt,
@@ -10,14 +11,15 @@ class Photo {
   });
 
   final int id;
-
-  /// When it was taken on the camera's own clock, whose time zone nobody knows: kept as UTC, so no
-  /// device moves it to another day.
+  @override
   final DateTime takenAt;
-
-  /// Its size in pixels, as shown.
+  @override
   final int width;
+  @override
   final int height;
+
+  @override
+  String get key => '$id';
 }
 
 /// What the server knows of one photo.
@@ -30,7 +32,7 @@ class PhotoDetails {
     required this.hasLocation,
   });
 
-  final Photo photo;
+  final SourcePhoto photo;
   final String fileName;
   final String albumName;
   final String? camera;
@@ -62,7 +64,7 @@ class PhotoMonths {
 }
 
 /// An album in a list: a folder of the disk.
-class PhotoAlbum {
+class PhotoAlbum implements SourceAlbum {
   const PhotoAlbum({
     required this.id,
     required this.name,
@@ -71,13 +73,22 @@ class PhotoAlbum {
   });
 
   final int id;
+  @override
   final String name;
-
-  /// The photos in it and in every album below it, those this device can't display too.
+  @override
   final int totalPhotoCount;
 
   /// Whose thumbnail stands for it; null without any photo.
   final int? coverPhotoId;
+
+  @override
+  String get key => '$id';
+
+  @override
+  String? get coverPhotoKey => switch (coverPhotoId) {
+    final id? => '$id',
+    null => null,
+  };
 }
 
 /// An album: the albums in it, and the photos directly in it counted, all of them and those the
@@ -91,7 +102,7 @@ class PhotoAlbumContents {
 
   final int photoCount;
   final int listedCount;
-  final List<PhotoAlbum> albums;
+  final List<SourceAlbum> albums;
 }
 
 /// The photo routes; a failure throws as [ApiClient]'s calls do.

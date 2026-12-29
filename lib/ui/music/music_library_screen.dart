@@ -17,6 +17,7 @@ import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
+import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,8 +33,7 @@ class MusicLibraryScreen extends StatefulWidget {
 
   final MusicPlace place;
 
-  /// The library's key on [place]'s source, and its name.
-  final ({String key, String name}) library;
+  final SourceLibrary library;
 
   @override
   State<MusicLibraryScreen> createState() => _MusicLibraryScreenState();

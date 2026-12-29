@@ -3,6 +3,7 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/audiobook/audiobook_screen.dart';
 import 'package:bookserver/ui/audiobook/mini_player.dart';
 import 'package:bookserver/ui/books_screen.dart';
+import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/home_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_audio_engine.dart';
+import '../../support/fake_audiobook.dart';
 import '../../support/fake_server.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/screens.dart';
@@ -523,7 +525,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      await audiobooksOf(tester).session.logOut();
+      await sessionOf(tester).logOut();
       await tester.pumpAndSettle();
 
       expect(engine.calls.last, 'stop');
@@ -590,6 +592,39 @@ void main() {
       },
     );
 
+    testWidgets(
+      "a next book to read says the app can't show it, and the ended one stays",
+      (tester) async {
+        final engine = FakeAudioEngine();
+        await openDune(
+          tester,
+          engine,
+          server: audioServer(
+            more: {
+              '/api/v1/books/7/next': () => jsonAnswer({
+                'id': 8,
+                'title': 'Dune Messiah',
+                'format': 'epub',
+                'volume_number': 2,
+                'chapter_number': null,
+              }),
+            },
+          ),
+        );
+        engine.report(track: 2, position: const Duration(seconds: 60));
+        engine.report(completed: true);
+        await tester.pumpAndSettle();
+        engine.calls.clear();
+
+        await tester.tap(find.text(volumeTwo()));
+        await tester.pump();
+
+        expect(find.text(english.text('reader.unsupported')), findsOneWidget);
+        expect(engine.calls, isEmpty);
+        expect(find.widgetWithText(AppBar, 'Dune Messiah'), findsNothing);
+      },
+    );
+
     testWidgets("the series' last book offers none at its end", (tester) async {
       final engine = FakeAudioEngine();
       await openDune(tester, engine, server: withMessiah());
@@ -604,5 +639,49 @@ void main() {
 
       expect(find.byType(FloatingActionButton), findsNothing);
     });
+  });
+
+  testWidgets("another server's book shows its title and chapter, and at its end its next book, which "
+      'plays in its place', (tester) async {
+    final engine = FakeAudioEngine();
+    await pumpApp(
+      tester,
+      catalog: english,
+      store: signedInStore(),
+      server: audioServer(),
+      audioEngine: engine,
+    );
+    await tester.pumpAndSettle();
+    final player = audiobooksOf(tester);
+    final persuasion = FakeAudiobook('jellyfin', 'p1', title: 'Persuasion');
+    final emma = FakeAudiobook('jellyfin', 'e1', following: persuasion);
+    await player.open(emma);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(MiniPlayer), matching: find.text('Emma')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AudiobookScreen), findsOneWidget);
+    expect(find.text('One'), findsOneWidget);
+    // What its server sends is no picture here: the placeholder stands in.
+    expect(emma.asked, containsAll(['cover', 'next']));
+    expect(find.byType(CoverPlaceholder), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final next = find.text(
+      english.text('reader.next_book', {'name': 'Persuasion'}),
+    );
+    expect(next, findsNothing);
+    engine.report(completed: true);
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+
+    expect(player.book, persuasion);
+    expect(engine.calls.last, 'play');
+    // The screen left without a book waits with a bar that never settles.
+    await player.close();
+    await tester.pump();
   });
 }
