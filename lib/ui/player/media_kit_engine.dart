@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
+import 'package:bookserver/ui/player/video_surface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -12,17 +13,23 @@ import 'package:media_kit_video/media_kit_video.dart' as kit_video;
 /// The engine in the app: media_kit's libmpv, playing each stream through its own
 /// [LoopbackProxy].
 class MediaKitEngine implements VideoEngine {
-  MediaKitEngine() {
+  factory MediaKitEngine() {
     kit.MediaKit.ensureInitialized();
-    _player = kit.Player(
-      configuration: const kit.PlayerConfiguration(
+    final player = kit.Player(
+      configuration: kit.PlayerConfiguration(
         // libmpv reaches only the proxy, over plain http on the device; crypto and data are an
         // HLS stream's keys and inline parts.
-        protocolWhitelist: ['tcp', 'http', 'crypto', 'data'],
+        protocolWhitelist: const ['tcp', 'http', 'crypto', 'data'],
+        // libmpv draws the subtitles itself: media_kit draws none that are pictures.
+        libass: VideoSurface.hdrBuilds,
       ),
     );
-    _controller = kit_video.VideoController(_player);
-    _ready = _configure();
+    return MediaKitEngine.on(player, VideoSurface(player));
+  }
+
+  @visibleForTesting
+  MediaKitEngine.on(this._player, this._surface) {
+    _ready = Future.wait([_configure(), _surface.ready]);
     _subscriptions = [
       _player.stream.position.listen((position) {
         _position = position;
@@ -78,8 +85,8 @@ class MediaKitEngine implements VideoEngine {
   // on beside it; MainActivity asks for it, and says when another app takes it.
   static const _audioFocus = MethodChannel('bookserver/audio_focus');
 
-  late final kit.Player _player;
-  late final kit_video.VideoController _controller;
+  final kit.Player _player;
+  final VideoSurface _surface;
   late final Future<void> _ready;
   late final List<StreamSubscription<Object?>> _subscriptions;
   final _status = ValueNotifier(const EngineStatus());
@@ -88,6 +95,14 @@ class MediaKitEngine implements VideoEngine {
 
   /// Counts the streams opened: a track asked for one is never set on the next.
   var _opened = 0;
+
+  /// Sets the tracks asked for of the stream opened again, for when it has to load once more.
+  Future<void> Function()? _setAudio;
+  Future<void> Function()? _setSubtitle;
+
+  /// While the picture moves to the texture: a stream without sound then has nothing left to
+  /// play, which libmpv takes for its end.
+  var _switching = false;
   var _hasAudioFocus = false;
   var _disposed = false;
 
@@ -109,11 +124,14 @@ class MediaKitEngine implements VideoEngine {
       // folder libmpv doesn't have on every platform.
       await native.setProperty('ytdl', 'no');
       await native.setProperty('cache-on-disk', 'no');
+      if (VideoSurface.hdrBuilds) {
+        await native.setProperty('deinterlace', 'auto');
+      }
     }
   }
 
   void _publish() {
-    if (_disposed) {
+    if (_disposed || _switching) {
       return;
     }
     _status.value = EngineStatus(
@@ -161,11 +179,46 @@ class MediaKitEngine implements VideoEngine {
     _length = null;
     _completed = false;
     _failed = false;
+    _setAudio = null;
+    _setSubtitle = null;
     _publish();
+    final url = proxy.url(path);
     await _player.open(
-      kit.Media(proxy.url(path), start: start > Duration.zero ? start : null),
+      kit.Media(url, start: start > Duration.zero ? start : null),
     );
+    unawaited(_openAgainInTexture(url, start));
     await before?.close();
+  }
+
+  /// Opens [url] again where it is, with its tracks, if the HDR surface doesn't show it.
+  Future<void> _openAgainInTexture(String url, Duration start) async {
+    final opened = _opened;
+    if (!await _whenLoaded() ||
+        !await _surface.failedToStart() ||
+        opened != _opened ||
+        _disposed) {
+      return;
+    }
+    // media_kit says zero until the stream plays.
+    final position = _position > Duration.zero ? _position : start;
+    final playing = _playing;
+    _switching = true;
+    await _surface.useTexture();
+    _switching = false;
+    if (opened != _opened || _disposed) {
+      return;
+    }
+    _loaded = Completer<void>();
+    _position = position;
+    _length = null;
+    _playing = playing;
+    _completed = false;
+    _publish();
+    await _player.open(kit.Media(url, start: position), play: playing);
+    if (await _whenLoaded()) {
+      await _setAudio?.call();
+      await _setSubtitle?.call();
+    }
   }
 
   @override
@@ -180,14 +233,15 @@ class MediaKitEngine implements VideoEngine {
   @override
   Future<void> audio(int number) async {
     if (await _whenLoaded()) {
-      await _player.setAudioTrack(kit.AudioTrack('$number', null, null));
+      await (_setAudio = () =>
+          _player.setAudioTrack(kit.AudioTrack('$number', null, null)))();
     }
   }
 
   @override
   Future<void> subtitle(int? number) async {
     if (await _whenLoaded()) {
-      await _player.setSubtitleTrack(
+      await _showSubtitle(
         number == null
             ? kit.SubtitleTrack.no()
             : kit.SubtitleTrack('$number', null, null),
@@ -203,7 +257,7 @@ class MediaKitEngine implements VideoEngine {
   }) async {
     final proxy = _proxy;
     if (proxy != null && await _whenLoaded()) {
-      await _player.setSubtitleTrack(
+      await _showSubtitle(
         kit.SubtitleTrack.uri(
           proxy.url(path),
           title: title,
@@ -212,6 +266,9 @@ class MediaKitEngine implements VideoEngine {
       );
     }
   }
+
+  Future<void> _showSubtitle(kit.SubtitleTrack track) =>
+      (_setSubtitle = () => _player.setSubtitleTrack(track))();
 
   @override
   Future<void> setVolume(double volume) =>
@@ -230,39 +287,51 @@ class MediaKitEngine implements VideoEngine {
 
   /// Sets libmpv's option [name], which it keeps across files, to [value] in seconds.
   Future<void> _setSeconds(String name, Duration value) async {
-    if (_player.platform case final kit.NativePlayer native) {
-      await native.setProperty(
-        name,
-        (value.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(
-          3,
-        ),
-      );
+    final seconds = (value.inMicroseconds / Duration.microsecondsPerSecond)
+        .toStringAsFixed(3);
+    if (_surface.hdr case final hdr?) {
+      await hdr.setOption(name, seconds);
+    } else if (_player.platform case final kit.NativePlayer native) {
+      await native.setProperty(name, seconds);
     }
+  }
+
+  /// libmpv's property [name]; null without a value. media_kit asks for one on the main thread,
+  /// which an HDR surface being set up on macOS waits for in turn: both would wait for good.
+  Future<String?> _property(String name) async {
+    final String? value;
+    if (_surface.hdr case final hdr?) {
+      value = await hdr.getProperty(name);
+    } else if (_player.platform case final kit.NativePlayer native) {
+      value = await native.getProperty(name);
+    } else {
+      value = null;
+    }
+    return value == null || value.isEmpty ? null : value;
   }
 
   @override
   Future<DecodeInfo?> info() async {
     final params = _player.state.videoParams;
-    if (params.w == null || _player.platform is! kit.NativePlayer) {
+    if (params.w == null) {
       return null;
     }
-    final native = _player.platform! as kit.NativePlayer;
-    final codec = await native.getProperty('video-codec');
-    final hardware = await native.getProperty('hwdec-current');
+    final codec = await _property(
+      // The HDR builds' newer libmpv leaves `video-codec` empty.
+      VideoSurface.hdrBuilds ? 'current-tracks/video/codec' : 'video-codec',
+    );
+    final hardware = await _property('hwdec-current');
     return DecodeInfo(
       width: params.w,
       height: params.h,
-      codec: codec.isEmpty ? null : codec,
+      codec: codec,
       // libmpv says `no` while it decodes in software.
-      hardware: hardware.isEmpty || hardware == 'no' ? null : hardware,
+      hardware: hardware == 'no' ? null : hardware,
     );
   }
 
   @override
-  Widget view(PlayerControlsBuilder controls) => kit_video.Video(
-    controller: _controller,
-    controls: (_) => controls(const _MediaKitView()),
-  );
+  Widget view(PlayerControlsBuilder controls) => _surface.view(controls);
 
   @override
   FramePreview preview(String path, PlayerFetch fetch) =>
@@ -297,6 +366,7 @@ class MediaKitEngine implements VideoEngine {
         // The focus goes with the app anyway.
       }
     }
+    await _surface.close();
     await _player.dispose();
     await _proxy?.close();
   }
@@ -400,15 +470,4 @@ class _MediaKitPreview implements FramePreview {
     await _player.dispose();
     await _proxy?.close();
   }
-}
-
-class _MediaKitView implements VideoView {
-  const _MediaKitView();
-
-  @override
-  bool isFullscreen(BuildContext context) => kit_video.isFullscreen(context);
-
-  @override
-  Future<void> toggleFullscreen(BuildContext context) =>
-      kit_video.toggleFullscreen(context);
 }

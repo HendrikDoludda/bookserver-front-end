@@ -1,0 +1,6 @@
+# Fetched and built by the packages' Makefiles when CocoaPods installs them.
+**/Frameworks/
+**/.cache/
+media_kit_video/ios/Headers/
+media_kit_video/macos/Headers/
+/media_kit_hdr/pubspec.lock

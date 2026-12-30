@@ -126,7 +126,7 @@ class FakeVideoEngine implements VideoEngine {
   Future<DecodeInfo?> info() async => decoding;
 
   @override
-  Widget view(PlayerControlsBuilder controls) => _FakeVideo(controls: controls);
+  Widget view(PlayerControlsBuilder controls) => FakeVideo(controls: controls);
 
   /// While true, a preview's [FramePreview.show] waits for [showPreviews].
   var holdPreviews = false;
@@ -152,8 +152,9 @@ class FakeVideoEngine implements VideoEngine {
   }
 }
 
-class _FakeVideo extends StatelessWidget {
-  const _FakeVideo({required this.controls, this.fullscreen = false});
+/// The black box a [FakeVideoEngine] shows for the video.
+class FakeVideo extends StatelessWidget {
+  const FakeVideo({super.key, required this.controls, this.fullscreen = false});
 
   final PlayerControlsBuilder controls;
   final bool fullscreen;
@@ -190,12 +191,12 @@ class _FakeView implements VideoView {
       await Navigator.of(context).maybePop();
       return;
     }
-    final video = context.findAncestorWidgetOfExactType<_FakeVideo>()!;
+    final video = context.findAncestorWidgetOfExactType<FakeVideo>()!;
     unawaited(
       Navigator.of(context, rootNavigator: true).push(
         PageRouteBuilder<void>(
           pageBuilder: (_, _, _) => Material(
-            child: _FakeVideo(controls: video.controls, fullscreen: true),
+            child: FakeVideo(controls: video.controls, fullscreen: true),
           ),
           transitionDuration: Duration.zero,
           reverseTransitionDuration: Duration.zero,

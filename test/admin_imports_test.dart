@@ -17,7 +17,7 @@ const _keptOut = [
   'package:pdfrx/',
   'package:media_kit/',
   'package:media_kit_video/',
-  'package:media_kit_libs_video/',
+  'package:media_kit_hdr/',
   'package:archive/',
   'package:flutter_widget_from_html_core/',
   'dart:isolate',
@@ -92,6 +92,7 @@ void main() {
         startsWith('lib/ui/player/'),
         startsWith('package:media_kit/'),
         startsWith('package:media_kit_video/'),
+        startsWith('package:media_kit_hdr/'),
       ]),
     );
   });

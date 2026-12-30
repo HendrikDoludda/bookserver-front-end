@@ -1,8 +1,12 @@
 # Changed packages
 
-Copies of [fleather](https://pub.dev/packages/fleather) 1.28.0 and
-[parchment](https://pub.dev/packages/parchment) 1.27.0, both MIT (each folder's `LICENSE`), used through
-`dependency_overrides`. Only `lib/`, `LICENSE` and `pubspec.yaml` are copied.
+Each folder's licence is its `LICENSE`; all are MIT.
+
+| Folder | Copied from | Used through |
+|---|---|---|
+| `fleather`, `parchment` | [fleather](https://pub.dev/packages/fleather) 1.28.0, [parchment](https://pub.dev/packages/parchment) 1.27.0: `lib/`, `LICENSE`, `pubspec.yaml` | `dependency_overrides` |
+| `media_kit_hdr`, `media_kit_hdr_libs_ios`, `media_kit_hdr_libs_macos` | `packages/` of [media_kit_hdr](https://github.com/getmydia/media_kit_hdr) 0.1.0, commit `a8cf27a` | `dependencies` |
+| `media_kit_video` | `forks/` of the same commit: 2.0.1 with the changes in its `PATCHES.md` | `dependency_overrides` |
 
 To update: copy the new version over, run its own tests, then make these changes again.
 
@@ -20,3 +24,19 @@ To update: copy the new version over, run its own tests, then make these changes
   largest piece then.
 - `lib/src/widgets/controller.dart`: `font` and `fontSize` can be chosen before typing.
 - `pubspec.yaml`: without what only its own repository uses; `publish_to: none`.
+
+## media_kit_hdr
+
+- `getProperty`, which reads a value of libmpv's on the plugin's own queue: `MpvSurfacePlugin.swift`,
+  `lib/src/surface_platform.dart`, `lib/src/controller.dart`, with its tests.
+- Without `linux/` and `windows/`: the Linux part needs newer system packages than the image the app is built in has.
+- `pubspec.yaml`: macOS and iOS only; `wakelock_plus` from 1.8.0, as another package holds it back; without
+  `resolution: workspace`; `publish_to: none`.
+
+## media_kit_hdr_libs_ios, media_kit_hdr_libs_macos
+
+- `pubspec.yaml`: without `resolution: workspace`; `publish_to: none`.
+
+## media_kit_video
+
+Unchanged.

@@ -122,20 +122,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         data: darkTheme,
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: ListenableBuilder(
-            listenable: _player,
-            builder: (context, _) {
-              final item = _player.item;
-              final episode = item.kind == MediaItemKind.episode;
-              final title = episode ? item.showTitle ?? item.title : item.title;
-              return switch (_player.problem) {
-                final problem? => _Problem(
-                  title: title,
-                  problem: problem,
-                  onRetry: _player.retry,
-                ),
-                null => _player.engine.view(
-                  (view) => PlayerControls(
+          // A problem lies over the video: an HDR surface taken off the screen doesn't come back.
+          body: _player.engine.view(
+            (view) => ListenableBuilder(
+              listenable: _player,
+              builder: (context, _) {
+                final item = _player.item;
+                final episode = item.kind == MediaItemKind.episode;
+                final title = episode
+                    ? item.showTitle ?? item.title
+                    : item.title;
+                return switch (_player.problem) {
+                  final problem? => _Problem(
+                    title: title,
+                    problem: problem,
+                    onRetry: _player.retry,
+                  ),
+                  null => PlayerControls(
                     player: _player,
                     view: view,
                     title: title,
@@ -143,9 +146,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     room: _room,
                     onLeaveRoom: _leaveRoom,
                   ),
-                ),
-              };
-            },
+                };
+              },
+            ),
           ),
         ),
       ),
@@ -171,44 +174,47 @@ class _Problem extends StatelessWidget {
       PlayerFailed() => context.t('player.failed'),
       _ => context.t(errorTextKey(problem, CatalogScope.of(context))),
     };
-    return SafeArea(
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const BackButton(),
-              const SizedBox(width: Spacing.small),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    return ColoredBox(
+      color: Colors.black,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const BackButton(),
+                const SizedBox(width: Spacing.small),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(Spacing.large),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(text, textAlign: TextAlign.center),
-                    if (problem is! MediaServerSignedOut) ...[
-                      const SizedBox(height: Spacing.medium),
-                      FilledButton(
-                        onPressed: onRetry,
-                        child: Text(context.t('player.retry')),
-                      ),
+              ],
+            ),
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(Spacing.large),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(text, textAlign: TextAlign.center),
+                      if (problem is! MediaServerSignedOut) ...[
+                        const SizedBox(height: Spacing.medium),
+                        FilledButton(
+                          onPressed: onRetry,
+                          child: Text(context.t('player.retry')),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

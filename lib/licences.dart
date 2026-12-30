@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 /// Adds to [LicenseRegistry] the licences Flutter's `NOTICES` leave out, as they hold only the
 /// packages': Material Icons', whose font `uses-material-design` bundles from the SDK; hls.js', a
 /// file media_kit bundles; and on each platform but Linux, those of the libraries in the libmpv
-/// build media_kit bundles there, with where their sources are.
+/// build bundled there, with where their sources are.
 void registerLicences() {
   final platform = defaultTargetPlatform;
   final shown = [
@@ -30,7 +30,7 @@ void registerLicences() {
 Future<String> _load(String file) =>
     rootBundle.loadString('assets/licences/$file');
 
-/// The file in `assets/licences/` that says where the sources of media_kit's libmpv builds are.
+/// The file in `assets/licences/` that says where the sources of the libmpv builds are.
 @visibleForTesting
 const libmpvSources = 'libmpv_SOURCES.txt';
 
@@ -48,7 +48,7 @@ class BundledLicence {
   final List<String> files;
   final List<TargetPlatform> on;
 
-  /// Whether it is in media_kit's libmpv builds, whose sources [libmpvSources] names.
+  /// Whether it is in the libmpv builds, whose sources [libmpvSources] names.
   final bool inLibmpv;
 }
 
@@ -58,6 +58,7 @@ const _libmpv = [
   TargetPlatform.macOS,
   TargetPlatform.windows,
 ];
+const _apple = [TargetPlatform.iOS, TargetPlatform.macOS];
 const _appleAndWindows = [
   TargetPlatform.iOS,
   TargetPlatform.macOS,
@@ -67,8 +68,9 @@ const _androidAndWindows = [TargetPlatform.android, TargetPlatform.windows];
 const _windows = [TargetPlatform.windows];
 
 /// Every licence [registerLicences] adds, with the platforms it adds it on. What each libmpv build
-/// holds was read from the libraries themselves: Apple's are frameworks of their own, Android's and
-/// Windows' are linked into libmpv, and ANGLE's lie beside it on Windows.
+/// holds was read from the libraries themselves: Apple's are frameworks of their own, with what
+/// libplacebo and MoltenVK are built from linked into those two; Android's and Windows' are linked
+/// into libmpv, and ANGLE's lie beside it on Windows.
 @visibleForTesting
 const bundledLicences = [
   BundledLicence('Material Icons', ['MaterialIcons_LICENSE.txt']),
@@ -87,15 +89,23 @@ const bundledLicences = [
   BundledLicence.libmpv('libxml2', ['libxml2_Copyright.txt'], _libmpv),
   BundledLicence.libmpv('libpng', ['libpng_LICENSE.txt'], _appleAndWindows),
   BundledLicence.libmpv('uchardet', ['uchardet_COPYING.txt'], _appleAndWindows),
+  BundledLicence.libmpv('libplacebo', ['libplacebo_LICENSE.txt'], _apple),
+  BundledLicence.libmpv('fast_float', ['fast_float_LICENSE-MIT.txt'], _apple),
+  BundledLicence.libmpv('MoltenVK', ['MoltenVK_LICENSE.txt'], _apple),
+  BundledLicence.libmpv('cereal', ['cereal_LICENSE.txt'], _apple),
   BundledLicence.libmpv('zlib', ['zlib_LICENSE.txt'], _androidAndWindows),
   BundledLicence.libmpv('libjpeg-turbo', [
     'libjpeg-turbo_LICENSE.txt',
   ], _windows),
   BundledLicence.libmpv('zimg', ['zimg_COPYING.txt'], _windows),
-  BundledLicence.libmpv('glslang', ['glslang_LICENSE.txt'], _windows),
-  BundledLicence.libmpv('shaderc', ['shaderc_LICENSE.txt'], _windows),
-  BundledLicence.libmpv('SPIRV-Tools', ['SPIRV-Tools_LICENSE.txt'], _windows),
-  BundledLicence.libmpv('SPIRV-Cross', ['SPIRV-Cross_LICENSE.txt'], _windows),
+  BundledLicence.libmpv('glslang', ['glslang_LICENSE.txt'], _appleAndWindows),
+  BundledLicence.libmpv('shaderc', ['shaderc_LICENSE.txt'], _appleAndWindows),
+  BundledLicence.libmpv('SPIRV-Tools', [
+    'SPIRV-Tools_LICENSE.txt',
+  ], _appleAndWindows),
+  BundledLicence.libmpv('SPIRV-Cross', [
+    'SPIRV-Cross_LICENSE.txt',
+  ], _appleAndWindows),
   BundledLicence.libmpv('oneVPL', ['oneVPL_LICENSE.txt'], _windows),
   BundledLicence.libmpv('Little CMS', ['LittleCMS_LICENSE.txt'], _windows),
   BundledLicence.libmpv('MuJS', ['MuJS_COPYING.txt'], _windows),

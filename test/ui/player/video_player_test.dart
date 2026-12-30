@@ -1379,11 +1379,13 @@ void main() {
     (tester) async {
       await openArrival(tester);
       await play(tester);
+      final video = tester.element(find.byType(FakeVideo));
       engine().fail();
       await tester.pumpAndSettle();
 
       expect(text('player.failed'), findsOneWidget);
       expect(find.byType(PlayerControls), findsNothing);
+      expect(tester.element(find.byType(FakeVideo)), same(video));
       expect(reports(), isEmpty);
 
       await tester.tap(text('player.retry'));
@@ -1397,6 +1399,7 @@ void main() {
       expect(engine().calls.last, 'subtitle off');
       expect(engine().calls, contains('open /play/arrival/session-2 at 5025'));
       expect(find.byType(PlayerControls), findsOneWidget);
+      expect(tester.element(find.byType(FakeVideo)), same(video));
     },
   );
 

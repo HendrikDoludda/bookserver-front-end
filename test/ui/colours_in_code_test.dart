@@ -18,7 +18,10 @@ const _notTheApps = {
     'const _paper = Color(0xFFFFFFFF);',
   ],
   // A video plays on black, the bars beside a picture of another shape included.
-  'lib/ui/player/video_player_screen.dart': ['backgroundColor: Colors.black,'],
+  'lib/ui/player/video_player_screen.dart': [
+    'backgroundColor: Colors.black,',
+    'color: Colors.black,',
+  ],
   // The shade that keeps the controls readable over any picture.
   'lib/ui/player/controls.dart': ['Color(0x99000000),', 'Color(0x00000000),'],
   // The colours offered for Office files, the same in every theme, a file's own, and what can be

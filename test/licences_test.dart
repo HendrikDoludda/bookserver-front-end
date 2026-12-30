@@ -88,6 +88,14 @@ void main() {
         ...inEveryLibmpv,
         'libpng',
         'uchardet',
+        'libplacebo',
+        'fast_float',
+        'glslang',
+        'shaderc',
+        'SPIRV-Tools',
+        'MoltenVK',
+        'SPIRV-Cross',
+        'cereal',
       });
     }
     expect(namesIn(await listedOn(TargetPlatform.windows)), {
@@ -166,22 +174,24 @@ void main() {
     },
   );
 
-  test("the note on the sources names the very builds media_kit's packages download, so a new build "
+  test("the note on the sources names the very builds the packages download, so a new build "
       'gets its notices checked again', () {
     final packages =
         (jsonDecode(File('.dart_tool/package_config.json').readAsStringSync())
                 as Map<String, Object?>)['packages']!
             as List<Object?>;
-    String rootOf(String name) => Uri.parse(
-      packages.cast<Map<String, Object?>>().singleWhere(
-            (package) => package['name'] == name,
-          )['rootUri']!
-          as String,
-    ).toFilePath();
+    String rootOf(String name) => Directory('.dart_tool').absolute.uri
+        .resolve(
+          packages.cast<Map<String, Object?>>().singleWhere(
+                (package) => package['name'] == name,
+              )['rootUri']!
+              as String,
+        )
+        .toFilePath();
     final buildFiles = [
       '${rootOf('media_kit_libs_android_video')}/android/build.gradle',
-      '${rootOf('media_kit_libs_ios_video')}/ios/Makefile',
-      '${rootOf('media_kit_libs_macos_video')}/macos/Makefile',
+      '${rootOf('media_kit_hdr_libs_ios')}/ios/Makefile',
+      '${rootOf('media_kit_hdr_libs_macos')}/macos/Makefile',
       '${rootOf('media_kit_libs_windows_video')}/windows/CMakeLists.txt',
     ];
     final download = RegExp(
@@ -192,7 +202,7 @@ void main() {
       var text = File(path).readAsStringSync();
       // The Makefiles name the version once and put it into the address.
       for (final variable in RegExp(
-        r'^(\w+)=(\S+)$',
+        r'^(\w+)=([^\s#]+)',
         multiLine: true,
       ).allMatches(text)) {
         text = text.replaceAll('\${${variable[1]}}', variable[2]!);
@@ -203,7 +213,7 @@ void main() {
     }
     final note = File('assets/licences/$libmpvSources').readAsStringSync();
 
-    expect(releases, hasLength(4));
+    expect(releases, hasLength(5));
     for (final release in releases) {
       expect(note, contains(release));
     }
