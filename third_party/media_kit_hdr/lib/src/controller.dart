@@ -261,19 +261,40 @@ class HdrVideoController {
   }
 
   /// Turns `target-colorspace-hint` on for an HDR source and off for SDR,
-  /// as the source's gamma becomes known or changes. See `colorspaceHintFor`.
+  /// as the source's gamma becomes known or changes, and lets the picture
+  /// show once it is known. See `colorspaceHintFor`.
   void _followColorspace(int handle) {
-    void apply(VideoParams params) {
+    var shown = false;
+    Future<void> apply(VideoParams params) async {
       final hint = colorspaceHintFor(params.gamma);
-      if (hint == null || hint == _colorspaceHint || _cancelled.isCompleted) {
-        return;
+      if (hint == null || _cancelled.isCompleted) return;
+      final show = !shown;
+      shown = true;
+      if (hint != _colorspaceHint) {
+        _colorspaceHint = hint;
+        await _sendOption(handle, 'target-colorspace-hint', hint);
       }
-      _colorspaceHint = hint;
-      unawaited(_sendOption(handle, 'target-colorspace-hint', hint));
+      if (show && !_cancelled.isCompleted) {
+        await _showPicture(handle, hdr: hint == 'yes');
+      }
     }
 
     _videoParams = player.stream.videoParams.listen(apply);
-    apply(player.state.videoParams);
+    unawaited(apply(player.state.videoParams));
+  }
+
+  Future<void> _showPicture(int handle, {required bool hdr}) async {
+    if (defaultTargetPlatform != TargetPlatform.macOS &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    try {
+      await _platform.showPicture(handle, hdr: hdr);
+    } on PlatformException catch (e) {
+      debugPrint('[media_kit_hdr] showPicture: ${e.code} ${e.message}');
+    } on MissingPluginException {
+      debugPrint('[media_kit_hdr] showPicture: no native surface plugin');
+    }
   }
 
   /// [future]'s value, or null once [detach] has run.

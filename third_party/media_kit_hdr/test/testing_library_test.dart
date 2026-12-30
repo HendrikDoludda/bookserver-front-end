@@ -28,6 +28,9 @@ class _FakeSurface implements HdrSurfacePlatform {
       HdrOutputStart.started;
 
   @override
+  Future<void> showPicture(int handle, {required bool hdr}) async {}
+
+  @override
   Future<String?> getProperty(int handle, String name) async => null;
 
   @override

@@ -26,6 +26,9 @@
 ///   An error (`attach-failed`) when mpv refuses `wid` or `vid`; a refused
 ///   option is only logged.
 /// - `setOption({handle, name, value}) -> null`
+/// - `showPicture({handle, hdr}) -> null`: the source's colours are known, so
+///   the picture, black since `attach`, may show: at once for SDR, else once
+///   its layer is HDR.
 /// - `getProperty({handle, name}) -> String?`: null for one mpv has no value
 ///   for.
 /// - `awaitVideoOutput({handle}) -> {started, failed}`: polls for up to 2 s.
@@ -41,7 +44,7 @@
 /// Event channel `media_kit_hdr/surface/events`:
 /// `{edrHeadroom, potentialHeadroom, screenName}` for the screen the video
 /// is on, sent on listen, on the platform's screen notifications, and, while
-/// any host view is attached, whenever a once-a-second re-read finds it
+/// any host view is attached, whenever a re-read ten times a second finds it
 /// changed. The same tick re-commits each attached view's EDR layer state
 /// from the main thread (`MpvHostView.commitEdrState`).
 final class MpvSurfacePlugin: NSObject, FlutterPlatformViewFactory, FlutterStreamHandler {
@@ -53,7 +56,9 @@ final class MpvSurfacePlugin: NSObject, FlutterPlatformViewFactory, FlutterStrea
   static let startTimeout: TimeInterval = 2
   static let detachTimeout: TimeInterval = 3
   static let defaultPollInterval: TimeInterval = 0.05
-  static let displayRefreshInterval: TimeInterval = 1
+  /// MoltenVK sets the layer's state anew with every swapchain, so this is
+  /// also how long a picture can be shown wrong after one.
+  static let displayRefreshInterval: TimeInterval = 0.1
   /// Headroom moves smaller than this are not worth an event.
   static let headroomTolerance = 0.01
 
@@ -319,6 +324,7 @@ final class MpvSurfacePlugin: NSObject, FlutterPlatformViewFactory, FlutterStrea
       let handoffToken = UUID()
       if !replacedHosts.isEmpty { pendingDetach[handoffToken] = replacedHosts }
       view.attachedHandle = handleValue
+      view.cover.cover()
       #if os(iOS)
         if inBackground { suspension.mark(handleValue) }
       #endif
@@ -340,6 +346,13 @@ final class MpvSurfacePlugin: NSObject, FlutterPlatformViewFactory, FlutterStrea
         return
       }
       onQueue(reply: { result(nil) }) { _ = self.set(handle, name, value) }
+
+    case "showPicture":
+      let hdr = args["hdr"] as? Bool ?? false
+      for view in attachedViews where view.attachedHandle == handleValue {
+        view.cover.settle(hdr: hdr)
+      }
+      result(nil)
 
     case "getProperty":
       guard let name = args["name"] as? String else {

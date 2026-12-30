@@ -24,6 +24,9 @@ final class MpvHostView: UIView {
   /// still attached (hot restart, an error path that skipped `detach`).
   var onLeaveWindow: ((Int) -> Void)?
 
+  /// Hides the picture until it has the source's colours. Main only.
+  let cover = PictureCover()
+
   /// The EDR state `metalLayer` had when it was last committed from the
   /// main thread. Main only.
   private(set) var committedEdr: String?
@@ -34,6 +37,7 @@ final class MpvHostView: UIView {
     backgroundColor = .black
     metalLayer.isOpaque = true
     metalLayer.backgroundColor = UIColor.black.cgColor
+    metalLayer.addSublayer(cover.layer)
   }
 
   @available(*, unavailable)
@@ -43,6 +47,10 @@ final class MpvHostView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    cover.layer.frame = bounds
+    CATransaction.commit()
     updateDrawableSize()
   }
 
@@ -72,35 +80,31 @@ final class MpvHostView: UIView {
     committedEdr = nil
   }
 
-  /// Re-commits, from the main thread, the EDR flag of `metalLayer` when its
-  /// EDR state changed since the last call. Main only.
+  /// Brings, from the main thread, the EDR flag of `metalLayer` in line with
+  /// its colorspace when that changed since the last call. Main only.
   ///
-  /// MoltenVK sets the layer's colorspace, EDR metadata and
-  /// `wantsExtendedDynamicRangeContent` when mpv's VO thread creates the
-  /// swapchain. Toggling the flag in two main-thread transactions ensures
-  /// Core Animation commits the updated EDR state.
+  /// MoltenVK sets the colorspace and EDR metadata when mpv's VO thread
+  /// creates the swapchain, but on iOS not the flag. Setting it off and on in
+  /// two transactions ensures Core Animation commits the state. The metadata
+  /// goes: with it, the system dims a picture libplacebo has already fitted
+  /// to its range.
   func commitEdrState() {
+    defer { cover.tick(drawn: metalLayer.colorspace != nil, hdr: metalLayer.isHdr) }
     guard #available(iOS 16.0, *) else { return }
-    let state = Self.edrState(of: metalLayer)
-    guard metalLayer.wantsExtendedDynamicRangeContent else {
-      committedEdr = state
+    if metalLayer.edrMetadata != nil { metalLayer.edrMetadata = nil }
+    let hdr = metalLayer.isHdr
+    let state = metalLayer.colorspace?.name.map { $0 as String } ?? "none"
+    guard committedEdr != state || metalLayer.wantsExtendedDynamicRangeContent != hdr else {
       return
     }
-    guard committedEdr != state else { return }
     committedEdr = state
     CATransaction.begin()
     metalLayer.wantsExtendedDynamicRangeContent = false
     CATransaction.commit()
+    guard hdr else { return }
     CATransaction.begin()
     metalLayer.wantsExtendedDynamicRangeContent = true
     CATransaction.commit()
-  }
-
-  @available(iOS 16.0, *)
-  private static func edrState(of metal: CAMetalLayer) -> String {
-    let space = metal.colorspace?.name.map { $0 as String } ?? "none"
-    let metadata = metal.edrMetadata.map { "\(ObjectIdentifier($0).hashValue)" } ?? "none"
-    return "\(metal.wantsExtendedDynamicRangeContent) \(space) \(metadata)"
   }
 
   override func willMove(toWindow newWindow: UIWindow?) {

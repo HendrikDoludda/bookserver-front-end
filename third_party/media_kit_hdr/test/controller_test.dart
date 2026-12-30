@@ -12,6 +12,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_hdr/media_kit_hdr.dart';
 import 'package:media_kit_hdr/src/surface_platform.dart';
 
+const _apple = TargetPlatformVariant({
+  TargetPlatform.macOS,
+  TargetPlatform.iOS,
+});
+
 class _Surface implements HdrSurfacePlatform {
   /// Completes [attach] when set; otherwise it returns at once.
   Completer<void>? attachGate;
@@ -26,6 +31,10 @@ class _Surface implements HdrSurfacePlatform {
   HdrOutputStart start = HdrOutputStart.started;
 
   final setOptions = <(int, String, String)>[];
+
+  /// The [showPicture] calls, each with how many options had been written.
+  final shown = <(int, bool, int)>[];
+  Object? showError;
 
   /// What [getProperty] answers, by name, and what it was asked for.
   final properties = <String, String>{};
@@ -67,6 +76,12 @@ class _Surface implements HdrSurfacePlatform {
   @override
   Future<void> setOption(int handle, String name, String value) async {
     setOptions.add((handle, name, value));
+  }
+
+  @override
+  Future<void> showPicture(int handle, {required bool hdr}) async {
+    shown.add((handle, hdr, setOptions.length));
+    if (showError case final error?) throw error;
   }
 
   @override
@@ -337,10 +352,46 @@ void main() {
       ]);
     });
 
+    testWidgets('the picture shows once, after the option for its colours', (
+      tester,
+    ) async {
+      final (_, surface, p) = await attached(tester);
+      expect(surface.shown, isEmpty);
+      await report(tester, p, 'pq');
+      expect(surface.shown, [(9, true, 1)]);
+      await report(tester, p, 'bt.1886');
+      await report(tester, p, 'hlg');
+      expect(surface.shown, hasLength(1));
+    }, variant: _apple);
+
+    testWidgets('an SDR picture shows without an option', (tester) async {
+      final (_, surface, p) = await attached(tester);
+      await report(tester, p, 'bt.1886');
+      expect(surface.shown, [(9, false, 0)]);
+    }, variant: _apple);
+
+    testWidgets('a plugin that cannot show the picture breaks nothing', (
+      tester,
+    ) async {
+      final (_, surface, p) = await attached(tester);
+      surface.showError = PlatformException(code: 'gone');
+      await report(tester, p, 'pq');
+      expect(surface.shown, hasLength(1));
+      expect(tester.takeException(), isNull);
+    }, variant: _apple);
+
+    testWidgets('nothing is shown after a detach', (tester) async {
+      final (controller, surface, p) = await attached(tester);
+      await controller.detach();
+      await report(tester, p, 'pq');
+      expect(surface.shown, isEmpty);
+    }, variant: _apple);
+
     testWidgets('an unknown gamma changes nothing', (tester) async {
       final (_, surface, p) = await attached(tester);
       await report(tester, p, 'auto');
       expect(surface.setOptions, isEmpty);
+      expect(surface.shown, isEmpty);
     });
 
     testWidgets('nothing is sent after a detach', (tester) async {

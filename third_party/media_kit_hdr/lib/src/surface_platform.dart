@@ -232,6 +232,11 @@ abstract interface class HdrSurfacePlatform {
   /// leaves mpv alone.
   Future<void> setOption(int handle, String name, String value);
 
+  /// macOS and iOS: lets the picture show, which is black from the attach until
+  /// the source's colours are known: at once for SDR, else once the native
+  /// layer is HDR.
+  Future<void> showPicture(int handle, {required bool hdr});
+
   /// macOS and iOS: an mpv property of an attached surface's player, read on
   /// the plugin's queue; null when mpv has no value for it. media_kit's own
   /// `getProperty` blocks the calling thread, which on macOS deadlocks with
@@ -359,6 +364,10 @@ class HdrSurfaceChannel implements HdrSurfacePlatform {
         'name': name,
         'value': value,
       });
+
+  @override
+  Future<void> showPicture(int handle, {required bool hdr}) => _methods
+      .invokeMethod<void>('showPicture', {'handle': handle, 'hdr': hdr});
 
   @override
   Future<String?> getProperty(int handle, String name) =>

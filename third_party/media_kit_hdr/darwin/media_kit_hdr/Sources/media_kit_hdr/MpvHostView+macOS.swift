@@ -26,6 +26,9 @@ final class MpvHostView: NSView {
   /// (`MpvSurfacePlugin.hostView`), so other host views stay quiet.
   var onScreenChange: ((_ onlyIfChanged: Bool) -> Void)?
 
+  /// Hides the picture until it has the source's colours. Main only.
+  let cover = PictureCover()
+
   /// The observer of the current window's screen changes. Main only.
   private var screenObserver: NSObjectProtocol?
 
@@ -33,6 +36,9 @@ final class MpvHostView: NSView {
     super.init(frame: frameRect)
     wantsLayer = true
     layer?.backgroundColor = NSColor.black.cgColor
+    cover.layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    cover.layer.frame = bounds
+    layer?.addSublayer(cover.layer)
   }
 
   @available(*, unavailable)
@@ -49,7 +55,9 @@ final class MpvHostView: NSView {
   private var committedEdr: [ObjectIdentifier: String] = [:]
 
   /// Re-commits, from the main thread, the EDR flag of every `CAMetalLayer`
-  /// under this view whose EDR state changed since the last call. Main only.
+  /// under this view whose EDR state changed since the last call, and takes
+  /// its EDR metadata off: with it, macOS dims a picture libplacebo has
+  /// already fitted to its range. Main only.
   ///
   /// MoltenVK sets the layer's colorspace, EDR metadata and
   /// `wantsExtendedDynamicRangeContent` when mpv's VO thread creates the
@@ -63,7 +71,13 @@ final class MpvHostView: NSView {
   /// without this in three runs out of three, and rose past 5 with it.
   func commitEdrState() {
     var seen: [ObjectIdentifier: String] = [:]
-    for metal in Self.metalLayers(under: layer) {
+    let metals = Self.metalLayers(under: layer)
+    defer {
+      cover.tick(
+        drawn: metals.contains { $0.colorspace != nil }, hdr: metals.contains { $0.isHdr })
+    }
+    for metal in metals {
+      if metal.edrMetadata != nil { metal.edrMetadata = nil }
       let id = ObjectIdentifier(metal)
       let state = Self.edrState(of: metal)
       seen[id] = state
@@ -91,8 +105,7 @@ final class MpvHostView: NSView {
 
   private static func edrState(of metal: CAMetalLayer) -> String {
     let space = metal.colorspace?.name.map { $0 as String } ?? "none"
-    let metadata = metal.edrMetadata.map { "\(ObjectIdentifier($0).hashValue)" } ?? "none"
-    return "\(metal.wantsExtendedDynamicRangeContent) \(space) \(metadata)"
+    return "\(metal.wantsExtendedDynamicRangeContent) \(space)"
   }
 
   /// Where keyboard focus goes back to when this view or mpv's view inside

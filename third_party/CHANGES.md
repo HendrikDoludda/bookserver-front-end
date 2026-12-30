@@ -29,6 +29,11 @@ To update: copy the new version over, run its own tests, then make these changes
 
 - `getProperty`, which reads a value of libmpv's on the plugin's own queue: `MpvSurfacePlugin.swift`,
   `lib/src/surface_platform.dart`, `lib/src/controller.dart`, with its tests.
+- The picture stays black until it is drawn in the source's colours: `PictureCover.swift` (new), `showPicture` in the
+  same three files, with its Dart tests, and `cover` in both `MpvHostView` files.
+- The layer's HDR state is looked after ten times a second instead of once (`MpvSurfacePlugin.swift`), without the
+  brightness metadata MoltenVK adds; on iOS it is switched on in the first place (`MpvHostView+macOS.swift`,
+  `MpvHostView+iOS.swift`).
 - Without `linux/` and `windows/`: the Linux part needs newer system packages than the image the app is built in has.
 - `pubspec.yaml`: macOS and iOS only; `wakelock_plus` from 1.8.0, as another package holds it back; without
   `resolution: workspace`; `publish_to: none`.
