@@ -395,9 +395,13 @@ void main() {
     await tester.tap(find.text(english.text('manage.save')));
     await until(
       tester,
-      () => find.widgetWithText(AppBar, 'Journey').evaluate().isNotEmpty,
+      () =>
+          find.widgetWithText(AppBar, 'Journey').evaluate().isNotEmpty &&
+          !find
+              .byType(AlertDialog)
+              .evaluate()
+              .any((dialog) => ModalRoute.of(dialog)!.isCurrent),
     );
-    await pause(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(reports.titleOf(1), 'Journey');
 
