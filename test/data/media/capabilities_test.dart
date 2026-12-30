@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/media/capabilities.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -45,13 +46,31 @@ void main() {
     });
   });
 
-  test('the profile is JSON as it is', () {
-    final profile = jellyfinDeviceProfile(
-      playerCapabilities,
-      maxBitrate: 120000000,
+  test('image subtitles play from inside the file only: one in a file of its own is burned in', () {
+    const pictures = PlayerCapabilities(
+      containers: ['mkv'],
+      videoCodecs: ['h264'],
+      audioCodecs: ['aac'],
+      textSubtitles: ['subrip'],
+      imageSubtitles: ['pgssub'],
     );
 
-    expect(jsonDecode(jsonEncode(profile)), profile);
+    expect(jellyfinDeviceProfile(pictures, maxBitrate: 1)['SubtitleProfiles'], [
+      {'Format': 'subrip', 'Method': 'Embed'},
+      {'Format': 'pgssub', 'Method': 'Embed'},
+      {'Format': 'subrip', 'Method': 'External'},
+    ]);
+  });
+
+  test('the profile is JSON as it is', () {
+    for (final platform in TargetPlatform.values) {
+      final profile = jellyfinDeviceProfile(
+        capabilitiesFor(platform),
+        maxBitrate: 120000000,
+      );
+
+      expect(jsonDecode(jsonEncode(profile)), profile);
+    }
   });
 
   test("a bitrate Jellyfin's 32-bit field can't hold, or none, is refused", () {
@@ -68,42 +87,63 @@ void main() {
     );
   });
 
-  test('the player claims nothing a shipped build lacks: no VC-1, no TrueHD, no image '
-      'subtitles', () {
-    final names = [
-      ...playerCapabilities.videoCodecs,
-      ...playerCapabilities.audioCodecs,
-      ...playerCapabilities.textSubtitles,
-    ];
+  test("VC-1, TrueHD and image subtitles play on Apple's devices only, whose build alone has "
+      'them all; the rest plays everywhere', () {
+    final android = capabilitiesFor(TargetPlatform.android);
+    for (final platform in TargetPlatform.values) {
+      final here = capabilitiesFor(platform);
+      final apple =
+          platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
 
+      expect(here.containers, android.containers);
+      expect(here.textSubtitles, android.textSubtitles);
+      expect(here.videoCodecs, [
+        ...android.videoCodecs,
+        if (apple) 'vc1',
+      ], reason: '$platform');
+      expect(here.audioCodecs, [
+        ...android.audioCodecs,
+        if (apple) ...['truehd', 'mlp'],
+      ], reason: '$platform');
+      expect(
+        here.imageSubtitles,
+        apple ? ['pgssub', 'dvdsub', 'dvbsub'] : isEmpty,
+        reason: '$platform',
+      );
+    }
     expect(
-      names,
+      [
+        ...android.videoCodecs,
+        ...android.audioCodecs,
+        ...android.textSubtitles,
+      ],
       isNot(
         anyOf(
           contains('vc1'),
           contains('truehd'),
           contains('mlp'),
           contains('pgssub'),
-          contains('dvdsub'),
-          contains('dvbsub'),
         ),
       ),
     );
   });
 
   test('every name stands alone in its list: Jellyfin splits on commas without trimming', () {
-    for (final names in [
-      playerCapabilities.containers,
-      playerCapabilities.videoCodecs,
-      playerCapabilities.audioCodecs,
-      playerCapabilities.textSubtitles,
-    ]) {
-      expect(names, everyElement(matches(RegExp(r'^[a-z0-9_]+$'))));
-      expect(
-        names.toSet().length,
-        names.length,
-        reason: 'none twice in $names',
-      );
+    for (final platform in TargetPlatform.values) {
+      final here = capabilitiesFor(platform);
+      for (final names in [
+        here.containers,
+        here.videoCodecs,
+        here.audioCodecs,
+        here.subtitlesInside,
+      ]) {
+        expect(names, everyElement(matches(RegExp(r'^[a-z0-9_]+$'))));
+        expect(
+          names.toSet().length,
+          names.length,
+          reason: 'none twice in $names',
+        );
+      }
     }
   });
 }

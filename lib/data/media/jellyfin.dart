@@ -160,8 +160,9 @@ class JellyfinServer implements MediaServer {
     this.record,
     this._client,
     this._app, {
-    this.capabilities = playerCapabilities,
-  }) : dialect = JellyfinDialect.of(record.kind),
+    PlayerCapabilities? capabilities,
+  }) : capabilities = capabilities ?? capabilitiesFor(defaultTargetPlatform),
+       dialect = JellyfinDialect.of(record.kind),
        _media = MediaHttp(_client, record.addresses.first);
 
   final MediaServerRecord record;
@@ -624,7 +625,7 @@ class JellyfinServer implements MediaServer {
         // Both servers apply the track numbers only to the version they name.
         'MediaSourceId': ?sourceId,
         'AudioStreamIndex': ?audioIndex,
-        // -1 asks for none: the player shows text subtitles itself.
+        // -1 asks for none: the player shows the subtitles it can itself.
         'SubtitleStreamIndex': subtitleIndex ?? -1,
         'EnableDirectPlay': true,
         'EnableDirectStream': true,

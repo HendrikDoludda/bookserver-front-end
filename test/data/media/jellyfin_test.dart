@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/jellyfin.dart';
 import 'package:bookserver/data/media/media_server.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -1657,6 +1659,50 @@ void main() {
           expect(playback.subtitleIndex, subtitle);
         },
       );
+
+      test('the profile sent is what the device plays: on a Mac with VC-1, TrueHD and image '
+          'subtitles, which then show from inside the file', () async {
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final answer = mediaFixtureMap(server, 'playback_direct');
+        final streams =
+            ((answer['MediaSources']! as List).first as Map)['MediaStreams']!
+                as List;
+        final image = streams.cast<Map<String, Object?>>().lastWhere(
+          (stream) => stream['DeliveryMethod'] == 'Embed',
+        );
+        image['Codec'] = 'PGSSUB';
+        for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+          debugDefaultTargetPlatformOverride = platform;
+          final (media, fake) = adapter((_) async => jsonAnswer(answer));
+
+          final playback = await media.playback(
+            const MediaItem(
+              id: 'm',
+              kind: MediaItemKind.movie,
+              title: 'Morning Light',
+            ),
+            subtitleIndex: image['Index']! as int,
+          );
+
+          final profile =
+              (jsonDecode(fake.requests.single.body) as Map)['DeviceProfile'];
+          expect(
+            profile,
+            jellyfinDeviceProfile(
+              capabilitiesFor(platform),
+              maxBitrate: 0x7fffffff,
+            ),
+          );
+          expect(playback.transcoding, isFalse);
+          expect(playback.subtitleIndex, image['Index']);
+          expect(
+            playback.subtitles
+                .firstWhere((track) => track.index == image['Index'])
+                .place,
+            const InStream(2),
+          );
+        }
+      });
 
       test("a refusal is the server's, with its reason", () async {
         final (refusing, _) = adapter(

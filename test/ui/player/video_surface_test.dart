@@ -1,5 +1,7 @@
+import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/player/video_surface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,6 +73,17 @@ void main() {
     await surface.ready;
     await tester.pump();
   }
+
+  testWidgets(
+    'image subtitles are asked for only where libmpv draws the subtitles',
+    (tester) async {
+      expect(
+        capabilitiesFor(defaultTargetPlatform).imageSubtitles.isNotEmpty,
+        VideoSurface.hdrBuilds,
+      );
+    },
+    variant: TargetPlatformVariant.all(),
+  );
 
   testWidgets('outside Apple the texture is there at once, and the HDR plugin '
       'is never asked', (tester) async {

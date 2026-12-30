@@ -311,6 +311,12 @@ const _ffmpegNames = {
   '3gpp': '3gp',
   'srt': 'subrip',
   'tx3g': 'mov_text',
+  'pgs': 'pgssub',
+  'hdmv_pgs_subtitle': 'pgssub',
+  'vobsub': 'dvdsub',
+  'dvd_subtitle': 'dvdsub',
+  'dvb_sub': 'dvbsub',
+  'dvb_subtitle': 'dvbsub',
 };
 
 String? _ffmpegName(Object? plexName) => plexName is String
@@ -334,9 +340,9 @@ class PlexServer implements MediaServer {
     this.record,
     this._client,
     this._app, {
-    this.capabilities = playerCapabilities,
+    PlayerCapabilities? capabilities,
     this.probeTimeout = const Duration(seconds: 2),
-  });
+  }) : capabilities = capabilities ?? capabilitiesFor(defaultTargetPlatform);
 
   final MediaServerRecord record;
   final PlayerCapabilities capabilities;
@@ -914,12 +920,13 @@ class PlexServer implements MediaServer {
 
   /// Whether the player shows [subtitle] while it plays the file as it is: inside the file, or as a
   /// file of its own beside it.
-  bool _shownAsItIs(Map<String, Object?> subtitle) =>
-      subtitle['key'] is String ? _isTextFile(subtitle) : _isText(subtitle);
+  bool _shownAsItIs(Map<String, Object?> subtitle) => subtitle['key'] is String
+      ? _isTextFile(subtitle)
+      : _isShownInside(subtitle);
 
   /// Whether the player shows [subtitle] inside the file it plays.
-  bool _isText(Map<String, Object?> subtitle) =>
-      capabilities.textSubtitles.contains(_ffmpegName(subtitle['codec']));
+  bool _isShownInside(Map<String, Object?> subtitle) =>
+      capabilities.subtitlesInside.contains(_ffmpegName(subtitle['codec']));
 
   /// Whether [subtitle] is a file of its own beside the video that the player loads.
   bool _isTextFile(Map<String, Object?> subtitle) =>
@@ -947,7 +954,7 @@ class PlexServer implements MediaServer {
       final id = _id(stream['id'])!;
       final isAudio = stream['streamType'] == 2;
       final TrackPlace place;
-      if (playsFile && (isAudio || _isText(stream))) {
+      if (playsFile && (isAudio || _isShownInside(stream))) {
         place = InStream(order + 1);
       } else if (id == converted) {
         place = isAudio ? const InStream(1) : const InPicture();

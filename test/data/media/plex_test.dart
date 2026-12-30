@@ -1,7 +1,9 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/plex.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -1985,6 +1987,102 @@ void main() {
         });
       },
     );
+
+    /// Playback of the movie, its video VC-1, its sound TrueHD, and its last subtitle inside, 5,
+    /// and the one beside it, 6, in [codec].
+    Future<Playback> withRareFormats(
+      String codec, {
+      required TargetPlatform platform,
+      int? subtitleIndex,
+    }) {
+      final fake = _fake((request) {
+        if (request.url.path != '/library/metadata/1') {
+          return null;
+        }
+        final answer = mediaFixtureMap('plex', 'item_movie');
+        final item = _metadataOf(answer);
+        ((item['Media']! as List).first as Map)['videoCodec'] = 'vc1';
+        for (final stream in _streamsOf(item).cast<Map<String, Object?>>()) {
+          if (stream['streamType'] == 2) {
+            stream['codec'] = 'truehd';
+          }
+          if (stream['id'] case 5 || 6) {
+            stream['codec'] = codec;
+          }
+        }
+        return Future.value(jsonAnswer(answer));
+      });
+      return PlexServer(
+        _record(),
+        fake.client,
+        _app,
+        capabilities: capabilitiesFor(platform),
+      ).playback(_movie, subtitleIndex: subtitleIndex);
+    }
+
+    for (final codec in [
+      'pgs',
+      'hdmv_pgs_subtitle',
+      'vobsub',
+      'dvd_subtitle',
+      'dvb_subtitle',
+    ]) {
+      test(
+        'VC-1, TrueHD and a $codec subtitle inside the file play as they are on a Mac; one in a '
+        'file of its own is burned in',
+        () async {
+          final inside = await withRareFormats(
+            codec,
+            platform: TargetPlatform.macOS,
+            subtitleIndex: 5,
+          );
+          expect(inside.transcoding, isFalse);
+          expect(inside.conversionReasons, isEmpty);
+          expect(inside.subtitleIndex, 5);
+          expect(_places(inside.subtitles), [
+            '4: in stream 1',
+            '5: in stream 2',
+            '6: new session',
+          ]);
+
+          final beside = await withRareFormats(
+            codec,
+            platform: TargetPlatform.macOS,
+            subtitleIndex: 6,
+          );
+          expect(beside.conversionReasons, {ConversionReason.subtitle});
+        },
+      );
+    }
+
+    test(
+      'VC-1, TrueHD and an image subtitle are converted on Android',
+      () async {
+        final playback = await withRareFormats(
+          'pgs',
+          platform: TargetPlatform.android,
+          subtitleIndex: 5,
+        );
+
+        expect(playback.transcoding, isTrue);
+        expect(playback.conversionReasons, {
+          ConversionReason.video,
+          ConversionReason.audio,
+          ConversionReason.subtitle,
+        });
+      },
+    );
+
+    test('it is asked for what the device plays', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.windows]) {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(
+          PlexServer(_record(), _fake().client, _app).capabilities,
+          same(capabilitiesFor(platform)),
+        );
+      }
+    });
 
     test('a subtitle the player can\'t show where the stream has it is burned into the picture, '
         'kept as the file\'s choice first', () async {
