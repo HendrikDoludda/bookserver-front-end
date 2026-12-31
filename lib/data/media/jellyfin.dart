@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_http.dart';
 import 'package:bookserver/data/media/media_items.dart';
@@ -606,9 +608,11 @@ class JellyfinServer implements MediaServer {
     int? subtitleIndex,
     String? sourceId,
     Duration start = Duration.zero,
+    bool convert = false,
   }) async {
     // Jellyfin keeps bitrates as 32-bit numbers: their largest is the original, whatever it is.
-    final bitrate = maxBitrate ?? 0x7fffffff;
+    final asked = maxBitrate ?? 0x7fffffff;
+    final bitrate = convert ? math.min(asked, convertedBitrate) : asked;
     final answer = await _send(
       'POST',
       '/Items/${item.id}/PlaybackInfo',
@@ -618,6 +622,7 @@ class JellyfinServer implements MediaServer {
         'DeviceProfile': jellyfinDeviceProfile(
           capabilities,
           maxBitrate: bitrate,
+          maxWidth: convert ? convertedWidth : null,
         ),
         'MaxStreamingBitrate': bitrate,
         // The stream always starts at the beginning, so the player can seek anywhere in it.
@@ -627,9 +632,11 @@ class JellyfinServer implements MediaServer {
         'AudioStreamIndex': ?audioIndex,
         // -1 asks for none: the player shows the subtitles it can itself.
         'SubtitleStreamIndex': subtitleIndex ?? -1,
-        'EnableDirectPlay': true,
-        'EnableDirectStream': true,
+        'EnableDirectPlay': !convert,
+        'EnableDirectStream': !convert,
         'EnableTranscoding': true,
+        // Else the server may convert the sound alone.
+        if (convert) 'AllowVideoStreamCopy': false,
         'AutoOpenLiveStream': true,
       },
     );
@@ -640,7 +647,14 @@ class JellyfinServer implements MediaServer {
       'PlaySessionId': String sessionId,
       'MediaSources': [Map<String, Object?> source, ...],
     }) {
-      return _playback(item, sessionId, source, audioIndex, subtitleIndex);
+      return _playback(
+        item,
+        sessionId,
+        source,
+        audioIndex,
+        subtitleIndex,
+        convert: convert,
+      );
     }
     throw const FormatException('Not a playback answer');
   }
@@ -650,13 +664,14 @@ class JellyfinServer implements MediaServer {
     String sessionId,
     Map<String, Object?> source,
     int? askedAudio,
-    int? askedSubtitle,
-  ) {
+    int? askedSubtitle, {
+    required bool convert,
+  }) {
     final sourceId = switch (source['Id']) {
       final String id => id,
       _ => throw const FormatException('A media source without an id'),
     };
-    final direct = source['SupportsDirectPlay'] == true;
+    final direct = !convert && source['SupportsDirectPlay'] == true;
     final transcodingUrl = source['TranscodingUrl'];
     final String path;
     if (direct) {
@@ -722,6 +737,8 @@ class JellyfinServer implements MediaServer {
       transcoding: !direct,
       conversionReasons: direct
           ? const {}
+          : convert
+          ? const {ConversionReason.device}
           : _conversionReasons(source['TranscodeReasons'], path),
       sessionId: sessionId,
       sourceId: sourceId,

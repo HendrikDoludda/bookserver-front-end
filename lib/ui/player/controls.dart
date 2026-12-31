@@ -11,6 +11,7 @@ import 'package:bookserver/data/watch_room.dart';
 import 'package:bookserver/ui/player/room_panel.dart';
 import 'package:bookserver/ui/player/seek_bar.dart';
 import 'package:bookserver/ui/player/skip_button.dart';
+import 'package:bookserver/ui/player/slow_notice.dart';
 import 'package:bookserver/ui/player/tracks_panel.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -216,6 +217,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                       child: _bars(context),
                     ),
                   ),
+                  SlowNoticeCard(player: _player),
                   SkipButton(
                     player: _player,
                     countdown: _countdownCancelledFor != _player.item.id,

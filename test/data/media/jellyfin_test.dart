@@ -1592,6 +1592,68 @@ void main() {
         },
       );
 
+      test(
+        'a conversion for a slow device takes neither the file nor its video as they are, and '
+        'is capped in size and bitrate; a lower quality chosen stays',
+        () async {
+          final (media, fake) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'playback_transcode')),
+          );
+          const movie = MediaItem(
+            id: 'm',
+            kind: MediaItemKind.movie,
+            title: 'T',
+          );
+
+          final playback = await media.playback(movie, convert: true);
+          await media.playback(movie, convert: true, maxBitrate: 4000000);
+          await media.playback(movie, convert: true, maxBitrate: 80000000);
+          await media.playback(movie);
+
+          final bodies = [
+            for (final request in fake.requests)
+              jsonDecode(request.body) as Map<String, Object?>,
+          ];
+          final first = bodies.first;
+          expect(first['EnableDirectPlay'], isFalse);
+          expect(first['EnableDirectStream'], isFalse);
+          expect(first['EnableTranscoding'], isTrue);
+          expect(first['AllowVideoStreamCopy'], isFalse);
+          final profile = first['DeviceProfile']! as Map;
+          expect(profile['MaxStreamingBitrate'], 20000000);
+          expect('${profile['CodecProfiles']}', contains('Value: 1920'));
+          expect(playback.transcoding, isTrue);
+          expect(playback.conversionReasons, {ConversionReason.device});
+          expect(
+            [for (final body in bodies) body['MaxStreamingBitrate']],
+            [20000000, 4000000, 20000000, 0x7fffffff],
+          );
+
+          final usual = bodies.last;
+          expect(usual['EnableDirectPlay'], isTrue);
+          expect(usual['EnableDirectStream'], isTrue);
+          expect(usual, isNot(contains('AllowVideoStreamCopy')));
+          expect(usual['DeviceProfile'], isNot(contains('CodecProfiles')));
+        },
+      );
+
+      test(
+        'a server that answers a conversion with the file itself refuses it',
+        () async {
+          final (media, _) = adapter(
+            (_) async => jsonAnswer(mediaFixture(server, 'playback_direct')),
+          );
+
+          await expectLater(
+            media.playback(
+              const MediaItem(id: 'm', kind: MediaItemKind.movie, title: 'T'),
+              convert: true,
+            ),
+            throwsA(isA<MediaServerRefusedPlayback>()),
+          );
+        },
+      );
+
       test('another track asks for a new session of the same version, which then carries it', () async {
         final (media, fake) = adapter(
           (_) async => jsonAnswer(mediaFixture(server, 'playback_other_audio')),

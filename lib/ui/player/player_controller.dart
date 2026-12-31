@@ -5,8 +5,9 @@ import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/ui/player/playback_reports.dart';
+import 'package:bookserver/ui/player/slow_playback.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 /// The engine couldn't play the stream the server gave it, or the stream broke off.
 class PlayerFailed implements Exception {
@@ -23,6 +24,15 @@ abstract interface class PlayerSteering {
   void pause(Duration at);
   void seek(Duration at);
   void switchTo(MediaItem item, Duration at);
+}
+
+/// What the player says about a device too slow for the video.
+enum SlowNotice {
+  /// The server can be asked to convert it.
+  offered,
+
+  /// It was asked, and won't.
+  refused,
 }
 
 /// One item playing: the session the server gives it, the tracks chosen, the sound level, the
@@ -109,6 +119,22 @@ class PlayerController extends ChangeNotifier {
         null => null,
       };
 
+  /// Whether the server is asked to convert the video for a device too slow for it: until the
+  /// player closes or a quality is chosen, for the next items too.
+  bool get converting => _converting;
+  var _converting = false;
+
+  /// What to say about the device being too slow; null for nothing.
+  SlowNotice? get slowNotice => _slowNotice;
+  SlowNotice? _slowNotice;
+
+  /// Whether the user keeps the video as it is, or the server doesn't convert it: neither is
+  /// asked again.
+  var _keepAsItIs = false;
+  final _slow = SlowPlayback();
+  Timer? _frameCheck;
+  var _countingFrames = false;
+
   /// The sound level, from 0 to 1, kept while muted for unmuting.
   double get volume => _volume;
   double _volume;
@@ -175,6 +201,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> switchTo(MediaDetails details, {Duration at = Duration.zero}) {
     _details = details;
     _nextEpisode = null;
+    _slowNotice = null;
     unawaited(_findNext());
     return _open(at);
   }
@@ -246,13 +273,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Asks for a session again where the last one stopped.
-  Future<void> retry() => _open(
-    _at,
-    audioIndex: _audioIndex,
-    subtitleIndex: _subtitleIndex,
-    sourceId: _playback?.sourceId,
-  );
+  /// Asks for a session again where the last one stopped; after a conversion for a slow device,
+  /// for the file as it is, which plays at least.
+  Future<void> retry() {
+    _converting = false;
+    return _open(
+      _at,
+      audioIndex: _audioIndex,
+      subtitleIndex: _subtitleIndex,
+      sourceId: _playback?.sourceId,
+    );
+  }
 
   Future<void> _open(
     Duration at, {
@@ -263,6 +294,11 @@ class PlayerController extends ChangeNotifier {
     final open = ++_opens;
     _at = at;
     _closePreview();
+    _frameCheck?.cancel();
+    _slow.reset();
+    if (_slowNotice == SlowNotice.offered) {
+      _slowNotice = null;
+    }
     _reports?.stop(position);
     _reports = null;
     _opening = true;
@@ -281,10 +317,22 @@ class PlayerController extends ChangeNotifier {
           subtitleIndex: subtitleIndex,
           sourceId: sourceId,
           start: at,
+          convert: _converting,
         ),
       );
     } on Exception catch (error) {
       if (open == _opens && !_disposed) {
+        if (_converting && error is MediaServerRefusedPlayback) {
+          _converting = false;
+          _keepAsItIs = true;
+          _slowNotice = SlowNotice.refused;
+          return _open(
+            at,
+            audioIndex: audioIndex,
+            subtitleIndex: subtitleIndex,
+            sourceId: sourceId,
+          );
+        }
         _opening = false;
         _problem = error;
         notifyListeners();
@@ -321,9 +369,73 @@ class PlayerController extends ChangeNotifier {
     );
     if (open == _opens && !_disposed) {
       _streamOpen = true;
+      if (!_converting && !_keepAsItIs) {
+        _frameCheck = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => _countFrames(),
+        );
+      }
       notifyListeners();
       await _showChosen(playback);
     }
+  }
+
+  /// Offers a conversion once the device turns out too slow. Paused, waiting for data, sped up or
+  /// out of sight, dropped frames say nothing about it.
+  Future<void> _countFrames() async {
+    final status = engine.status.value;
+    if (_problem != null ||
+        !status.playing ||
+        status.buffering ||
+        _rate > 1 ||
+        _outOfSight) {
+      _slow.reset();
+      return;
+    }
+    if (_countingFrames) {
+      return;
+    }
+    _countingFrames = true;
+    final opens = _opens;
+    final FrameCount? frames;
+    try {
+      frames = await engine.frames();
+    } finally {
+      _countingFrames = false;
+    }
+    if (_disposed || opens != _opens || _keepAsItIs || frames == null) {
+      return;
+    }
+    if (_slow.add(frames)) {
+      _frameCheck?.cancel();
+      _slowNotice = SlowNotice.offered;
+      notifyListeners();
+    }
+  }
+
+  static bool get _outOfSight =>
+      switch (WidgetsBinding.instance.lifecycleState) {
+        null ||
+        AppLifecycleState.resumed ||
+        AppLifecycleState.inactive => false,
+        _ => true,
+      };
+
+  /// Plays the video converted by the server from here on, for a device too slow for it.
+  Future<void> playConverted() async {
+    if (_playback == null || _opening) {
+      return;
+    }
+    _converting = true;
+    await _again(audioIndex: _audioIndex, subtitleIndex: _subtitleIndex);
+  }
+
+  /// Puts what is said about the slow device away, and leaves the video as it is.
+  void keepAsItIs() {
+    _keepAsItIs = true;
+    _slowNotice = null;
+    _frameCheck?.cancel();
+    notifyListeners();
   }
 
   PlayerFetch _fetchFor(Playback playback) =>
@@ -516,6 +628,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _seekEngine(Duration at) {
+    _slow.reset();
     final offset = _playback?.offset ?? Duration.zero;
     var target = at > offset ? at - offset : Duration.zero;
     if (engine.status.value.length case final length? when target > length) {
@@ -636,11 +749,13 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Plays the item at most [bitrate] bits a second from here on, in a new session at its place;
-  /// null plays the original. The choice holds for every item until the app closes.
+  /// null plays the original. The choice holds for every item until the app closes, and ends a
+  /// conversion for a slow device.
   Future<void> chooseQuality(int? bitrate) async {
-    if (bitrate == mediaServers.maxBitrate) {
+    if (bitrate == mediaServers.maxBitrate && !_converting) {
       return;
     }
+    _converting = false;
     mediaServers.maxBitrate = bitrate;
     if (_playback == null) {
       notifyListeners();
@@ -660,6 +775,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _frameCheck?.cancel();
     _closePreview();
     previewShown.dispose();
     engine.status.removeListener(_onStatus);

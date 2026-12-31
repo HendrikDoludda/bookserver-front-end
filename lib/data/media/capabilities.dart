@@ -101,13 +101,19 @@ PlayerCapabilities capabilitiesFor(TargetPlatform platform) =>
       ),
     };
 
+/// The widest picture, and the most bits a second, of a video converted for a device that decodes
+/// the file too slowly: 1080p, which nearly any device decodes in hardware.
+const convertedWidth = 1920;
+const convertedBitrate = 20000000;
+
 /// [capabilities] as the device profile Jellyfin's `PlaybackInfo` takes: what they list plays as it
-/// is up to [maxBitrate] bits a second, the rest comes as an HLS stream; subtitles the player shows
-/// stay in the file played, else text comes as files of its own; any other subtitle Jellyfin burns
-/// into the picture.
+/// is up to [maxBitrate] bits a second and [maxWidth] pixels across, the rest comes as an HLS
+/// stream; subtitles the player shows stay in the file played, else text comes as files of its own;
+/// any other subtitle Jellyfin burns into the picture.
 Map<String, Object?> jellyfinDeviceProfile(
   PlayerCapabilities capabilities, {
   required int maxBitrate,
+  int? maxWidth,
 }) {
   // Jellyfin keeps both bitrates as 32-bit integers.
   RangeError.checkValueInInterval(maxBitrate, 1, 0x7fffffff, 'maxBitrate');
@@ -133,6 +139,20 @@ Map<String, Object?> jellyfinDeviceProfile(
         'AudioCodec': 'aac,mp3,ac3,eac3',
       },
     ],
+    if (maxWidth != null)
+      'CodecProfiles': [
+        {
+          'Type': 'Video',
+          'Conditions': [
+            {
+              'Condition': 'LessThanEqual',
+              'Property': 'Width',
+              'Value': '$maxWidth',
+              'IsRequired': false,
+            },
+          ],
+        },
+      ],
     'SubtitleProfiles': [
       for (final format in capabilities.subtitlesInside)
         {'Format': format, 'Method': 'Embed'},

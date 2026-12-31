@@ -62,6 +62,32 @@ void main() {
     ]);
   });
 
+  test(
+    'a widest picture limits every video codec, and changes nothing else',
+    () {
+      final limited = jellyfinDeviceProfile(
+        small,
+        maxBitrate: 8000000,
+        maxWidth: 1920,
+      );
+
+      expect(limited.remove('CodecProfiles'), [
+        {
+          'Type': 'Video',
+          'Conditions': [
+            {
+              'Condition': 'LessThanEqual',
+              'Property': 'Width',
+              'Value': '1920',
+              'IsRequired': false,
+            },
+          ],
+        },
+      ]);
+      expect(limited, jellyfinDeviceProfile(small, maxBitrate: 8000000));
+    },
+  );
+
   test('the profile is JSON as it is', () {
     for (final platform in TargetPlatform.values) {
       final profile = jellyfinDeviceProfile(

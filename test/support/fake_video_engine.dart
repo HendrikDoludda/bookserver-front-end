@@ -19,6 +19,10 @@ class FakeVideoEngine implements VideoEngine {
   /// What [info] answers.
   DecodeInfo? decoding;
 
+  /// What [frames] answers: [FrameCount.dropped] grows by [droppedEachAsk] with each ask.
+  FrameCount? frameCount;
+  var droppedEachAsk = 0;
+
   final _status = ValueNotifier(const EngineStatus());
 
   /// What the last stream opened fetches its parts with.
@@ -51,6 +55,10 @@ class FakeVideoEngine implements VideoEngine {
   /// The stream opened loaded, [length] long, and plays.
   void load(Duration length) =>
       _status.value = _with(length: length, playing: true);
+
+  /// The stream waits for data, or got it.
+  void buffer({required bool waiting}) =>
+      _status.value = _with(buffering: waiting);
 
   /// The stream got to [position].
   void at(Duration position) => _status.value = _with(position: position);
@@ -124,6 +132,17 @@ class FakeVideoEngine implements VideoEngine {
 
   @override
   Future<DecodeInfo?> info() async => decoding;
+
+  @override
+  Future<FrameCount?> frames() async {
+    if (frameCount case final now?) {
+      frameCount = FrameCount(
+        dropped: now.dropped + droppedEachAsk,
+        perSecond: now.perSecond,
+      );
+    }
+    return frameCount;
+  }
 
   @override
   Widget view(PlayerControlsBuilder controls) => FakeVideo(controls: controls);

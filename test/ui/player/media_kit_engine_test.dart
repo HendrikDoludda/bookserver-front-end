@@ -193,6 +193,23 @@ void main() {
     await engine.dispose();
   });
 
+  test('the frames dropped and the frame rate come through the surface; without a count there is '
+      'nothing to say, and nothing is asked once disposed', () async {
+    await engine.open('/film', fetches);
+    expect(await engine.frames(), isNull);
+
+    hdr.properties['frame-drop-count'] = '12';
+    var frames = (await engine.frames())!;
+    expect((frames.dropped, frames.perSecond), (12, null));
+
+    hdr.properties['estimated-vf-fps'] = '23.976024';
+    frames = (await engine.frames())!;
+    expect((frames.dropped, frames.perSecond), (12, 23.976024));
+
+    await engine.dispose();
+    expect(await engine.frames(), isNull);
+  });
+
   group('how the picture gets to the display:', () {
     Future<DisplayOutput?> shown({
       required String? source,

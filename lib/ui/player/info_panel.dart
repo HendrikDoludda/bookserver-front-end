@@ -56,6 +56,7 @@ class _InfoPanelState extends State<InfoPanel> {
                       ConversionReason.video => 'player.reason_video',
                       ConversionReason.audio => 'player.reason_audio',
                       ConversionReason.subtitle => 'player.reason_subtitle',
+                      ConversionReason.device => 'player.reason_slow',
                     }),
                   ),
                 ),

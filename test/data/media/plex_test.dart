@@ -1846,6 +1846,67 @@ void main() {
       },
     );
 
+    test('a conversion for a slow device takes neither the file nor its video as they are, and is '
+        'capped in size and bitrate; a lower quality chosen stays', () async {
+      for (final (asked, capped) in [
+        (null, 20000000),
+        (4000000, 4000000),
+        (80000000, 20000000),
+      ]) {
+        final fake = _fake((request) {
+          if (!request.url.path.endsWith('/decision')) {
+            return null;
+          }
+          return Future.value(
+            jsonAnswer(mediaFixture('plex', 'decision_transcode')),
+          );
+        });
+
+        final playback = await PlexServer(
+          _record(),
+          fake.client,
+          _app,
+        ).playback(_movie, maxBitrate: asked, convert: true);
+
+        final query = fake.requests
+            .firstWhere((request) => request.url.path.endsWith('/decision'))
+            .url
+            .queryParameters;
+        expect(query['directPlay'], '0');
+        expect(query['directStream'], '0');
+        expect(
+          query['X-Plex-Client-Profile-Extra'],
+          plexProfileExtra(maxBitrate: capped, maxWidth: 1920),
+        );
+        expect(playback.transcoding, isTrue);
+        expect(playback.conversionReasons, {ConversionReason.device});
+        expect(Uri.parse(playback.path).queryParameters, query);
+      }
+    });
+
+    test(
+      'a Plex that answers a conversion with the file itself refuses it',
+      () async {
+        final fake = _fake((request) {
+          if (!request.url.path.endsWith('/decision')) {
+            return null;
+          }
+          return Future.value(
+            jsonAnswer(mediaFixture('plex', 'decision_direct')),
+          );
+        });
+
+        await expectLater(
+          PlexServer(
+            _record(),
+            fake.client,
+            _app,
+          ).playback(_movie, convert: true),
+          throwsA(isA<MediaServerRefusedPlayback>()),
+        );
+      },
+    );
+
     test(
       'a file that fits under the bitrate asked for plays as it is',
       () async {
@@ -2301,6 +2362,11 @@ void main() {
         '&name=video.bitrate&value=4000&replace=true)+$target',
       );
       expect(plexProfileExtra(maxBitrate: 500), contains('&value=1&'));
+      expect(
+        plexProfileExtra(maxWidth: 1920),
+        'add-limitation(scope=videoCodec&scopeName=*&type=upperBound'
+        '&name=video.width&value=1920&replace=true)+$target',
+      );
     });
   });
 

@@ -78,6 +78,18 @@ class DecodeInfo {
   final DisplayOutput? display;
 }
 
+/// How many frames of the stream came too late to show, and how many it has a second.
+@immutable
+class FrameCount {
+  const FrameCount({required this.dropped, this.perSecond});
+
+  /// Those dropped since the stream was opened.
+  final int dropped;
+
+  /// Null while the engine can't say.
+  final double? perSecond;
+}
+
 /// The video under the controls, in place or filling the screen.
 abstract interface class VideoView {
   /// Whether the controls at [context] are those over the full screen.
@@ -140,6 +152,9 @@ abstract interface class VideoEngine {
 
   /// What it decodes of the stream playing; null before a picture comes.
   Future<DecodeInfo?> info();
+
+  /// The frames of the stream playing; null when it can't say.
+  Future<FrameCount?> frames();
 
   /// The video, with the controls [controls] builds over it.
   Widget view(PlayerControlsBuilder controls);

@@ -188,8 +188,9 @@ abstract interface class MediaServer {
   /// [audioIndex] and [subtitleIndex] ask for a track by the server's number, which a stream then
   /// carries — of the version [sourceId], the one an earlier session played, since the numbers are
   /// its own; without them it has the server's choice and no subtitle in the picture. [start] is
-  /// where the player opens it. Throws [MediaServerRefusedPlayback] when the server won't play it
-  /// for the app.
+  /// where the player opens it. [convert] asks for a picture that is easy to decode, whatever the
+  /// player plays: converted, within [convertedWidth] and [convertedBitrate]. Throws
+  /// [MediaServerRefusedPlayback] when the server won't play it for the app, or not convert it.
   Future<Playback> playback(
     MediaItem item, {
     int? maxBitrate,
@@ -197,6 +198,7 @@ abstract interface class MediaServer {
     int? subtitleIndex,
     String? sourceId,
     Duration start = Duration.zero,
+    bool convert = false,
   });
 
   /// Tells the server that [playback] reached [position], with [event].

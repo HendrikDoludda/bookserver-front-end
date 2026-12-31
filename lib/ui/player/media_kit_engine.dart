@@ -299,6 +299,10 @@ class MediaKitEngine implements VideoEngine {
   /// libmpv's property [name]; null without a value. media_kit asks for one on the main thread,
   /// which an HDR surface being set up on macOS waits for in turn: both would wait for good.
   Future<String?> _property(String name) async {
+    // A player media_kit has disposed of throws.
+    if (_disposed) {
+      return null;
+    }
     final String? value;
     if (_surface.hdr case final hdr?) {
       value = await hdr.getProperty(name);
@@ -352,6 +356,19 @@ class MediaKitEngine implements VideoEngine {
       false => DisplayOutput.converted,
       null => null,
     };
+  }
+
+  @override
+  Future<FrameCount?> frames() async {
+    final dropped = int.tryParse(await _property('frame-drop-count') ?? '');
+    return dropped == null
+        ? null
+        : FrameCount(
+            dropped: dropped,
+            perSecond: double.tryParse(
+              await _property('estimated-vf-fps') ?? '',
+            ),
+          );
   }
 
   @override

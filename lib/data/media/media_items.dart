@@ -497,6 +497,9 @@ enum ConversionReason {
 
   /// A subtitle the player can't show goes into the picture.
   subtitle,
+
+  /// The device decodes the file too slowly, so the user asked for a conversion.
+  device,
 }
 
 /// What the server tells the player about an item's playing.

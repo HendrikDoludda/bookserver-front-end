@@ -10,6 +10,8 @@ import 'package:bookserver/ui/player/chapters.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/player/seek_bar.dart';
+import 'package:bookserver/ui/player/slow_notice.dart';
+import 'package:bookserver/ui/player/slow_playback.dart';
 import 'package:bookserver/ui/player/tracks_panel.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:flutter/foundation.dart';
@@ -1733,6 +1735,283 @@ void main() {
       expect(await ticked(tester, 'player.quality', mbps(8)), isTrue);
     },
   );
+
+  /// Plays for [seconds], one after the other, in which the device drops [dropped] frames each,
+  /// of 24.
+  Future<void> watch(
+    WidgetTester tester,
+    int seconds, {
+    int dropped = 12,
+  }) async {
+    engine()
+      ..frameCount ??= const FrameCount(dropped: 0, perSecond: 24)
+      ..droppedEachAsk = dropped;
+    for (var second = 0; second < seconds; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }
+
+  // The first count only says where the frames dropped start.
+  const slowSeconds = SlowPlayback.seconds + 1;
+
+  /// Plays Arrival at 5030 seconds on a device too slow for it, until the offer shows.
+  Future<void> playTooSlow(WidgetTester tester) async {
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+    engine().at(const Duration(seconds: 5030));
+    await watch(tester, slowSeconds);
+    expect(text('player.slow'), findsOneWidget);
+  }
+
+  testWidgets('a device too slow for the video for five seconds is offered a conversion, also '
+      'with the controls hidden; one that keeps up is not', (tester) async {
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+
+    await watch(tester, 20, dropped: 2);
+    expect(controlsShown(tester), isFalse);
+    expect(text('player.slow'), findsNothing);
+
+    await watch(tester, SlowPlayback.seconds - 1);
+    expect(text('player.slow'), findsNothing);
+
+    await watch(tester, 1);
+    expect(controlsShown(tester), isFalse);
+    expect(text('player.slow'), findsOneWidget);
+    expect(playbacksAsked(), hasLength(1));
+  });
+
+  testWidgets(
+    'Play converted goes on at the same place with the same tracks in a session the '
+    'server converts, Info says why, and Original in the menu goes back',
+    (tester) async {
+      await openArrival(tester);
+      await play(tester);
+      await load(tester);
+      await pick(tester, germanRow);
+      await pick(tester, englishTextRow);
+      engine().at(const Duration(seconds: 5030));
+      await watch(tester, slowSeconds);
+      engine().calls.clear();
+
+      await tester.tap(text('player.slow_convert'));
+      await tester.pumpAndSettle();
+
+      expect(
+        playbacksAsked().last,
+        'a playback arrival bitrate=null audio=2 subtitle=4 '
+        'source=source-arrival start=5030 convert',
+      );
+      expect(engine().calls.first, 'open /play/arrival/session-2 at 5030');
+      expect(text('player.slow'), findsNothing);
+
+      await load(tester);
+      await watch(tester, slowSeconds * 2);
+      expect(text('player.slow'), findsNothing);
+
+      await tester.tap(find.byType(PlayerControls));
+      await tester.pumpAndSettle();
+      await openInfo(tester);
+      expect(text('player.info_converted'), findsOneWidget);
+      expect(text('player.reason_slow'), findsOneWidget);
+      await closePanel(tester);
+
+      final original = english.text('player.quality_original');
+      expect(await ticked(tester, 'player.quality', original), isFalse);
+      await choose(tester, 'player.quality', original);
+
+      expect(
+        playbacksAsked().last,
+        'a playback arrival bitrate=null audio=2 subtitle=4 '
+        'source=source-arrival start=5030',
+      );
+      expect(await ticked(tester, 'player.quality', original), isTrue);
+    },
+  );
+
+  testWidgets(
+    'another track keeps the conversion; a player opened anew plays the file as it is',
+    (tester) async {
+      await playTooSlow(tester);
+      await tester.tap(text('player.slow_convert'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(PlayerControls));
+      await tester.pumpAndSettle();
+      await pick(tester, commentaryRow);
+
+      expect(playbacksAsked().last, contains('audio=3'));
+      expect(playbacksAsked().last, endsWith(' convert'));
+
+      await close(tester);
+      await play(tester);
+
+      expect(playbacksAsked().last, isNot(contains('convert')));
+    },
+  );
+
+  testWidgets('Keep as it is plays on without a new session and is not asked again, also after a '
+      'new session', (tester) async {
+    await playTooSlow(tester);
+    engine().calls.clear();
+
+    await tester.tap(text('player.slow_keep'));
+    await tester.pump();
+
+    expect(text('player.slow'), findsNothing);
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow'), findsNothing);
+    expect(engine().calls, isEmpty);
+    expect(playbacksAsked(), hasLength(1));
+
+    await tester.tap(find.byType(PlayerControls));
+    await tester.pumpAndSettle();
+    await choose(tester, 'player.quality', mbps(8));
+    await load(tester);
+    await watch(tester, slowSeconds * 2);
+
+    expect(playbacksAsked(), hasLength(2));
+    expect(text('player.slow'), findsNothing);
+  });
+
+  testWidgets("a server that doesn't convert plays the file on from the same place, which the "
+      'player says until OK, and is not asked again', (tester) async {
+    adapters.contentOf('a').refusesConversion = true;
+    await playTooSlow(tester);
+
+    await tester.tap(text('player.slow_convert'));
+    await tester.pumpAndSettle();
+
+    expect(playbacksAsked().sublist(1), [
+      'a playback arrival bitrate=null audio=1 subtitle=null '
+          'source=source-arrival start=5030 convert',
+      'a playback arrival bitrate=null audio=1 subtitle=null '
+          'source=source-arrival start=5030',
+    ]);
+    expect(engine().calls, contains('open /play/arrival/session-2 at 5030'));
+    expect(text('player.refused'), findsNothing);
+    expect(text('player.slow_refused'), findsOneWidget);
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(text('player.slow_refused'), findsNothing);
+
+    await load(tester);
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow'), findsNothing);
+  });
+
+  testWidgets(
+    'Try again after a conversion that broke off plays the file as it is',
+    (tester) async {
+      await playTooSlow(tester);
+      await tester.tap(text('player.slow_convert'));
+      await tester.pumpAndSettle();
+      engine().fail();
+      await tester.pumpAndSettle();
+
+      await tester.tap(text('player.retry'));
+      await tester.pumpAndSettle();
+
+      expect(
+        playbacksAsked().last,
+        'a playback arrival bitrate=null audio=1 subtitle=null '
+        'source=source-arrival start=5030',
+      );
+      expect(engine().calls, contains('open /play/arrival/session-3 at 5030'));
+    },
+  );
+
+  testWidgets('frames dropped while paused, waiting for data, sped up or out of sight offer '
+      'nothing', (tester) async {
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+
+    await engine().pause();
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow'), findsNothing);
+    await engine().play();
+
+    engine().buffer(waiting: true);
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow'), findsNothing);
+    engine().buffer(waiting: false);
+
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await watch(tester, slowSeconds * 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(text('player.slow'), findsNothing);
+
+    if (!controlsShown(tester)) {
+      await tester.tap(find.byType(PlayerControls));
+      await tester.pumpAndSettle();
+    }
+    await choose(tester, 'player.speed', '1.5×');
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow'), findsNothing);
+
+    await tester.tap(find.byType(PlayerControls));
+    await tester.pumpAndSettle();
+    await choose(tester, 'player.speed', '0.5×');
+    await watch(tester, slowSeconds);
+    expect(text('player.slow'), findsOneWidget);
+  });
+
+  testWidgets('a jump starts the count over', (tester) async {
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+    await watch(tester, SlowPlayback.seconds);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await watch(tester, SlowPlayback.seconds);
+    expect(text('player.slow'), findsNothing);
+
+    await watch(tester, 1);
+    expect(text('player.slow'), findsOneWidget);
+  });
+
+  testWidgets('on a phone held sideways the offer covers neither the bar, the play button nor '
+      'Skip', (tester) async {
+    await openArrival(tester);
+    tester.view.physicalSize = const Size(667, 375);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(text('media.play_from_start'));
+    await tester.pumpAndSettle();
+    await play(tester, resume: false);
+    await load(tester);
+    engine().at(const Duration(seconds: 40));
+    await watch(tester, slowSeconds);
+    if (!controlsShown(tester)) {
+      await tester.tapAt(const Offset(20, 200));
+      await tester.pumpAndSettle();
+    }
+
+    final card = tester.getRect(
+      find.descendant(
+        of: find.byType(SlowNoticeCard),
+        matching: find.byType(Card),
+      ),
+    );
+    for (final other in [
+      find.byTooltip('Back'),
+      button('player.more'),
+      button('player.pause'),
+      text('player.skip_intro'),
+    ]) {
+      expect(card.overlaps(tester.getRect(other)), isFalse, reason: '$other');
+    }
+  });
 
   testWidgets(
     "once the player closes, the item's screen asks the server again where the user is",

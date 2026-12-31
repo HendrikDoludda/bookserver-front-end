@@ -324,12 +324,16 @@ String? _ffmpegName(Object? plexName) => plexName is String
     : null;
 
 /// What Plex converts to, as `X-Plex-Client-Profile-Extra` writes it: H.264 in HLS's MPEG-TS, with
-/// audio the player decodes; [maxBitrate] caps the video, in bits a second.
-String plexProfileExtra({int? maxBitrate}) => [
+/// audio the player decodes; [maxBitrate] caps the video, in bits a second, and [maxWidth] its
+/// picture, in pixels.
+String plexProfileExtra({int? maxBitrate, int? maxWidth}) => [
   if (maxBitrate != null)
     'add-limitation(scope=videoCodec&scopeName=*&type=upperBound'
         '&name=video.bitrate&value=${math.max(1, maxBitrate ~/ 1000)}'
         '&replace=true)',
+  if (maxWidth != null)
+    'add-limitation(scope=videoCodec&scopeName=*&type=upperBound'
+        '&name=video.width&value=$maxWidth&replace=true)',
   'add-transcode-target(type=videoProfile&context=streaming&protocol=hls'
       '&container=mpegts&videoCodec=h264&audioCodec=aac,ac3,eac3,mp3)',
 ].join('+');
@@ -733,6 +737,7 @@ class PlexServer implements MediaServer {
     int? subtitleIndex,
     String? sourceId,
     Duration start = Duration.zero,
+    bool convert = false,
   }) async {
     final json =
         _listed(
@@ -773,9 +778,10 @@ class PlexServer implements MediaServer {
         _plays(media, chosenAudio) &&
         (maxBitrate == null ||
             (bitrate != null && bitrate * 1000 <= maxBitrate));
-    final direct = fits && (asked == null || _shownAsItIs(asked));
+    final direct = !convert && fits && (asked == null || _shownAsItIs(asked));
     // Plex tells only that it converts; the app knows why, as it judged what the player plays.
     final reasons = {
+      if (convert) ConversionReason.device,
       if (maxBitrate != null &&
           (bitrate == null || bitrate * 1000 > maxBitrate))
         ConversionReason.quality,
@@ -814,7 +820,8 @@ class PlexServer implements MediaServer {
       'protocol': 'hls',
       // Plex plays any file as it is when asked to, so the app judges what the player plays.
       'directPlay': direct ? '1' : '0',
-      'directStream': '1',
+      // Without it, Plex may send the file's own video in another container.
+      'directStream': convert ? '0' : '1',
       'directStreamAudio': '1',
       'subtitles': burn != null ? 'burn' : 'none',
       'session': session,
@@ -822,7 +829,12 @@ class PlexServer implements MediaServer {
       // Plex turns down a platform it has no profile of its own for, such as macOS, without it.
       'X-Plex-Client-Profile-Name': 'Generic',
       'X-Plex-Client-Profile-Extra': plexProfileExtra(
-        maxBitrate: direct ? null : maxBitrate,
+        maxBitrate: direct
+            ? null
+            : convert
+            ? math.min(maxBitrate ?? convertedBitrate, convertedBitrate)
+            : maxBitrate,
+        maxWidth: convert ? convertedWidth : null,
       ),
       ..._device(_app),
     };
@@ -852,6 +864,9 @@ class PlexServer implements MediaServer {
         ).firstOrNull ??
         (throw const FormatException('A decision without a file'));
     final playsFile = decided['decision'] == 'directplay';
+    if (convert && playsFile) {
+      throw const MediaServerRefusedPlayback(null);
+    }
     final path = playsFile
         ? _string(decided['key']) ??
               (throw const FormatException('A file without its address'))

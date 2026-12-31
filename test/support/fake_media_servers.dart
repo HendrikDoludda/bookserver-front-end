@@ -86,6 +86,9 @@ class FakeMediaContent {
   /// What a session's start throws while set.
   Exception? playbackFailure;
 
+  /// Whether the server turns down converting an item for a slow device.
+  var refusesConversion = false;
+
   /// What the player fetches, by path: its text; any other path is a 404.
   final files = <String, String>{};
 }
@@ -195,10 +198,15 @@ class _FakeMediaServer implements MediaServer {
     int? subtitleIndex,
     String? sourceId,
     Duration start = Duration.zero,
+    bool convert = false,
   }) => _answer('playback ${item.id} bitrate=$maxBitrate audio=$audioIndex '
-      'subtitle=$subtitleIndex source=$sourceId start=${start.inSeconds}', () {
+      'subtitle=$subtitleIndex source=$sourceId start=${start.inSeconds}'
+      '${convert ? ' convert' : ''}', () {
     if (_content.playbackFailure case final failure?) {
       throw failure;
+    }
+    if (convert && _content.refusesConversion) {
+      throw const MediaServerRefusedPlayback(null);
     }
     final audio = _content.audio[item.id] ?? const <PlaybackTrack>[];
     final subtitles = _content.subtitles[item.id] ?? const <PlaybackTrack>[];
@@ -206,6 +214,7 @@ class _FakeMediaServer implements MediaServer {
     // As a real server does: a track only a conversion carries takes one, which holds just the
     // audio asked for and draws an image subtitle into the picture.
     final converts =
+        convert ||
         maxBitrate != null ||
         [
           ...audio.where((track) => track.index == chosenAudio),
@@ -235,6 +244,7 @@ class _FakeMediaServer implements MediaServer {
       headers: {'x-token': ?_record.token},
       transcoding: converts,
       conversionReasons: {
+        if (convert) ConversionReason.device,
         if (converts && maxBitrate != null) ConversionReason.quality,
         if (converts &&
             audio.any(
