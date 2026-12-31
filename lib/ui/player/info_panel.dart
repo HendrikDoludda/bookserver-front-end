@@ -12,7 +12,7 @@ Future<void> showInfoPanel(BuildContext context, PlayerController player) =>
     showPlayerPanel(context, (context) => InfoPanel(player: player));
 
 /// What plays: the file as it is or a conversion and why, the file as the server describes it,
-/// and what this device decodes of it, at what speed.
+/// what this device decodes of it, how it gets to the display, and at what speed.
 class InfoPanel extends StatefulWidget {
   const InfoPanel({super.key, required this.player});
 
@@ -111,6 +111,17 @@ class _InfoPanelState extends State<InfoPanel> {
                         'decoder': decoder,
                       }),
                       null => context.t('player.decoding_software'),
+                    },
+                  ),
+                  ?_row(
+                    context.t('player.info_display'),
+                    switch (info.display) {
+                      DisplayOutput.hdr => context.t('player.display_hdr'),
+                      DisplayOutput.converted => context.t(
+                        'player.display_converted',
+                      ),
+                      DisplayOutput.sdr => context.t('player.display_sdr'),
+                      null => null,
                     },
                   ),
                 ],

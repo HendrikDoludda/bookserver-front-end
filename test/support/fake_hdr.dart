@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as kit;
 import 'package:media_kit_hdr/media_kit_hdr.dart';
 
@@ -30,9 +31,9 @@ class FakePlatformPlayer extends kit.PlatformPlayer {
     completedController.add(true);
   }
 
-  void showsVideo({required int width, required int height}) =>
+  void showsVideo({required int width, required int height, String? gamma}) =>
       state = state.copyWith(
-        videoParams: kit.VideoParams(w: width, h: height),
+        videoParams: kit.VideoParams(w: width, h: height, gamma: gamma),
       );
 
   @override
@@ -85,6 +86,22 @@ class FakeHdrController extends HdrVideoController {
   Completer<void>? checking;
 
   final properties = <String, String>{};
+
+  /// How much brighter than SDR's white the display gets at most; null when the system says
+  /// nothing about it.
+  double? headroom = 1;
+
+  @override
+  Stream<HdrDisplayInfo> get display => switch (headroom) {
+    final headroom? => Stream.value(
+      HdrDisplayInfo(
+        edrHeadroom: 1,
+        potentialHeadroom: headroom,
+        screenName: '',
+      ),
+    ),
+    null => Stream.error(PlatformException(code: 'no display')),
+  };
 
   /// Runs as the surface lets the player go.
   Future<void> Function()? onDetach;

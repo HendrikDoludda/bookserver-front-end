@@ -41,11 +41,29 @@ class EngineStatus {
       Object.hash(position, length, playing, buffering, completed, failed);
 }
 
-/// What the engine decodes of the stream playing: the picture's size, the codec and the hardware
-/// that decodes it.
+/// How the picture gets to the display.
+enum DisplayOutput {
+  /// An HDR video, as HDR.
+  hdr,
+
+  /// An HDR video, its colours converted to SDR.
+  converted,
+
+  /// An SDR video.
+  sdr,
+}
+
+/// What the engine decodes of the stream playing — the picture's size, the codec and the hardware
+/// that decodes it — and how it shows it.
 @immutable
 class DecodeInfo {
-  const DecodeInfo({this.width, this.height, this.codec, this.hardware});
+  const DecodeInfo({
+    this.width,
+    this.height,
+    this.codec,
+    this.hardware,
+    this.display,
+  });
 
   final int? width;
   final int? height;
@@ -55,6 +73,9 @@ class DecodeInfo {
 
   /// The hardware decoder, such as videotoolbox; null when it decodes in software.
   final String? hardware;
+
+  /// How the picture gets to the display; null when the engine can't say.
+  final DisplayOutput? display;
 }
 
 /// The video under the controls, in place or filling the screen.

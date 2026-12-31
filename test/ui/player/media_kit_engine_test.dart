@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/ui/player/media_kit_engine.dart';
+import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/player/video_surface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -190,6 +191,69 @@ void main() {
     hdr.properties['hwdec-current'] = 'no';
     expect((await engine.info())!.hardware, isNull);
     await engine.dispose();
+  });
+
+  group('how the picture gets to the display:', () {
+    Future<DisplayOutput?> shown({
+      required String? source,
+      String? target,
+      double? headroom = 16,
+    }) async {
+      await engine.open('/film', fetches);
+      platform
+        ..load(length)
+        ..showsVideo(width: 3840, height: 2160, gamma: source);
+      await settle();
+      hdr.headroom = headroom;
+      if (target != null) {
+        hdr.properties['video-target-params/gamma'] = target;
+      }
+      final display = (await engine.info())!.display;
+      await engine.dispose();
+      return display;
+    }
+
+    for (final source in ['pq', 'hlg']) {
+      test('$source as HDR on a display that shows it', () async {
+        expect(await shown(source: source, target: 'pq'), DisplayOutput.hdr);
+      });
+    }
+
+    test('converted on a display no brighter than SDR, though libmpv puts out '
+        'HDR', () async {
+      expect(
+        await shown(source: 'pq', target: 'pq', headroom: 1),
+        DisplayOutput.converted,
+      );
+    });
+
+    test('converted when libmpv puts out SDR', () async {
+      expect(
+        await shown(source: 'pq', target: 'bt.1886'),
+        DisplayOutput.converted,
+      );
+    });
+
+    test('converted in the texture', () async {
+      hdr.starts = [HdrOutputStart.failed];
+
+      expect(await shown(source: 'hlg', target: 'pq'), DisplayOutput.converted);
+    });
+
+    test('an SDR video as SDR, on an HDR display too', () async {
+      expect(
+        await shown(source: 'bt.1886', target: 'bt.1886'),
+        DisplayOutput.sdr,
+      );
+    });
+
+    test('unknown before the first picture', () async {
+      expect(await shown(source: null, target: 'pq'), isNull);
+    });
+
+    test('unknown where the system says nothing about the display', () async {
+      expect(await shown(source: 'pq', target: 'pq', headroom: null), isNull);
+    });
   });
 
   test(

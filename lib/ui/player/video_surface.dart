@@ -48,6 +48,9 @@ class VideoSurface {
   /// How often [failedToStart] asks again, two seconds each, for an output that is only slow.
   static const _startChecks = 5;
 
+  /// How long the system may take to describe the display, which it does at once.
+  static const _displayAnswers = Duration(seconds: 1);
+
   Future<void> _start() async {
     if (!hdrBuilds) {
       _picture.value = _makeTexture(_player);
@@ -85,6 +88,18 @@ class VideoSurface {
       }
     }
     return false;
+  }
+
+  /// Whether the display the HDR surface is on gets brighter than SDR's white; null when the
+  /// system doesn't say. On one that doesn't, macOS takes the HDR picture all the same and fits
+  /// it to SDR itself.
+  Future<bool?> displayShowsHdr() async {
+    try {
+      final display = await _hdr?.display.first.timeout(_displayAnswers);
+      return display == null ? null : display.potentialHeadroom > 1;
+    } on Exception {
+      return null;
+    }
   }
 
   /// Lets the HDR surface go and shows the picture in the texture. A stream open meanwhile loses

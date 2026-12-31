@@ -1019,6 +1019,7 @@ void main() {
       height: 800,
       codec: 'hevc',
       hardware: 'videotoolbox',
+      display: DisplayOutput.hdr,
     );
 
     await openInfo(tester);
@@ -1034,6 +1035,7 @@ void main() {
       infoShown(tester, 'player.info_decoding'),
       'Hardware (videotoolbox)',
     );
+    expect(infoShown(tester, 'player.info_display'), 'HDR');
     expect(infoShown(tester, 'player.speed'), 'Normal');
   });
 
@@ -1061,6 +1063,26 @@ void main() {
 
     expect(infoRow('player.info_picture'), findsNothing);
     expect(infoRow('player.info_decoding'), findsNothing);
+    expect(infoRow('player.info_display'), findsNothing);
+  });
+
+  testWidgets('Info tells an HDR video shown in SDR from one that is SDR', (
+    tester,
+  ) async {
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+    engine().decoding = const DecodeInfo(display: DisplayOutput.converted);
+
+    await openInfo(tester);
+
+    expect(infoShown(tester, 'player.info_display'), 'SDR, converted from HDR');
+
+    await closePanel(tester);
+    engine().decoding = const DecodeInfo(display: DisplayOutput.sdr);
+    await openInfo(tester);
+
+    expect(infoShown(tester, 'player.info_display'), 'SDR');
   });
 
   testWidgets(

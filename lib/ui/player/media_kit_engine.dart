@@ -327,7 +327,31 @@ class MediaKitEngine implements VideoEngine {
       codec: codec,
       // libmpv says `no` while it decodes in software.
       hardware: hardware == 'no' ? null : hardware,
+      display: await _displayOutput(params.gamma),
     );
+  }
+
+  // libmpv's names for the two HDR transfer curves.
+  static const _hdrGammas = {'pq', 'hlg'};
+
+  /// How a picture with the transfer curve [source] gets to the display.
+  Future<DisplayOutput?> _displayOutput(String? source) async {
+    if (source == null) {
+      return null;
+    }
+    if (!_hdrGammas.contains(source)) {
+      return DisplayOutput.sdr;
+    }
+    // The texture is always SDR.
+    if (_surface.hdr == null ||
+        !_hdrGammas.contains(await _property('video-target-params/gamma'))) {
+      return DisplayOutput.converted;
+    }
+    return switch (await _surface.displayShowsHdr()) {
+      true => DisplayOutput.hdr,
+      false => DisplayOutput.converted,
+      null => null,
+    };
   }
 
   @override
