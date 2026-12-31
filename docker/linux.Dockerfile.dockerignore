@@ -5,6 +5,8 @@ build
 **/.gradle
 ios/Pods
 macos/Pods
+third_party/**/Frameworks
+third_party/**/.cache
 linux/flutter/ephemeral
 windows/flutter/ephemeral
 .git

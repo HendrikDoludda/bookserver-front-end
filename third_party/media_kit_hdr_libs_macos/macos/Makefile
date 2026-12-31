@@ -5,16 +5,18 @@
 all: Frameworks/.extracted Frameworks/.linked
 
 MPV_VARIANT=video-hdr
-MPV_XCFRAMEWORKS_VERSION=v0.7.3-mydia.3# https://github.com/getmydia/libmpv-darwin-build/releases/tag/v0.7.3-mydia.3
-MPV_XCFRAMEWORKS_SHA256SUM=ffe80134c8fafec61d35be24dd2fb2fc78656f23d778768df460ef788eb1b1c5
+MPV_XCFRAMEWORKS_VERSION=v0.7.3-bookserver.1# https://github.com/HendrikDoludda/libmpv-darwin-build/releases/tag/v0.7.3-bookserver.1
+MPV_XCFRAMEWORKS_SHA256SUM=f0ea3dee5600b47b8ca5e805412619d61a39b50f14bdf590843dc6f61d389d65
 
 .cache/xcframeworks/libmpv-xcframeworks-${MPV_XCFRAMEWORKS_VERSION}-macos-universal-${MPV_VARIANT}.tar.gz:
 	mkdir -p .cache/xcframeworks
 	rm -f .cache/xcframeworks/*.tmp .cache/xcframeworks/*.tar.gz
 	curl -L \
-		https://github.com/getmydia/libmpv-darwin-build/releases/download/${MPV_XCFRAMEWORKS_VERSION}/libmpv-xcframeworks_${MPV_XCFRAMEWORKS_VERSION}_macos-universal-${MPV_VARIANT}.tar.gz \
-		-o .cache/xcframeworks/libmpv.tar.gz.tmp
-	shasum -a 256 -c <<< '${MPV_XCFRAMEWORKS_SHA256SUM}  .cache/xcframeworks/libmpv.tar.gz.tmp'
+		https://github.com/HendrikDoludda/libmpv-darwin-build/releases/download/${MPV_XCFRAMEWORKS_VERSION}/libmpv-macos-universal-${MPV_VARIANT}.zip \
+		-o .cache/xcframeworks/libmpv.zip.tmp
+	shasum -a 256 -c <<< '${MPV_XCFRAMEWORKS_SHA256SUM}  .cache/xcframeworks/libmpv.zip.tmp'
+	unzip -p .cache/xcframeworks/libmpv.zip.tmp '*-${MPV_VARIANT}.tar.gz' > .cache/xcframeworks/libmpv.tar.gz.tmp
+	rm .cache/xcframeworks/libmpv.zip.tmp
 	mv .cache/xcframeworks/libmpv.tar.gz.tmp .cache/xcframeworks/libmpv-xcframeworks-${MPV_XCFRAMEWORKS_VERSION}-macos-universal-${MPV_VARIANT}.tar.gz
 	touch .cache/xcframeworks/libmpv-xcframeworks-${MPV_XCFRAMEWORKS_VERSION}-macos-universal-${MPV_VARIANT}.tar.gz
 

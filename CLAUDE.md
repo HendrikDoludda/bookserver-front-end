@@ -43,8 +43,10 @@ file_picker 13.4 to pick the files an admin uploads · desktop_drop 0.8 for thos
 the upload screen on a desktop · pdfrx 3.1
 for PDFs, with its own PDFium built into the app · for EPUBs: archive 4.7, xml 7.1, html 0.15,
 csslib 1.0 and flutter_widget_from_html_core 0.17 · path_provider 2.1 for the EPUBs' temporary
-files and the kept catalog · media_kit 1.2 with media_kit_video 2.0 and media_kit_libs_video 1.0
-for the videos of media servers, playing through libmpv — the distribution's on Linux · wakelock_plus
+files and the kept catalog · media_kit 1.2 with media_kit_video 2.0 and
+media_kit_hdr 0.1, copies in `third_party/`, for the videos of media servers, playing through
+libmpv — our own build on macOS and iOS, media_kit's on Android and Windows, the distribution's on
+Linux · wakelock_plus
 1.8 to keep the screen awake during a slideshow · markdown 7.4 for a report's preview ·
 fleather 1.28 for editing Word documents and the texts of slides, a changed copy in
 `third_party/` as is its parchment 1.27 (`third_party/CHANGES.md`) ·

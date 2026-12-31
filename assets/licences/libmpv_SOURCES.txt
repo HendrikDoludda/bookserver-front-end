@@ -3,8 +3,8 @@ libmpv instead. Each build, with the scripts that made it from the sources of
 the libraries in it:
 
 Android: https://github.com/media-kit/libmpv-android-video-build/releases/tag/v1.1.7
-iOS: https://github.com/getmydia/libmpv-darwin-build/releases/tag/v0.7.3-mydia.5
-macOS: https://github.com/getmydia/libmpv-darwin-build/releases/tag/v0.7.3-mydia.3
+iOS: https://github.com/HendrikDoludda/libmpv-darwin-build/releases/tag/v0.7.3-bookserver.1
+macOS: https://github.com/HendrikDoludda/libmpv-darwin-build/releases/tag/v0.7.3-bookserver.1
 Windows: https://github.com/media-kit/libmpv-win32-video-build/releases/tag/2023-09-24, with ANGLE
 beside it from https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES/releases/tag/v1.0.1
 

@@ -213,7 +213,7 @@ void main() {
     }
     final note = File('assets/licences/$libmpvSources').readAsStringSync();
 
-    expect(releases, hasLength(5));
+    expect(releases, hasLength(4));
     for (final release in releases) {
       expect(note, contains(release));
     }

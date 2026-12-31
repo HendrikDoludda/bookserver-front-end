@@ -5,6 +5,8 @@
 |---|---|
 | `devices` | `flutter devices` |
 | `run-ios-release` | `flutter run --release -d PASTE_DEVICE_ID` |
+| `teams` | `defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier` |
+| `run-ios-other-team` | `FLUTTER_XCODE_DEVELOPMENT_TEAM=PASTE_TEAM_ID flutter run --release -d PASTE_DEVICE_ID` |
 | `build-ios-unsigned` | `flutter build ios --release --no-codesign` |
 
 ## Deploy
@@ -16,4 +18,5 @@
 6. A release build needs the server's `https://` address: connect it to your `tailscale serve` address ([tailscale.md](../../../bookserver-back-end/docs/run-deploy/tailscale.md)), with the Tailscale app on the phone.
 7. A free team's signature lasts 7 days; then the app won't open until you repeat step 4, which keeps the stored session. A free team signs at most 3 apps per device.
 8. An iPad works the same way, with iPadOS 15 or newer.
-9. On a Mac without your personal team, a build only shows that the app compiles for a device — [`build-ios-unsigned`](#commands); it can't be installed.
+9. On a Mac whose Xcode has another personal team, find its `teamID` — [`teams`](#commands) — and use it in step 4 instead — [`run-ios-other-team`](#commands).
+10. On a Mac without any team, a build only shows that the app compiles for a device — [`build-ios-unsigned`](#commands); it can't be installed.

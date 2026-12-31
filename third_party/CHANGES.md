@@ -40,6 +40,8 @@ To update: copy the new version over, run its own tests, then make these changes
 
 ## media_kit_hdr_libs_ios, media_kit_hdr_libs_macos
 
+- `Makefile`: downloads our own build of libmpv, a zip with the archive in it, from
+  [our fork](https://github.com/HendrikDoludda/libmpv-darwin-build/releases), whose README lists what differs.
 - `pubspec.yaml`: without `resolution: workspace`; `publish_to: none`.
 
 ## media_kit_video
