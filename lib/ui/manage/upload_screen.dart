@@ -3,16 +3,19 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/data/upload_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/book_names.dart';
+import 'package:bookserver/ui/date_text.dart';
 import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/manage/confirm_delete.dart';
 import 'package:bookserver/ui/manage/file_picking.dart';
 import 'package:bookserver/ui/manage/folder_choice_screen.dart';
+import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
@@ -554,7 +557,7 @@ class _UploadScreenState extends State<UploadScreen> {
   Widget _form(BuildContext context, List<ManagedDirectory> directories) {
     final theme = Theme.of(context);
     final preview = _preview;
-    final media = _directory?.scanned == false;
+    final texts = _textsFor(_directory);
     final need = _lines
         .where((line) => line.sendable)
         .fold(0, (sum, line) => sum + line.file.size!);
@@ -595,7 +598,7 @@ class _UploadScreenState extends State<UploadScreen> {
                     onChanged: _typed,
                     decoration: InputDecoration(
                       labelText: context.t('manage.upload_folder'),
-                      helperText: context.t('manage.upload_folder_help'),
+                      helperText: context.t(texts.folderHelp),
                       helperMaxLines: 3,
                       errorText: switch (_previewErrorKey) {
                         final key? => context.t(key),
@@ -643,24 +646,14 @@ class _UploadScreenState extends State<UploadScreen> {
             else if (_lines.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: Spacing.medium),
-                child: Text(
-                  context.t(
-                    media
-                        ? 'manage.upload_files_empty_media'
-                        : 'manage.upload_files_empty',
-                  ),
-                ),
+                child: Text(context.t(texts.empty)),
               ),
             for (final line in _lines) _lineTile(context, line),
             if (_lines.any((line) => line.storedAt != null))
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.medium),
                 child: Text(
-                  context.t(
-                    media
-                        ? 'manage.upload_media_note'
-                        : 'manage.upload_scan_note',
-                  ),
+                  context.t(texts.note),
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -701,10 +694,10 @@ class _UploadScreenState extends State<UploadScreen> {
       ),
       _Line(preview: final AcceptedFile file) => (
         Tooltip(
-          message: context.t(_kindKey(file.kind)),
+          message: context.t(_kindKey(file)),
           child: Icon(
-            _kindIcon(file.kind),
-            semanticLabel: context.t(_kindKey(file.kind)),
+            _kindIcon(file),
+            semanticLabel: context.t(_kindKey(file)),
           ),
         ),
         _destination(context, file),
@@ -837,9 +830,98 @@ String _folderLine(BuildContext context, UploadPreview preview) =>
       }),
     };
 
+/// The keys of what the form says of [directory]: how folders are typed, which files it takes, and
+/// when the uploaded ones show up.
+({String folderHelp, String empty, String note}) _textsFor(
+  ManagedDirectory? directory,
+) => switch (directory) {
+  ManagedDirectory(scanned: false) => (
+    folderHelp: 'manage.upload_folder_help',
+    empty: 'manage.upload_files_empty_media',
+    note: 'manage.upload_media_note',
+  ),
+  ManagedDirectory(libraryType: LibraryType.movies) => (
+    folderHelp: 'manage.upload_folder_help_movies',
+    empty: 'manage.upload_files_empty_movies',
+    note: 'manage.upload_scan_note_videos',
+  ),
+  ManagedDirectory(libraryType: LibraryType.shows) => (
+    folderHelp: 'manage.upload_folder_help_shows',
+    empty: 'manage.upload_files_empty_shows',
+    note: 'manage.upload_scan_note_videos',
+  ),
+  _ => (
+    folderHelp: 'manage.upload_folder_help',
+    empty: 'manage.upload_files_empty',
+    note: 'manage.upload_scan_note',
+  ),
+};
+
+/// What becomes of an accepted file once it is uploaded.
+String _destination(BuildContext context, AcceptedFile file) => switch (file) {
+  final BookFile file => _bookDestination(context, file),
+  final MovieFile file => [
+    if (file.isNew)
+      context.t('manage.upload_new_movie', {
+        'title': _dated(file.title, file.year),
+      })
+    else
+      _dated(file.title, file.year),
+    ?file.version,
+    if (!file.isNew) context.t('manage.upload_another_version'),
+  ].join(' · '),
+  final EpisodeFile file => [
+    if (file.isNewShow)
+      context.t('manage.upload_new_show', {
+        'title': _dated(file.show, file.year),
+      })
+    else
+      _dated(file.show, file.year),
+    ?_placeText(context, file.place),
+    ?file.title,
+    ?file.version,
+    if (!file.isNew) context.t('manage.upload_another_version'),
+  ].join(' · '),
+  SubtitleFile(video: null) => context.t('manage.upload_subtitle_alone'),
+  SubtitleFile(:final video?, :final language) => [
+    context.t('manage.upload_subtitle_for', {'video': video}),
+    if (language != null) languageName(language),
+  ].join(' · '),
+  PictureFile(title: null) => context.t('manage.upload_picture_alone'),
+  PictureFile(:final title?, :final place) => context.t(
+    'manage.upload_picture_for',
+    {
+      'title': [title, ?_placeText(context, place)].join(' · '),
+    },
+  ),
+};
+
+/// [title] with its year as movies and shows are named on disk: `Heat (1995)`.
+String _dated(String title, int? year) =>
+    year == null ? title : '$title ($year)';
+
+/// The season or the episodes at [place]; null for a show as a whole.
+String? _placeText(BuildContext context, ShowPlace place) => switch (place) {
+  (season: _, episodes: _, airedOn: final day?) => dayText(context, day),
+  (season: null, episodes: _, airedOn: _) => null,
+  (season: 0, episodes: [], airedOn: _) => context.t('media.season_specials'),
+  (season: final season?, episodes: [], airedOn: _) => context.t(
+    'media.season_number',
+    {'number': season},
+  ),
+  (season: final season?, episodes: [final number], airedOn: _) => context.t(
+    'media.season_episode',
+    {'season': season, 'number': number},
+  ),
+  (season: final season?, episodes: final numbers, airedOn: _) => context.t(
+    'manage.upload_episodes',
+    {'season': season, 'numbers': numbers.join(', ')},
+  ),
+};
+
 /// The series an accepted file's book joins, or the one it starts, with its volume and chapter; a
 /// media file is stored as it is.
-String _destination(BuildContext context, AcceptedFile file) {
+String _bookDestination(BuildContext context, BookFile file) {
   if (file.kind == UploadKind.media) {
     return context.t('manage.upload_media');
   }
@@ -862,22 +944,32 @@ String _destination(BuildContext context, AcceptedFile file) {
   };
 }
 
-String _kindKey(UploadKind kind) => switch (kind) {
-  UploadKind.book => 'manage.file_book',
-  UploadKind.page => 'manage.file_page',
-  UploadKind.comicInfo => 'manage.file_comic_info',
-  UploadKind.media => 'manage.file_media',
-  UploadKind.track => 'manage.file_track',
-  UploadKind.cover => 'manage.file_cover',
+String _kindKey(AcceptedFile file) => switch (file) {
+  BookFile(:final kind) => switch (kind) {
+    UploadKind.book => 'manage.file_book',
+    UploadKind.page => 'manage.file_page',
+    UploadKind.comicInfo => 'manage.file_comic_info',
+    UploadKind.media => 'manage.file_media',
+    UploadKind.track => 'manage.file_track',
+    UploadKind.cover => 'manage.file_cover',
+  },
+  MovieFile() || EpisodeFile() => 'manage.file_video',
+  SubtitleFile() => 'manage.file_subtitle',
+  PictureFile() => 'manage.file_picture',
 };
 
-IconData _kindIcon(UploadKind kind) => switch (kind) {
-  UploadKind.book => Icons.menu_book,
-  UploadKind.page => Icons.image_outlined,
-  UploadKind.comicInfo => Icons.description_outlined,
-  UploadKind.media => Icons.movie_outlined,
-  UploadKind.track => Icons.audiotrack_outlined,
-  UploadKind.cover => Icons.photo_outlined,
+IconData _kindIcon(AcceptedFile file) => switch (file) {
+  BookFile(:final kind) => switch (kind) {
+    UploadKind.book => Icons.menu_book,
+    UploadKind.page => Icons.image_outlined,
+    UploadKind.comicInfo => Icons.description_outlined,
+    UploadKind.media => Icons.movie_outlined,
+    UploadKind.track => Icons.audiotrack_outlined,
+    UploadKind.cover => Icons.photo_outlined,
+  },
+  MovieFile() || EpisodeFile() => Icons.movie_outlined,
+  SubtitleFile() => Icons.subtitles_outlined,
+  PictureFile() => Icons.photo_outlined,
 };
 
 /// Asks for a file's new name: the old one, its part before the extension selected.

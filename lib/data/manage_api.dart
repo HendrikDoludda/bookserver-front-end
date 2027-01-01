@@ -78,6 +78,7 @@ class ManagedDirectory {
     required this.id,
     required this.path,
     required this.libraryId,
+    this.libraryType,
     this.scanned = true,
   });
 
@@ -88,6 +89,9 @@ class ManagedDirectory {
 
   /// The library its series join; null for none.
   final int? libraryId;
+
+  /// That library's type; null for none, or from a server from before the field.
+  final LibraryType? libraryType;
 
   /// Whether the server scans it for books. One it doesn't holds media files for another server,
   /// such as a Plex library's folder, which admins upload into.
@@ -996,6 +1000,10 @@ class ManageApi {
         id: id,
         path: path,
         libraryId: libraryId,
+        libraryType: switch (json) {
+          {'library_type': final String type} => LibraryType.fromServer(type),
+          _ => null,
+        },
         scanned: scanned,
       ),
     _ => throw const FormatException('Not a folder.'),

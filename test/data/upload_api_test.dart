@@ -161,7 +161,7 @@ void main() {
         final [joins, starts, page, details, refused] = preview.files;
         expect(
           joins,
-          isA<AcceptedFile>()
+          isA<BookFile>()
               .having((f) => f.name, 'name', 'Berserk v03.cbz')
               .having((f) => f.kind, 'kind', UploadKind.book)
               .having((f) => f.title, 'title', 'Berserk')
@@ -174,24 +174,20 @@ void main() {
         );
         expect(
           starts,
-          isA<AcceptedFile>()
+          isA<BookFile>()
               .having((f) => f.series, 'series', isNull)
               .having((f) => f.volume, 'volume', isNull)
               .having((f) => f.chapter, 'chapter', 10.5),
         );
         expect(
           page,
-          isA<AcceptedFile>()
+          isA<BookFile>()
               .having((f) => f.kind, 'kind', UploadKind.page)
               .having((f) => f.chapter, 'chapter', 12.0),
         );
         expect(
           details,
-          isA<AcceptedFile>().having(
-            (f) => f.kind,
-            'kind',
-            UploadKind.comicInfo,
-          ),
+          isA<BookFile>().having((f) => f.kind, 'kind', UploadKind.comicInfo),
         );
         expect(
           refused,
@@ -225,7 +221,7 @@ void main() {
 
       expect(
         preview.files.single,
-        isA<AcceptedFile>()
+        isA<BookFile>()
             .having((f) => f.kind, 'kind', UploadKind.media)
             .having((f) => f.title, 'title', 'Berserk (1997).mkv')
             .having((f) => f.series, 'series', isNull),
@@ -263,11 +259,7 @@ void main() {
       expect(
         [
           for (final file in preview.files)
-            if (file case AcceptedFile(
-              :final kind,
-              :final series,
-              :final volume,
-            ))
+            if (file case BookFile(:final kind, :final series, :final volume))
               (file.name, kind, series, volume),
         ],
         [
@@ -275,6 +267,141 @@ void main() {
           ('cover.jpg', UploadKind.cover, (id: 9, name: 'Dune'), 1),
           ('Dune.m4b', UploadKind.book, (id: 9, name: 'Dune'), 1),
         ],
+      );
+    });
+
+    test('reads what files become in folders of movies and shows', () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer(
+          previewJson(
+            files: [
+              {
+                'name': 'Heat (1995) - Extended.mkv',
+                'kind': 'movie',
+                'title': 'Heat',
+                'year': 1995,
+                'version': 'Extended',
+                'is_new': false,
+              },
+              {
+                'name': 'Lost S02E03-E04.mkv',
+                'kind': 'episode',
+                'show': 'Lost',
+                'year': null,
+                'season': 2,
+                'episodes': [3, 4],
+                'aired_on': null,
+                'title': null,
+                'version': null,
+                'is_new_show': false,
+                'is_new': true,
+              },
+              {
+                'name': 'The Daily Show 2012-10-02.mkv',
+                'kind': 'episode',
+                'show': 'The Daily Show',
+                'year': null,
+                'season': 2012,
+                'episodes': <Object?>[],
+                'aired_on': '2012-10-02',
+                'title': 'A Guest',
+                'version': '1080p',
+                'is_new_show': true,
+                'is_new': true,
+              },
+              {
+                'name': 'Heat (1995).de.srt',
+                'kind': 'subtitle',
+                'video': 'Heat (1995).mkv',
+                'language': 'de',
+              },
+              {
+                'name': 'Ronin.srt',
+                'kind': 'subtitle',
+                'video': null,
+                'language': null,
+              },
+              {
+                'name': 'season02.jpg',
+                'kind': 'picture',
+                'title': 'Lost',
+                'season': 2,
+                'episodes': <Object?>[],
+                'aired_on': null,
+              },
+              {
+                'name': 'poster.jpg',
+                'kind': 'picture',
+                'title': null,
+                'season': null,
+                'episodes': <Object?>[],
+                'aired_on': null,
+              },
+            ],
+          ),
+        ),
+      );
+
+      final preview = await apiFor(server)
+          .preview('session-1', 5, folder: '', names: ['any.mkv']);
+
+      final [movie, two, daily, subtitle, alone, season, unknown] =
+          preview.files;
+      expect(
+        movie,
+        isA<MovieFile>()
+            .having((f) => f.name, 'name', 'Heat (1995) - Extended.mkv')
+            .having((f) => f.title, 'title', 'Heat')
+            .having((f) => f.year, 'year', 1995)
+            .having((f) => f.version, 'version', 'Extended')
+            .having((f) => f.isNew, 'isNew', isFalse),
+      );
+      expect(
+        two,
+        isA<EpisodeFile>()
+            .having((f) => f.show, 'show', 'Lost')
+            .having((f) => f.year, 'year', isNull)
+            .having((f) => f.place.season, 'season', 2)
+            .having((f) => f.place.episodes, 'episodes', [3, 4])
+            .having((f) => f.place.airedOn, 'airedOn', isNull)
+            .having((f) => f.title, 'title', isNull)
+            .having((f) => f.version, 'version', isNull)
+            .having((f) => f.isNewShow, 'isNewShow', isFalse)
+            .having((f) => f.isNew, 'isNew', isTrue),
+      );
+      expect(
+        daily,
+        isA<EpisodeFile>()
+            .having((f) => f.place.episodes, 'episodes', isEmpty)
+            .having((f) => f.place.airedOn, 'airedOn', DateTime(2012, 10, 2))
+            .having((f) => f.title, 'title', 'A Guest')
+            .having((f) => f.version, 'version', '1080p')
+            .having((f) => f.isNewShow, 'isNewShow', isTrue),
+      );
+      expect(
+        subtitle,
+        isA<SubtitleFile>()
+            .having((f) => f.video, 'video', 'Heat (1995).mkv')
+            .having((f) => f.language, 'language', 'de'),
+      );
+      expect(
+        alone,
+        isA<SubtitleFile>()
+            .having((f) => f.video, 'video', isNull)
+            .having((f) => f.language, 'language', isNull),
+      );
+      expect(
+        season,
+        isA<PictureFile>()
+            .having((f) => f.title, 'title', 'Lost')
+            .having((f) => f.place.season, 'season', 2)
+            .having((f) => f.place.episodes, 'episodes', isEmpty),
+      );
+      expect(
+        unknown,
+        isA<PictureFile>()
+            .having((f) => f.title, 'title', isNull)
+            .having((f) => f.place.season, 'season', isNull),
       );
     });
 
@@ -299,8 +426,51 @@ void main() {
         'volume': null,
         'chapter': null,
       };
+      final picture = {
+        'name': 'a.jpg',
+        'kind': 'picture',
+        'title': 'Lost',
+        'season': 1,
+        'episodes': [1],
+        'aired_on': null,
+      };
       for (final broken in <Object?>[
         [],
+        previewJson(
+          files: [
+            {
+              'name': 'a.mkv',
+              'kind': 'movie',
+              'title': 'A',
+              'year': '1995',
+              'version': null,
+              'is_new': true,
+            },
+          ],
+        ),
+        previewJson(
+          files: [
+            {'name': 'a.srt', 'kind': 'subtitle', 'video': 4, 'language': null},
+          ],
+        ),
+        previewJson(
+          files: [
+            {
+              ...picture,
+              'episodes': ['1'],
+            },
+          ],
+        ),
+        previewJson(
+          files: [
+            {...picture, 'season': '1'},
+          ],
+        ),
+        previewJson(
+          files: [
+            {...picture, 'aired_on': 'yesterday'},
+          ],
+        ),
         {...previewJson(), 'room': '12 GB'},
         {...previewJson(), 'new_folders': null},
         previewJson(

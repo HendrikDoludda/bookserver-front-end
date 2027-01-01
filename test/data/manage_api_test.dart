@@ -852,6 +852,27 @@ void main() {
   });
 
   test(
+    "a folder names its library's type, or none when it has none or the server "
+    'is older',
+    () async {
+      final server = FakeServer(
+        (_) async => jsonAnswer([
+          {...directory(), 'library_type': 'movies'},
+          {...directory(libraryId: null), 'library_type': null},
+          directory(),
+        ]),
+      );
+
+      final directories = await apiFor(server).directories('session-1');
+
+      expect(
+        [for (final one in directories) one.libraryType],
+        [LibraryType.movies, null, null],
+      );
+    },
+  );
+
+  test(
     'addDirectory sends a type and a name only with a library of its own',
     () async {
       final server = FakeServer((_) async => jsonAnswer(directory(), 201));

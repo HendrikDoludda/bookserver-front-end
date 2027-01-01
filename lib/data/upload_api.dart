@@ -1,6 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
 
-/// What a file is to the scan, or, in a folder it doesn't scan, to another media server.
+/// What a file is to the scan of books, or, in a folder it doesn't scan, to another media server.
 enum UploadKind {
   /// A PDF, EPUB, CBZ or `.m4b`: a book of its own.
   book,
@@ -39,9 +39,15 @@ final class RefusedFile extends FilePreview {
   final String problem;
 }
 
+/// The server takes the file; each kind of folder says in a type of its own what its scan will make
+/// of it.
+sealed class AcceptedFile extends FilePreview {
+  const AcceptedFile(super.name);
+}
+
 /// The book the scan will make of the file once it is uploaded.
-final class AcceptedFile extends FilePreview {
-  const AcceptedFile(
+final class BookFile extends AcceptedFile {
+  const BookFile(
     super.name, {
     required this.kind,
     required this.title,
@@ -61,6 +67,81 @@ final class AcceptedFile extends FilePreview {
 
   final int? volume;
   final double? chapter;
+}
+
+/// A video of the movie [title].
+final class MovieFile extends AcceptedFile {
+  const MovieFile(
+    super.name, {
+    required this.title,
+    required this.year,
+    required this.version,
+    required this.isNew,
+  });
+
+  final String title;
+  final int? year;
+
+  /// What its name says of this file beside the movie, such as `Director's Cut`.
+  final String? version;
+
+  /// Whether the library doesn't have the movie yet; else this is one more file of it.
+  final bool isNew;
+}
+
+/// Where in a show a file belongs.
+typedef ShowPlace = ({
+  /// Null for the show as a whole.
+  int? season,
+
+  /// Empty for the season as a whole, or for an episode known by [airedOn] alone.
+  List<int> episodes,
+  DateTime? airedOn,
+});
+
+/// A video of one episode of [show], or of several.
+final class EpisodeFile extends AcceptedFile {
+  const EpisodeFile(
+    super.name, {
+    required this.show,
+    required this.year,
+    required this.place,
+    required this.title,
+    required this.version,
+    required this.isNewShow,
+    required this.isNew,
+  });
+
+  final String show;
+  final int? year;
+  final ShowPlace place;
+
+  /// The episode's own title, when the name gives one.
+  final String? title;
+  final String? version;
+  final bool isNewShow;
+
+  /// Whether the library doesn't have all of its episodes yet.
+  final bool isNew;
+}
+
+/// A subtitle of the video file named [video]; null while the folder holds none for it.
+final class SubtitleFile extends AcceptedFile {
+  const SubtitleFile(super.name, {required this.video, required this.language});
+
+  final String? video;
+
+  /// The code of its language, when its name gives one.
+  final String? language;
+}
+
+/// A picture of the movie or show [title], or of the season or episode at [place]; [title] is null
+/// while nothing there would show it.
+final class PictureFile extends AcceptedFile {
+  const PictureFile(super.name, {required this.title, required this.place});
+
+  final String? title;
+  final ShowPlace place;
 }
 
 /// Where files uploaded into a folder will lie, and what the scan will make of each.
@@ -197,13 +278,55 @@ class UploadApi {
     ),
     {
       'name': final String name,
+      'kind': 'movie',
+      'title': final String title,
+      'year': final int? year,
+      'version': final String? version,
+      'is_new': final bool isNew,
+    } =>
+      MovieFile(name, title: title, year: year, version: version, isNew: isNew),
+    {
+      'name': final String name,
+      'kind': 'episode',
+      'show': final String show,
+      'year': final int? year,
+      'title': final String? title,
+      'version': final String? version,
+      'is_new_show': final bool isNewShow,
+      'is_new': final bool isNew,
+    } =>
+      EpisodeFile(
+        name,
+        show: show,
+        year: year,
+        place: _place(json),
+        title: title,
+        version: version,
+        isNewShow: isNewShow,
+        isNew: isNew,
+      ),
+    {
+      'name': final String name,
+      'kind': 'subtitle',
+      'video': final String? video,
+      'language': final String? language,
+    } =>
+      SubtitleFile(name, video: video, language: language),
+    {
+      'name': final String name,
+      'kind': 'picture',
+      'title': final String? title,
+    } =>
+      PictureFile(name, title: title, place: _place(json)),
+    {
+      'name': final String name,
       'kind': final String kind,
       'title': final String title,
       'series': final Object? series,
       'volume': final int? volume,
       'chapter': final num? chapter,
     } =>
-      AcceptedFile(
+      BookFile(
         name,
         kind: switch (kind) {
           'book' => UploadKind.book,
@@ -227,6 +350,26 @@ class UploadApi {
         chapter: chapter?.toDouble(),
       ),
     _ => throw const FormatException('Not a previewed file.'),
+  };
+
+  static ShowPlace _place(Map<Object?, Object?> json) => switch (json) {
+    {
+      'season': final int? season,
+      'episodes': final List<Object?> episodes,
+      'aired_on': final String? airedOn,
+    } =>
+      (
+        season: season,
+        episodes: [
+          for (final number in episodes)
+            if (number is int)
+              number
+            else
+              throw const FormatException('Not an episode.'),
+        ],
+        airedOn: airedOn == null ? null : DateTime.parse(airedOn),
+      ),
+    _ => throw const FormatException('Not a place in a show.'),
   };
 
   static List<String> _texts(List<Object?> json) => [

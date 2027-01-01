@@ -220,5 +220,63 @@ Map<String, Object?> bookPreviewJson(
   'chapter': chapter,
 };
 
+/// A preview's answer for a video in a folder of movies.
+Map<String, Object?> moviePreviewJson(
+  String title, {
+  int? year,
+  String? version,
+  bool isNew = true,
+}) => {
+  'kind': 'movie',
+  'title': title,
+  'year': year,
+  'version': version,
+  'is_new': isNew,
+};
+
+/// A preview's answer for a video in a folder of shows.
+Map<String, Object?> episodePreviewJson(
+  String show, {
+  int? year,
+  int? season,
+  List<int> episodes = const [],
+  String? airedOn,
+  String? title,
+  String? version,
+  bool isNewShow = false,
+  bool isNew = true,
+}) => {
+  'kind': 'episode',
+  'show': show,
+  'year': year,
+  'season': season,
+  'episodes': episodes,
+  'aired_on': airedOn,
+  'title': title,
+  'version': version,
+  'is_new_show': isNewShow,
+  'is_new': isNew,
+};
+
+/// A preview's answer for a subtitle; without [video], it belongs to none yet.
+Map<String, Object?> subtitlePreviewJson({String? video, String? language}) => {
+  'kind': 'subtitle',
+  'video': video,
+  'language': language,
+};
+
+/// A preview's answer for a picture beside videos; without [title], it belongs to nothing yet.
+Map<String, Object?> picturePreviewJson({
+  String? title,
+  int? season,
+  List<int> episodes = const [],
+}) => {
+  'kind': 'picture',
+  'title': title,
+  'season': season,
+  'episodes': episodes,
+  'aired_on': null,
+};
+
 /// A preview's answer for a file the server would refuse with [problem].
 Map<String, Object?> refusedPreviewJson(String problem) => {'problem': problem};

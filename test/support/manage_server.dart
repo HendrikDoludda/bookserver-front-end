@@ -1101,8 +1101,15 @@ Map<String, Object?> directoryJson(
   int id,
   String path, {
   int? libraryId,
+  String? libraryType,
   bool scanned = true,
-}) => {'id': id, 'path': path, 'library_id': libraryId, 'scanned': scanned};
+}) => {
+  'id': id,
+  'path': path,
+  'library_id': libraryId,
+  'library_type': libraryType,
+  'scanned': scanned,
+};
 
 /// The signed-in account of a [ManageServer], unless a test gives it others.
 const yourAccount = <String, Object?>{

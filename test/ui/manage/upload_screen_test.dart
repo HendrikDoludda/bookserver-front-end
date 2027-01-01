@@ -423,6 +423,220 @@ void main() {
     },
   );
 
+  testWidgets(
+    'in a folder of movies, each file says its movie, or what it belongs to',
+    (tester) async {
+      final previews = {
+        'Heat (1995).mkv': moviePreviewJson('Heat', year: 1995),
+        'Ronin.mkv': moviePreviewJson('Ronin'),
+        'Alien (1979) - Extended.mkv': moviePreviewJson(
+          'Alien',
+          year: 1979,
+          version: 'Extended',
+          isNew: false,
+        ),
+        'Heat (1995).de.srt': subtitlePreviewJson(
+          video: 'Heat (1995).mkv',
+          language: 'de',
+        ),
+        'Ronin.srt': subtitlePreviewJson(video: 'Ronin.mkv'),
+        'Casino.srt': subtitlePreviewJson(),
+        'Heat (1995)-poster.jpg': picturePreviewJson(title: 'Heat'),
+        'Casino.jpg': picturePreviewJson(),
+        'Heat-trailer.mkv': refusedPreviewJson('left_out_of_scan'),
+      };
+      final server = UploadServer(
+        directories: [directoryJson(4, '/media/movies', libraryType: 'movies')],
+        previews: previews,
+      );
+      await openUpload(
+        tester,
+        server,
+        picks: [
+          [for (final name in previews.keys) picked(name)],
+        ],
+      );
+      expect(
+        find.text(english.text('manage.upload_files_empty_movies')),
+        findsOne,
+      );
+      expect(
+        find.text(english.text('manage.upload_folder_help_movies')),
+        findsOne,
+      );
+
+      await addFiles(tester);
+
+      final says = {
+        'Heat (1995).mkv': 'New movie: Heat (1995)',
+        'Ronin.mkv': 'New movie: Ronin',
+        'Alien (1979) - Extended.mkv':
+            'Alien (1979) · Extended · Another version',
+        'Heat (1995).de.srt': 'Subtitle for Heat (1995).mkv · Deutsch',
+        'Ronin.srt': 'Subtitle for Ronin.mkv',
+        'Casino.srt': english.text('manage.upload_subtitle_alone'),
+        'Heat (1995)-poster.jpg': 'Picture for Heat',
+        'Casino.jpg': english.text('manage.upload_picture_alone'),
+        'Heat-trailer.mkv': english.text('errors.left_out_of_scan'),
+      };
+      for (final MapEntry(key: name, value: text) in says.entries) {
+        expect(lineSays(name, text), findsOne, reason: name);
+      }
+      expect(
+        find.byTooltip(english.text('manage.file_video')),
+        findsNWidgets(3),
+      );
+      expect(
+        find.byTooltip(english.text('manage.file_subtitle')),
+        findsNWidgets(3),
+      );
+      expect(
+        find.byTooltip(english.text('manage.file_picture')),
+        findsNWidgets(2),
+      );
+
+      // Those that belong to nothing yet go up too.
+      await upload(tester, 8);
+
+      expect(server.stored, hasLength(8));
+      expect(
+        find.text(english.text('manage.upload_scan_note_videos')),
+        findsOne,
+      );
+      expect(find.text(english.text('manage.upload_scan_note')), findsNothing);
+    },
+  );
+
+  testWidgets('in a folder of shows, each file says its show and episode', (
+    tester,
+  ) async {
+    final previews = {
+      'Breaking Bad (2008) S01E02.mkv': episodePreviewJson(
+        'Breaking Bad',
+        year: 2008,
+        season: 1,
+        episodes: [2],
+        title: "Cat's in the Bag",
+        isNewShow: true,
+      ),
+      'Lost S02E03-E04.mkv': episodePreviewJson(
+        'Lost',
+        season: 2,
+        episodes: [3, 4],
+      ),
+      'Lost S02E05 - 720p.mkv': episodePreviewJson(
+        'Lost',
+        season: 2,
+        episodes: [5],
+        version: '720p',
+        isNew: false,
+      ),
+      'The Daily Show 2012-10-02.mkv': episodePreviewJson(
+        'The Daily Show',
+        season: 2012,
+        airedOn: '2012-10-02',
+      ),
+      'poster.jpg': picturePreviewJson(title: 'Lost'),
+      'season02.jpg': picturePreviewJson(title: 'Lost', season: 2),
+      'season-specials.jpg': picturePreviewJson(title: 'Lost', season: 0),
+      'Lost S02E03.jpg': picturePreviewJson(
+        title: 'Lost',
+        season: 2,
+        episodes: [3],
+      ),
+    };
+    final server = UploadServer(
+      directories: [directoryJson(4, '/media/shows', libraryType: 'shows')],
+      previews: previews,
+    );
+    await openUpload(
+      tester,
+      server,
+      picks: [
+        [for (final name in previews.keys) picked(name)],
+      ],
+    );
+    expect(
+      find.text(english.text('manage.upload_files_empty_shows')),
+      findsOne,
+    );
+    expect(
+      find.text(english.text('manage.upload_folder_help_shows')),
+      findsOne,
+    );
+
+    await addFiles(tester);
+
+    final says = {
+      'Breaking Bad (2008) S01E02.mkv':
+          "New show: Breaking Bad (2008) · Season 1, episode 2 · Cat's in the "
+          'Bag',
+      'Lost S02E03-E04.mkv': 'Lost · Season 2, episodes 3, 4',
+      'Lost S02E05 - 720p.mkv':
+          'Lost · Season 2, episode 5 · 720p · Another version',
+      'The Daily Show 2012-10-02.mkv': 'The Daily Show · Oct 2, 2012',
+      'poster.jpg': 'Picture for Lost',
+      'season02.jpg': 'Picture for Lost · Season 2',
+      'season-specials.jpg': 'Picture for Lost · Specials',
+      'Lost S02E03.jpg': 'Picture for Lost · Season 2, episode 3',
+    };
+    for (final MapEntry(key: name, value: text) in says.entries) {
+      expect(lineSays(name, text), findsOne, reason: name);
+    }
+  });
+
+  testWidgets(
+    'an episode whose name the server does not recognise can go up once it is '
+    'renamed',
+    (tester) async {
+      final server = UploadServer(
+        directories: [directoryJson(4, '/media/shows', libraryType: 'shows')],
+        previews: {
+          'pilot.mkv': refusedPreviewJson('episode_not_recognised'),
+          'Lost S01E01.mkv': episodePreviewJson(
+            'Lost',
+            season: 1,
+            episodes: [1],
+          ),
+        },
+      );
+      await openUpload(
+        tester,
+        server,
+        picks: [
+          [picked('pilot.mkv')],
+        ],
+      );
+      await addFiles(tester);
+      expect(
+        lineSays('pilot.mkv', english.text('errors.episode_not_recognised')),
+        findsOne,
+      );
+      expect(enabled(tester, uploadButton(0)), isFalse);
+
+      await tester.tap(find.byTooltip(english.text('manage.rename')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'Lost S01E01.mkv',
+      );
+      await tester.tap(
+        find.widgetWithText(FilledButton, english.text('manage.rename')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        lineSays('Lost S01E01.mkv', 'Lost · Season 1, episode 1'),
+        findsOne,
+      );
+      await upload(tester, 1);
+      expect(server.uploads, ['4:Lost S01E01.mkv']);
+    },
+  );
+
   testWidgets('pages and the book details beside them say what they are', (
     tester,
   ) async {
