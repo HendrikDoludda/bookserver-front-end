@@ -9,7 +9,9 @@ enum LibraryType {
   others,
   music,
   photos,
-  reports;
+  reports,
+  movies,
+  shows;
 
   /// The type the server calls [value]; one this version of the app doesn't know counts as
   /// [others].
@@ -24,6 +26,7 @@ enum LibraryType {
     music => 'music',
     photos => 'photos',
     reports => 'reports',
+    movies || shows => 'video',
     _ => 'books',
   };
 }

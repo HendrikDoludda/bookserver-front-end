@@ -53,6 +53,26 @@ void main() {
   // Lets the calls already on their way through, none of which waits for a clock.
   Future<void> settle() => pumpEventQueue();
 
+  test(
+    'a minute is read ahead, in less memory on a phone than on a computer',
+    () {
+      Map<String, String> settingsOn(TargetPlatform platform) {
+        debugDefaultTargetPlatformOverride = platform;
+        return MediaKitEngine.bufferSettings();
+      }
+
+      for (final platform in TargetPlatform.values) {
+        final phone =
+            platform == TargetPlatform.iOS ||
+            platform == TargetPlatform.android;
+        expect(settingsOn(platform), {
+          'cache-secs': '60',
+          'demuxer-max-bytes': phone ? '67108864' : '157286400',
+        }, reason: '$platform');
+      }
+    },
+  );
+
   test('a stream opens only once the surface is attached', () async {
     await engine.open('/film', fetches, start: const Duration(seconds: 90));
 

@@ -1,5 +1,6 @@
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
@@ -13,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 /// page; a long press offers marking either watched or unwatched. [onChanged] runs once a page
 /// opened from here or the player closes, and once a mark is set: what the user watched there
 /// shows when the list loads again.
-class MediaItemGrid extends StatefulWidget {
+class MediaItemGrid extends StatelessWidget {
   const MediaItemGrid({
     super.key,
     required this.place,
@@ -30,59 +31,50 @@ class MediaItemGrid extends StatefulWidget {
   final CoverGridController? controller;
 
   @override
-  State<MediaItemGrid> createState() => _MediaItemGridState();
+  Widget build(BuildContext context) => CoverGrid(
+    controller: controller,
+    itemCount: items.length,
+    withDetail: true,
+    itemBuilder: (_, index) =>
+        mediaPageCard(context, place, items[index], onChanged: onChanged),
+  );
 }
 
-class _MediaItemGridState extends State<MediaItemGrid> {
-  Future<void> _open(MediaItem item) async {
-    final place = widget.place;
-    // Taken before the wait: the list may be built anew by the time the page closes.
-    final onChanged = widget.onChanged;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => item.kind == MediaItemKind.show
-            ? MediaShowScreen(place: place, show: item)
-            : MediaItemScreen(place: place, item: item),
-      ),
-    );
-    onChanged();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final place = widget.place;
-    final items = widget.items;
-    return CoverGrid(
-      controller: widget.controller,
-      itemCount: items.length,
-      withDetail: true,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        // The grid builds every card in its own context: the menu needs the card's.
-        return Builder(
-          builder: (cardContext) => MediaItemCard(
-            mediaServers: place.mediaServers,
-            recordId: place.record.id,
-            item: item,
-            // A year is a name, not an amount: no digit grouping.
-            detail: item.year?.toString(),
-            onTap: () => _open(item),
-            onLongPress: () => offerMediaMenu(
-              cardContext,
-              place.mediaServers,
-              place.record.id,
-              item,
-              onChanged: widget.onChanged,
-            ),
-            action: mediaPlayAction(
-              this.context,
-              place,
-              item,
-              onClosed: widget.onChanged,
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
+/// The card of a movie, a show or an episode on the page [pageContext] is of: a tap opens the
+/// item's own page, a long press offers marking it, and its button plays it. [onChanged] runs as
+/// [MediaItemGrid]'s does.
+Widget mediaPageCard(
+  BuildContext pageContext,
+  MediaPlace place,
+  MediaItem item, {
+  required VoidCallback onChanged,
+}) => Builder(
+  // The menu needs the card's own context, and the player one that outlives the card.
+  builder: (cardContext) => MediaItemCard(
+    mediaServers: place.mediaServers,
+    recordId: place.record.id,
+    item: item,
+    detail: item.kind == MediaItemKind.episode
+        ? episodeName(cardContext, item)
+        // A year is a name, not an amount: no digit grouping.
+        : item.year?.toString(),
+    onTap: () async {
+      await Navigator.of(pageContext).push(
+        MaterialPageRoute<void>(
+          builder: (_) => item.kind == MediaItemKind.show
+              ? MediaShowScreen(place: place, show: item)
+              : MediaItemScreen(place: place, item: item),
+        ),
+      );
+      onChanged();
+    },
+    onLongPress: () => offerMediaMenu(
+      cardContext,
+      place.mediaServers,
+      place.record.id,
+      item,
+      onChanged: onChanged,
+    ),
+    action: mediaPlayAction(pageContext, place, item, onClosed: onChanged),
+  ),
+);

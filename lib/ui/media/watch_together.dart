@@ -13,7 +13,7 @@ import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Asks for a watch room's code and joins the room. Once its media server is one the account is
-/// signed in to — matched by the server's own id — the room's item plays in the player, in the
+/// signed in to, or the book server itself — matched by the server's own id — the room's item plays in the player, in the
 /// room, at the room's place; otherwise a snack bar says why, and the user is out of the room
 /// again.
 Future<void> joinWatchRoom(
@@ -40,7 +40,7 @@ Future<void> joinWatchRoom(
   }
 
   final records = [
-    for (final record in mediaServers.servers)
+    for (final record in [?mediaServers.bookServer, ...mediaServers.servers])
       if (record.serverId == room.serverId) record,
   ];
   final record = records.where((record) => record.signedIn).firstOrNull;

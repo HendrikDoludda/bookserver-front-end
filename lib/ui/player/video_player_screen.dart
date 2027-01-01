@@ -33,8 +33,8 @@ class VideoPlayerScreen extends StatefulWidget {
 
   final MediaServersController mediaServers;
 
-  /// The account's record of the server the item is on.
-  final MediaServerRecord record;
+  /// The server the item is on.
+  final MediaServerEntry record;
   final MediaDetails details;
   final Duration start;
 

@@ -106,6 +106,54 @@ void main() {
     });
   });
 
+  group('a path that names another address', () {
+    const elsewhere = [
+      '//evil.example/x',
+      'https://evil.example/x',
+      'http://books.example.ts.net/x',
+      'https://books.example.ts.net:8443/x',
+    ];
+    final calls =
+        <String, Future<Object?> Function(ApiClient client, String path)>{
+          'getJson': (client, path) => client.getJson(path, bearer: 'token-1'),
+          'postJson': (client, path) =>
+              client.postJson(path, body: 'secret', bearer: 'token-1'),
+          'stream': (client, path) => client.stream(path, bearer: 'token-1'),
+          'revalidate': (client, path) => client.revalidate(path),
+          'download': (client, path) => client.download(
+            path,
+            File('${Directory.systemTemp.path}/bookserver-never-written'),
+            bearer: 'token-1',
+          ),
+          'upload': (client, path) =>
+              client.upload(path, Stream.value([1]), 1, bearer: 'token-1'),
+        };
+
+    for (final MapEntry(key: name, value: call) in calls.entries) {
+      test('is refused by $name before anything is sent', () async {
+        final server = FakeServer((_) async => jsonAnswer({}));
+
+        for (final path in elsewhere) {
+          await expectLater(
+            call(clientFor(server), path),
+            throwsFormatException,
+            reason: path,
+          );
+        }
+
+        expect(server.requests, isEmpty);
+      });
+    }
+
+    test('is one only when it leaves the server: a double slash further on goes out', () async {
+      final server = FakeServer((_) async => jsonAnswer({}));
+
+      await clientFor(server).getJson('/api//x?next=//evil.example');
+
+      expect(server.requests.single.url.host, 'books.example.ts.net');
+    });
+  });
+
   group('a 2xx answer', () {
     test('is read as UTF-8 JSON, whatever its content type says', () async {
       for (final contentType in [
@@ -1259,6 +1307,133 @@ void main() {
         expect(request.followRedirects, isFalse);
       },
     );
+
+    test('sends a HEAD when asked for one', () async {
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(body(''), 200, contentLength: 9),
+      );
+
+      final response = await streamerFor(server).stream('/x', method: 'HEAD');
+
+      expect(server.requests.single.method, 'HEAD');
+      expect(response.contentLength, 9);
+    });
+
+    group('from a real server', () {
+      late HttpServer server;
+      late http.Client client;
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        client = http.Client();
+      });
+      tearDown(() async {
+        client.close();
+        await server.close(force: true);
+      });
+      ApiClient clientWith(Duration timeout) => ApiClient(
+        client,
+        Uri.parse('http://127.0.0.1:${server.port}'),
+        timeout: timeout,
+      );
+
+      test('completing abort ends a request nothing answers', () async {
+        server.listen((_) {});
+        final abort = Completer<void>();
+
+        final unanswered = clientWith(const Duration(seconds: 10))
+            .stream('/silent', abort: abort.future);
+        abort.complete();
+
+        await expectLater(unanswered, throwsA(isA<ConnectionException>()));
+      });
+
+      test('completing abort drops the body on its way, which closes the connection', () async {
+        // A raw socket sees its connection close; a dart:io server's response ignores writes to a
+        // closed one without a word.
+        final socketServer = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        addTearDown(socketServer.close);
+        final dropped = Completer<void>();
+        socketServer.listen((socket) async {
+          void drop([Object? _]) {
+            if (!dropped.isCompleted) {
+              dropped.complete();
+            }
+          }
+
+          socket.listen((_) {}, onDone: drop, onError: drop);
+          socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${1 << 30}\r\n\r\n');
+          final chunk = List.filled(16 * 1024, 0);
+          try {
+            while (!dropped.isCompleted) {
+              socket.add(chunk);
+              await socket.flush();
+            }
+          } on Exception catch (error) {
+            drop(error);
+          }
+          socket.destroy();
+        });
+        final abort = Completer<void>();
+
+        final response = await ApiClient(
+          client,
+          Uri.parse('http://127.0.0.1:${socketServer.port}'),
+        ).stream('/film', abort: abort.future);
+        final started = Completer<void>();
+        final errors = <Object>[];
+        response.stream.listen((_) {
+          if (!started.isCompleted) {
+            started.complete();
+          }
+        }, onError: errors.add);
+        await started.future;
+        abort.complete();
+
+        await dropped.future.timeout(const Duration(seconds: 10));
+        expect(errors, [isA<ConnectionException>()]);
+      });
+
+      test(
+        'a body its reader pauses for longer than the timeout goes on',
+        () async {
+          final rest = Completer<void>();
+          server.listen((request) async {
+            final response = request.response..bufferOutput = false;
+            response.add(utf8.encode('first '));
+            await rest.future;
+            response.add(utf8.encode('rest'));
+            await response.close();
+          });
+          const timeout = Duration(milliseconds: 200);
+
+          final response = await clientWith(timeout).stream('/x');
+          final read = StringBuffer();
+          final first = Completer<void>();
+          final done = Completer<void>();
+          final subscription = response.stream.listen(
+            (chunk) {
+              read.write(utf8.decode(chunk));
+              if (!first.isCompleted) {
+                first.complete();
+              }
+            },
+            onError: done.completeError,
+            onDone: done.complete,
+          );
+          await first.future;
+          subscription.pause();
+          await Future<void>.delayed(timeout * 3);
+          rest.complete();
+          subscription.resume();
+
+          await done.future;
+          expect(read.toString(), 'first rest');
+        },
+      );
+    });
 
     test('keeps its own token over one in the headers', () async {
       final server = StreamingFakeServer(

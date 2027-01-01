@@ -1,0 +1,16 @@
+[
+  {
+    "description": null,
+    "id": 1,
+    "is_sensitive": false,
+    "library_type": "movies",
+    "name": "movies"
+  },
+  {
+    "description": null,
+    "id": 2,
+    "is_sensitive": false,
+    "library_type": "shows",
+    "name": "shows"
+  }
+]

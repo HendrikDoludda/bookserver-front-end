@@ -49,7 +49,7 @@ class MediaLibraryScreen extends StatefulWidget {
   final MediaServersController mediaServers;
 
   /// The account's record of the server [library] is on.
-  final MediaServerRecord record;
+  final MediaServerEntry record;
   final MediaLibrary library;
 
   /// The book server's libraries, as the library grid loaded them, for the sidebar.
@@ -114,10 +114,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     super.dispose();
   }
 
+  bool get _hasRatings =>
+      widget.mediaServers.serverWith(widget.record.id)?.hasRatings ?? true;
+
   MediaListing get _listing {
     final preferences = _preferences.preferences;
     return MediaListing(
-      order: preferences.mediaOrder.forKind(widget.library.kind),
+      order: preferences.mediaOrder.forKind(
+        widget.library.kind,
+        hasRatings: _hasRatings,
+      ),
       descending: preferences.mediaDescending,
       watched: _watched,
       genre: _genre,
@@ -145,6 +151,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   void _showOptions() => showMediaOptions(
     context,
     kind: widget.library.kind,
+    hasRatings: _hasRatings,
     listing: _listing,
     loadGenres: () => widget.mediaServers.ask(
       widget.record.id,

@@ -26,6 +26,8 @@ void main() {
         LibraryType.music: 'manage.type_music',
         LibraryType.photos: 'manage.type_photos',
         LibraryType.reports: 'manage.type_reports',
+        LibraryType.movies: 'manage.type_movies',
+        LibraryType.shows: 'manage.type_shows',
       },
     );
   });
@@ -959,6 +961,9 @@ void main() {
     String text,
   ) async {
     await tapInForm(tester, field);
+    await tester.pumpAndSettle();
+    // The list of types is longer than the screen.
+    await tester.ensureVisible(find.text(text).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text(text).last);
     await tester.pumpAndSettle();

@@ -62,9 +62,9 @@ IconData mediaLibraryIcon(MediaLibraryKind kind) => switch (kind) {
 };
 
 /// Home's sections of the media servers, one sliver under the book server's part: Join watch
-/// together while the account has a media server and the book server's video module is on, then for each media server its name with a fold
-/// button, its Continue watching, then its libraries' cards — or why they aren't there, with what
-/// brings them back.
+/// together while the account has a media server, or the book server videos of its own, and its
+/// video module is on; then for each media server its name with a fold button, its Continue
+/// watching, then its libraries' cards — or why they aren't there, with what brings them back.
 class MediaSections extends StatelessWidget {
   const MediaSections({
     super.key,
@@ -72,10 +72,14 @@ class MediaSections extends StatelessWidget {
     required this.mediaServers,
     required this.onOpen,
     required this.placeOf,
+    this.ownVideo = false,
   });
 
   final SessionController session;
   final MediaServersController mediaServers;
+
+  /// Whether the book server has movies or shows of its own, which a room can play too.
+  final bool ownVideo;
 
   /// Opens a library's screen.
   final void Function(MediaServerRecord record, MediaLibrary library) onOpen;
@@ -88,7 +92,7 @@ class MediaSections extends StatelessWidget {
     listenable: mediaServers,
     builder: (context, _) => SliverMainAxisGroup(
       slivers: [
-        if (mediaServers.servers.isNotEmpty &&
+        if ((ownVideo || mediaServers.servers.isNotEmpty) &&
             ModulesScope.of(context).isOn('video'))
           SliverPadding(
             padding: coverPagePadding(context)

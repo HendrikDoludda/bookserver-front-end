@@ -114,16 +114,20 @@ class ApiClient {
     throw _refusal(response);
   }
 
-  /// Sends a GET for [path] with [headers], such as a `Range`, and answers once the answer's head
-  /// has arrived, for a caller that reads the body itself. A 2xx or a 304 is an answer; any other
-  /// status throws as [getJson] does. [timeout] covers the wait for the answer and each gap
-  /// between two chunks of the body, which reports a lost connection as a [ConnectionException].
+  /// Sends a GET — or a HEAD, as [method] says — for [path] with [headers], such as a `Range`, and
+  /// answers once the answer's head has arrived, for a caller that reads the body itself. A 2xx or
+  /// a 304 is an answer; any other status throws as [getJson] does. [timeout] covers the wait for
+  /// the answer and each gap between two chunks of the body, except while the caller pauses it;
+  /// a lost connection is a [ConnectionException], and so is the end [abort] puts to the request
+  /// by completing.
   Future<http.StreamedResponse> stream(
     String path, {
+    String method = 'GET',
     String? bearer,
     Map<String, String> headers = const {},
+    Future<void>? abort,
   }) async {
-    final request = _request('GET', path, bearer: bearer);
+    final request = _request(method, path, bearer: bearer, abort: abort);
     for (final MapEntry(:key, :value) in headers.entries) {
       request.headers.putIfAbsent(key, () => value);
     }
@@ -199,7 +203,7 @@ class ApiClient {
         }
         final request = http.AbortableRequest(
           'GET',
-          origin.resolve(path),
+          _url(path),
           abortTrigger: abort.future,
         )..followRedirects = false;
         if (bearer != null) {
@@ -334,7 +338,7 @@ class ApiClient {
     var sent = 0;
     final request =
         _Upload(
-            origin.resolve(path),
+            _url(path),
             body.map((chunk) {
               sent += chunk.length;
               rewatch();
@@ -423,6 +427,18 @@ class ApiClient {
     throw _refusal(response);
   }
 
+  /// [path] on [origin]; one that names another server, as `//host/` does, throws before anything
+  /// is sent: the session's token would go there.
+  Uri _url(String path) {
+    final url = origin.resolve(path);
+    if (url.scheme != origin.scheme ||
+        url.host != origin.host ||
+        url.port != origin.port) {
+      throw const FormatException('Not a path on the server');
+    }
+    return url;
+  }
+
   http.Request _request(
     String method,
     String path, {
@@ -430,12 +446,17 @@ class ApiClient {
     String? bearer,
     bool acceptJson = false,
     Map<String, String> headers = const {},
+    Future<void>? abort,
   }) {
-    final request = http.Request(method, origin.resolve(path))
-      // The server never redirects: a redirect means something else answered, such as a Wi-Fi
-      // login page.
-      ..followRedirects = false
-      ..headers.addAll(headers);
+    final url = _url(path);
+    final request =
+        (abort == null
+              ? http.Request(method, url)
+              : http.AbortableRequest(method, url, abortTrigger: abort))
+          // The server never redirects: a redirect means something else answered, such as a Wi-Fi
+          // login page.
+          ..followRedirects = false
+          ..headers.addAll(headers);
     if (acceptJson) {
       request.headers['accept'] = 'application/json';
     }

@@ -4,6 +4,21 @@ import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// [item]'s title; a season or an episode the server knows only by its number goes by that.
+String mediaTitle(BuildContext context, MediaItem item) =>
+    switch ((item.title, item.kind, item.number)) {
+      ('', MediaItemKind.season, 0) => context.t('media.season_specials'),
+      ('', MediaItemKind.season, final number?) => context.t(
+        'media.season_number',
+        {'number': number},
+      ),
+      ('', MediaItemKind.episode, final number?) => context.t(
+        'media.episode_number',
+        {'number': number},
+      ),
+      (final title, _, _) => title,
+    };
+
 /// An episode's place in its show, such as S2·E3; its title where it has no numbers.
 String episodeCode(BuildContext context, MediaItem episode) =>
     switch ((episode.season, episode.number)) {
@@ -11,14 +26,15 @@ String episodeCode(BuildContext context, MediaItem episode) =>
         'season': season,
         'number': number,
       }),
-      _ => episode.title,
+      _ => mediaTitle(context, episode),
     };
 
-/// [episode]'s season and number, then its title, as Next episode and Continue watching name it.
+/// [episode]'s season and number, then its title if it has one, as Next episode and Continue
+/// watching name it.
 String episodeName(BuildContext context, MediaItem episode) =>
-    episode.season != null && episode.number != null
+    episode.season != null && episode.number != null && episode.title.isNotEmpty
     ? '${episodeCode(context, episode)} · ${episode.title}'
-    : episode.title;
+    : episodeCode(context, episode);
 
 /// The critics' score as a percentage and the audience's out of 10, the first of each kind; null
 /// when there is neither.

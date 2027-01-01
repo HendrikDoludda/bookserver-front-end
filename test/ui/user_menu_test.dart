@@ -306,6 +306,7 @@ void main() {
           root: root,
         );
         await downloadMusicNow(tester, downloads);
+        expect(downloadedTracks(root), isNotEmpty);
 
         await chooseInUserMenu(tester, english, 'menu.sign_out');
         await tester.pumpAndSettle();
@@ -314,7 +315,12 @@ void main() {
           findsOneWidget,
         );
         await tester.tap(inQuestion(english.text('menu.sign_out')));
-        await runFilesUntil(tester, () => downloadedMusicLists(root).isEmpty);
+        await runFilesUntil(
+          tester,
+          () =>
+              downloadedMusicLists(root).isEmpty &&
+              downloadedTracks(root).isEmpty,
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -323,9 +329,7 @@ void main() {
         );
         expect(downloadedMusicLists(root), isEmpty);
         expect(
-          root
-              .listSync(recursive: true)
-              .where((entity) => entity.path.contains('/music/tracks/')),
+          downloadedTracks(root),
           isEmpty,
           reason: 'its tracks go with it',
         );

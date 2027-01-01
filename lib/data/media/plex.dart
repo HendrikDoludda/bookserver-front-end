@@ -454,6 +454,12 @@ class PlexServer implements MediaServer {
   }) => _send('GET', path, query: query, headers: headers);
 
   @override
+  bool get converts => true;
+
+  @override
+  bool get hasRatings => true;
+
+  @override
   Future<List<MediaLibrary>> libraries() async => [
     for (final section in _listed(await _get('/library/sections'), 'Directory'))
       if (section case {

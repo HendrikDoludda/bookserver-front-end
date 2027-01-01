@@ -7,11 +7,58 @@ import 'package:http/http.dart' as http;
 /// The kinds of media server the app plays from.
 enum MediaServerKind { plex, jellyfin, emby }
 
+/// A server the media screens show: one the account added ([MediaServerRecord]), or the book
+/// server itself ([BookServerEntry]).
+sealed class MediaServerEntry {
+  /// The app's own id for it.
+  String get id;
+
+  /// The name it is shown by.
+  String get name;
+
+  /// What a watch room names it by, so that every member's app finds the same server.
+  String get serverId;
+
+  /// Whether the app holds a sign-in for it.
+  bool get signedIn;
+}
+
+/// The book server as a media server: it has its own movies and shows, and the app's session is
+/// its sign-in. It is never stored, and no one adds or removes it.
+@immutable
+class BookServerEntry implements MediaServerEntry {
+  const BookServerEntry(this.server);
+
+  /// The book server's origin.
+  final Uri server;
+
+  @override
+  String get id => 'bookserver:${server.origin}';
+
+  @override
+  String get name => server.authority;
+
+  // Fixed: a room lives on the book server itself, so its members all mean the same one, by
+  // whatever address each of them reaches it.
+  @override
+  String get serverId => 'bookserver';
+
+  @override
+  bool get signedIn => true;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BookServerEntry && other.server == server;
+
+  @override
+  int get hashCode => server.hashCode;
+}
+
 /// A media server the signed-in account added on this device: where it answers, who it is, and the
 /// sign-in the app keeps for it. A record without a [token] is signed out; it stays until it is
 /// signed in again or removed.
 @immutable
-class MediaServerRecord {
+class MediaServerRecord implements MediaServerEntry {
   const MediaServerRecord({
     required this.id,
     required this.kind,
@@ -63,15 +110,18 @@ class MediaServerRecord {
   }
 
   /// The app's own id for the record.
+  @override
   final String id;
 
   final MediaServerKind kind;
 
   /// The name the server gives itself.
+  @override
   final String name;
 
   /// The server's own id — Jellyfin's and Emby's `Id`, Plex's `machineIdentifier` — which an
   /// address has to answer with before a token goes there.
+  @override
   final String serverId;
 
   /// The origins the server answers at, the one in use first.
@@ -90,6 +140,7 @@ class MediaServerRecord {
   final String? accountToken;
 
   /// Whether the record holds a sign-in.
+  @override
   bool get signedIn => token != null;
 
   /// The record under the id [id].
@@ -129,14 +180,21 @@ class MediaServerRecord {
   };
 }
 
+// A Home row's worth: an item further back than this is one nobody picks up again from Home.
+const continueWatchingLimit = 20;
+
 /// A media server, as the adapter for its kind talks to it with its record's sign-in.
 ///
 /// Every call throws `ConnectionException` when the server doesn't answer, [MediaServerSignedOut]
 /// when it no longer takes the sign-in, and `FormatException` for an answer it can't read.
-// A Home row's worth: an item further back than this is one nobody picks up again from Home.
-const continueWatchingLimit = 20;
-
 abstract interface class MediaServer {
+  /// Whether it can convert an item's file for the player: to a lower quality, or for a device
+  /// that doesn't play it.
+  bool get converts;
+
+  /// Whether it can list a library by its items' ratings.
+  bool get hasRatings;
+
   /// The libraries of movies and of shows, in the server's order.
   Future<List<MediaLibrary>> libraries();
 

@@ -1308,6 +1308,8 @@ void main() {
         LibraryType.music: 'browse.volumes',
         LibraryType.photos: 'browse.volumes',
         LibraryType.reports: 'browse.volumes',
+        LibraryType.movies: 'browse.volumes',
+        LibraryType.shows: 'browse.volumes',
       },
     );
   });

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bookserver/data/media/loopback_proxy.dart';
+import 'package:bookserver/ui/platform.dart';
 import 'package:bookserver/ui/player/video_engine.dart';
 import 'package:bookserver/ui/player/video_surface.dart';
 import 'package:flutter/foundation.dart';
@@ -124,11 +125,23 @@ class MediaKitEngine implements VideoEngine {
       // folder libmpv doesn't have on every platform.
       await native.setProperty('ytdl', 'no');
       await native.setProperty('cache-on-disk', 'no');
+      for (final MapEntry(:key, :value) in bufferSettings().entries) {
+        await native.setProperty(key, value);
+      }
       if (VideoSurface.hdrBuilds) {
         await native.setProperty('deinterlace', 'auto');
       }
     }
   }
+
+  /// How far ahead libmpv reads, whichever of the two it reaches first; media_kit keeps another
+  /// 32 MB behind the place.
+  @visibleForTesting
+  static Map<String, String> bufferSettings() => {
+    'cache-secs': '60',
+    // A phone's system ends an app that takes too much memory.
+    'demuxer-max-bytes': '${(isPhoneOrTablet() ? 64 : 150) * 1024 * 1024}',
+  };
 
   void _publish() {
     if (_disposed || _switching) {

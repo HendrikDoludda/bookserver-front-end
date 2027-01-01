@@ -191,6 +191,12 @@ class JellyfinServer implements MediaServer {
   String _path(String route) => '${dialect.prefix}$route';
 
   @override
+  bool get converts => true;
+
+  @override
+  bool get hasRatings => true;
+
+  @override
   Future<List<MediaLibrary>> libraries() async {
     final answer = await _get(
       switch (dialect) {

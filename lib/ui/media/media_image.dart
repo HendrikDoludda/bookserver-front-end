@@ -42,7 +42,12 @@ class MediaImage extends ImageProvider<MediaImage> {
   Future<ui.Codec> _load(MediaImage key, ImageDecoderCallback decode) async {
     try {
       final bytes = await key.server.image(key.path, width: key.width);
-      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+      return await decode(
+        await ui.ImmutableBuffer.fromUint8List(bytes),
+        // The book server sends a picture in its own size, which may be many times a card's.
+        getTargetSize: (width, _) =>
+            ui.TargetImageSize(width: width > key.width ? key.width : null),
+      );
     } catch (_) {
       // A microtask later, as NetworkImage does it: a load that fails at once does so before the
       // cache has stored it, and evicting earlier would find nothing.

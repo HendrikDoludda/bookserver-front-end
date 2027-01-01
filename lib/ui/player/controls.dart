@@ -326,6 +326,7 @@ class _PlayerControlsState extends State<PlayerControls> {
           player: _player,
           onOpen: () => _hide?.cancel(),
           onClose: _poke,
+          onVersion: (id) => _do(() => _player.chooseVersion(id)),
           onQuality: (bitrate) => _do(() => _player.chooseQuality(bitrate)),
           // A room plays everyone at the normal speed.
           onRate: widget.room == null

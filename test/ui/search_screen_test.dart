@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/books_screen.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/music/album_screen.dart';
 import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/search_screen.dart';
@@ -12,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
+import '../support/media_fixtures.dart';
 import '../support/music_server.dart';
 import '../support/screens.dart';
 
@@ -73,12 +75,18 @@ void main() {
   http.Response noMusic() =>
       jsonAnswer({'artists': [], 'albums': [], 'tracks': []});
 
+  /// A search of the book server's own video that finds nothing.
+  http.Response noVideo() =>
+      jsonAnswer({'movies': [], 'shows': [], 'episodes': []});
+
   /// A server whose library "Manga" (id 3) holds Berserk (id 4), at volume 2 for the user, and
-  /// whose searches [answer] answers by their query — music's [music], nothing found without it.
+  /// whose searches [answer] answers by their query — music's [music] and video's [video], nothing found
+  /// without them.
   /// Its modules are [modules], every one on without them.
   FakeServer searchServer(
     Future<http.Response> Function(String query) answer, {
     Future<http.Response> Function(String query)? music,
+    Future<http.Response> Function(String query)? video,
     Map<String, bool>? modules,
   }) => bookServer(
     (request) => switch (request.url.path) {
@@ -91,6 +99,12 @@ void main() {
       '/api/v1/music/search' =>
         music?.call(request.url.queryParameters['query']!) ??
             Future.value(noMusic()),
+      '/api/v1/video/search' =>
+        video?.call(request.url.queryParameters['query']!) ??
+            Future.value(noVideo()),
+      '/api/v1/video/movies/1' => Future.value(
+        jsonAnswer(mediaFixture('book_server', 'movie')),
+      ),
       '/api/v1/libraries' => Future.value(
         jsonAnswer([
           {'id': 3, 'name': 'Manga', 'series_count': 1},
@@ -426,6 +440,7 @@ void main() {
           ),
           ('PUT', '/api/v1/series/4/planned') => http.Response('', 204),
           ('GET', '/api/v1/music/search') => noMusic(),
+          ('GET', '/api/v1/video/search') => noVideo(),
           _ => notFound(),
         },
       );
@@ -519,6 +534,7 @@ void main() {
         }),
         ('GET', '/api/v1/libraries') => jsonAnswer([]),
         ('GET', '/api/v1/search') => found(),
+        ('GET', '/api/v1/video/search') => noVideo(),
         ('GET', '/api/v1/music/search') => jsonAnswer({
           'artists': [],
           'albums': [
@@ -582,8 +598,68 @@ void main() {
     );
   });
 
+  testWidgets(
+    "the book server's own movies, shows and episodes come last, each opening its page",
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = searchServer(
+        (_) async => found(series: [seriesJson(4, 'Heatwave')]),
+        video: (query) async => jsonAnswer({
+          'movies': mediaFixtureMap('book_server', 'search')['movies'],
+          'shows': mediaFixture('book_server', 'shows'),
+          'episodes': [mediaFixture('book_server', 'next_episode')],
+        }),
+      );
+      await openSearch(tester, server);
+      await search(tester, 'heat');
+
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+      final movies = find.text(english.text('media.search_movies'));
+      final shows = find.text(english.text('media.search_shows'));
+      final episodes = find.text(english.text('media.episodes'));
+      expect(top(cardNamed('Heatwave')), lessThan(top(movies)));
+      expect(top(movies), lessThan(top(shows)));
+      expect(top(shows), lessThan(top(episodes)));
+      expect(cardNamed('Lost'), findsNWidgets(2), reason: 'it and its episode');
+      expect(tester.widget<CoverCard>(cardNamed('Lost').last).detail, 'S1·E2');
+
+      final searches = server.requests
+          .where((request) => request.url.path == '/api/v1/video/search')
+          .length;
+      await tester.tap(cardNamed('Heat'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(find.text(english.text('media.play')), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        server.requests
+            .where((request) => request.url.path == '/api/v1/video/search')
+            .length,
+        searches + 1,
+        reason: 'what was watched there shows',
+      );
+    },
+  );
+
+  testWidgets('a video search that fails says why, as the others do', (
+    tester,
+  ) async {
+    final server = searchServer(
+      (_) async => found(series: [seriesJson(4, 'Heatwave')]),
+      video: (_) async => throw http.ClientException('Connection refused'),
+    );
+    await openSearch(tester, server);
+    await search(tester, 'heat');
+
+    expect(find.text(english.text('connection.unreachable')), findsOneWidget);
+  });
+
   testWidgets("with music switched off only books are searched; with books off only music, under "
-      "music's hint", (tester) async {
+      "music's hint; with both off only video, under its own", (tester) async {
     Future<List<String>> searchedWith(Map<String, bool> modules) async {
       final server = searchServer((_) async => found(), modules: modules);
       await openSearch(tester, server, followModules: true);
@@ -594,18 +670,29 @@ void main() {
       ];
     }
 
-    expect(await searchedWith({'books': true, 'music': false}), [
-      '/api/v1/search',
-    ]);
+    expect(
+      await searchedWith({'books': true, 'music': false, 'video': false}),
+      ['/api/v1/search'],
+    );
     expect(find.text(english.text('browse.search_field')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    expect(await searchedWith({'books': false, 'music': true}), [
-      '/api/v1/music/search',
-    ]);
+    expect(
+      await searchedWith({'books': false, 'music': true, 'video': false}),
+      ['/api/v1/music/search'],
+    );
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();
     expect(find.text(english.text('music.search')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(
+      await searchedWith({'books': false, 'music': false, 'video': true}),
+      ['/api/v1/video/search'],
+    );
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('media.search_field')), findsOneWidget);
   });
 
   testWidgets(
@@ -626,6 +713,7 @@ void main() {
               ],
             ),
             '/api/v1/music/search' => noMusic(),
+            '/api/v1/video/search' => noVideo(),
             _ => null,
           },
         ),

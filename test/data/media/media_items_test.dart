@@ -57,4 +57,20 @@ void main() {
       MediaOrder.rating,
     ]);
   });
+
+  test("a server without ratings isn't listed by them: Recently added takes their place", () {
+    for (final kind in MediaLibraryKind.values) {
+      expect(
+        MediaOrder.rating.forKind(kind, hasRatings: false),
+        MediaOrder.added,
+        reason: '$kind',
+      );
+      expect(
+        MediaOrder.offeredFor(kind, hasRatings: false),
+        MediaOrder.offeredFor(kind)
+            .where((order) => order != MediaOrder.rating),
+        reason: '$kind',
+      );
+    }
+  });
 }

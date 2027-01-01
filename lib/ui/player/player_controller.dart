@@ -66,12 +66,33 @@ class PlayerController extends ChangeNotifier {
   MediaItem get item => details.item;
 
   /// The episode after the one playing in its show, once the server named it; null for a movie,
-  /// the last episode, and until the show's episodes are in.
-  MediaItem? get nextEpisode => _nextEpisode;
-  MediaItem? _nextEpisode;
+  /// the last episode, and until the show's episodes are in. One in the file playing is passed
+  /// over, as it has just been watched with it.
+  MediaItem? get nextEpisode {
+    final file = _playback?.sourceId;
+    return _following
+        .where((episode) => !episode.fileIds.contains(file))
+        .firstOrNull;
+  }
 
-  /// The item's chapters as its server lists them, in order.
-  List<MediaChapter> get chapters => details.chapters;
+  /// The episodes after the one playing in its show, in order.
+  var _following = const <MediaItem>[];
+
+  /// The files the item can be played from; empty where the server doesn't offer a choice.
+  List<PlaybackVersion> get versions => _playback?.versions ?? const [];
+
+  PlaybackVersion? get _version => versions
+      .where((version) => version.id == _playback?.sourceId)
+      .firstOrNull;
+
+  /// The file playing, as its server describes it.
+  MediaFile? get file => _version?.file ?? details.file;
+
+  /// The chapters of what plays as its server lists them, in order.
+  List<MediaChapter> get chapters => _version?.chapters ?? details.chapters;
+
+  /// Whether the server can convert the video.
+  bool get converts => mediaServers.serverWith(recordId)?.converts ?? true;
 
   /// The session playing; null until the server gives the first.
   Playback? get playback => _playback;
@@ -200,7 +221,7 @@ class PlayerController extends ChangeNotifier {
   /// screen, the sound, the speed and the offsets stay; the old session stops where it is.
   Future<void> switchTo(MediaDetails details, {Duration at = Duration.zero}) {
     _details = details;
-    _nextEpisode = null;
+    _following = const [];
     _slowNotice = null;
     unawaited(_findNext());
     return _open(at);
@@ -208,7 +229,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Plays the next episode, from where the user stopped in it unless they watched it.
   Future<void> playNext() async {
-    final next = _nextEpisode;
+    final next = nextEpisode;
     if (next == null || _opening) {
       return;
     }
@@ -269,7 +290,7 @@ class PlayerController extends ChangeNotifier {
     if (_disposed || item.id != episode.id || at < 0) {
       return;
     }
-    _nextEpisode = episodes.elementAtOrNull(at + 1);
+    _following = episodes.sublist(at + 1);
     notifyListeners();
   }
 
@@ -408,7 +429,12 @@ class PlayerController extends ChangeNotifier {
     }
     if (_slow.add(frames)) {
       _frameCheck?.cancel();
-      _slowNotice = SlowNotice.offered;
+      if (converts) {
+        _slowNotice = SlowNotice.offered;
+      } else {
+        _keepAsItIs = true;
+        _slowNotice = SlowNotice.refused;
+      }
       notifyListeners();
     }
   }
@@ -762,6 +788,15 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     await _again(audioIndex: _audioIndex, subtitleIndex: _subtitleIndex);
+  }
+
+  /// Plays the item from its file [id] from here on, in a new session at its place, with the tracks
+  /// that one starts with: another file numbers its own.
+  Future<void> chooseVersion(String id) async {
+    if (_opening || id == _playback?.sourceId) {
+      return;
+    }
+    await _open(position, sourceId: id);
   }
 
   /// A new session of the same version at the item's place, with these tracks.

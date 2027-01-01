@@ -1,0 +1,86 @@
+[
+  {
+    "id": 1,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "season_id": 1,
+    "season_number": 1,
+    "number": 1,
+    "aired_on": null,
+    "title": "Pilot",
+    "duration_ms": 130021,
+    "has_still": false,
+    "file_ids": [
+      4
+    ],
+    "position_ms": null,
+    "watched": false
+  },
+  {
+    "id": 2,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "season_id": 1,
+    "season_number": 1,
+    "number": 2,
+    "aired_on": null,
+    "title": null,
+    "duration_ms": 130021,
+    "has_still": false,
+    "file_ids": [
+      5
+    ],
+    "position_ms": null,
+    "watched": false
+  },
+  {
+    "id": 3,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "season_id": 1,
+    "season_number": 1,
+    "number": 3,
+    "aired_on": null,
+    "title": null,
+    "duration_ms": 130021,
+    "has_still": false,
+    "file_ids": [
+      5
+    ],
+    "position_ms": null,
+    "watched": false
+  },
+  {
+    "id": 4,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "season_id": 1,
+    "season_number": 1,
+    "number": 4,
+    "aired_on": null,
+    "title": null,
+    "duration_ms": 130021,
+    "has_still": false,
+    "file_ids": [
+      6
+    ],
+    "position_ms": null,
+    "watched": false
+  }
+]

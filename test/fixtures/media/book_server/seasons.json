@@ -1,0 +1,28 @@
+[
+  {
+    "id": 2,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "number": 0,
+    "has_poster": false,
+    "episode_count": 1,
+    "watched_count": 0
+  },
+  {
+    "id": 1,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false
+    },
+    "number": 1,
+    "has_poster": false,
+    "episode_count": 4,
+    "watched_count": 0
+  }
+]

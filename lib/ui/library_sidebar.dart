@@ -11,6 +11,7 @@ import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
+import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/music/music_place.dart';
@@ -153,10 +154,19 @@ class LibrarySidebar extends StatelessWidget {
         ListTile(
           contentPadding: _underHeading,
           title: Text(library.name),
-          selected: library.id == current?.id,
+          selected: _isCurrent(library),
           onTap: () => _choose(context, library),
         ),
   ];
+
+  /// Whether the book server's [library] is the one being browsed: one of movies or shows is
+  /// browsed as a media server's.
+  bool _isCurrent(Library library) => switch (currentMedia) {
+    final media? =>
+      media.recordId == mediaServers.bookServer?.id &&
+          media.libraryId == '${library.id}',
+    null => library.id == current?.id,
+  };
 
   /// Record [record]'s libraries as the app last loaded them, or why there are none.
   List<Widget> _mediaLibraries(BuildContext context, MediaServerRecord record) {
@@ -228,7 +238,7 @@ class LibrarySidebar extends StatelessWidget {
   }
 
   void _choose(BuildContext context, Library library) {
-    if (library.id == current?.id) {
+    if (_isCurrent(library)) {
       Scaffold.maybeOf(context)?.closeDrawer();
       return;
     }
@@ -270,6 +280,11 @@ class LibrarySidebar extends StatelessWidget {
         library: library,
         libraries: libraries,
       ),
+      LibraryType.movies || LibraryType.shows => _mediaLibrary(
+        // Signed in, as the sidebar's screens are, the book server has its entry.
+        mediaServers.bookServer!,
+        MediaPlace.libraryOf(library),
+      ),
       _ => SeriesScreen(
         session: session,
         catalogs: catalogs,
@@ -293,8 +308,10 @@ class LibrarySidebar extends StatelessWidget {
       Scaffold.maybeOf(context)?.closeDrawer();
       return;
     }
-    _show(
-      context,
+    _show(context, _mediaLibrary(record, library));
+  }
+
+  Widget _mediaLibrary(MediaServerEntry server, MediaLibrary library) =>
       MediaLibraryScreen(
         session: session,
         catalogs: catalogs,
@@ -302,12 +319,10 @@ class LibrarySidebar extends StatelessWidget {
         downloads: downloads,
         audiobooks: audiobooks,
         mediaServers: mediaServers,
-        record: record,
+        record: server,
         library: library,
         libraries: libraries,
-      ),
-    );
-  }
+      );
 
   /// Shows [screen] in place of every screen above the library grid.
   void _show(BuildContext context, Widget screen) => Navigator.of(context)

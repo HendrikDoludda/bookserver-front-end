@@ -1,0 +1,822 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/book_server_video.dart';
+import 'package:bookserver/data/media/capabilities.dart';
+import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/video_api.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import '../../support/fake_server.dart';
+import '../../support/media_fixtures.dart';
+import '../../support/screens.dart';
+
+// The answers are the book server's own, recorded from a library of made films.
+void main() {
+  const heat = MediaItem(id: 'movies/1', kind: MediaItemKind.movie, title: '');
+  const lost = MediaItem(id: 'shows/1', kind: MediaItemKind.show, title: '');
+  const pilot = MediaItem(
+    id: 'episodes/1',
+    kind: MediaItemKind.episode,
+    title: '',
+  );
+  const films = MediaLibrary(
+    id: '1',
+    name: 'movies',
+    kind: MediaLibraryKind.movies,
+  );
+  const series = MediaLibrary(
+    id: '2',
+    name: 'shows',
+    kind: MediaLibraryKind.shows,
+  );
+
+  Object? recorded(String name) => mediaFixture('book_server', name);
+
+  /// The adapter for a device of [platform], on a server that answers [answers] by path.
+  Future<(BookServerVideo, FakeServer)> videoOn(
+    Map<String, Object?> answers, {
+    TargetPlatform platform = TargetPlatform.android,
+  }) async {
+    final server = bookServer((request) async {
+      final path = request.url.path;
+      return answers.containsKey(path) ? jsonAnswer(answers[path]) : notFound();
+    });
+    final session = await signedInSession(server);
+    return (
+      BookServerVideo(
+        session,
+        testOrigin,
+        capabilities: capabilitiesFor(platform),
+      ),
+      server,
+    );
+  }
+
+  /// A track as the server answers one, [more] over what a plain one has.
+  Map<String, Object?> track(
+    int id,
+    String kind,
+    String codec,
+    int? streamIndex, [
+    Map<String, Object?> more = const {},
+  ]) => {
+    'id': id,
+    'kind': kind,
+    'stream_index': streamIndex,
+    'codec': codec,
+    'profile': null,
+    'language': null,
+    'title': null,
+    'width': null,
+    'height': null,
+    'frame_rate': null,
+    'interlaced': false,
+    'hdr': null,
+    'dolby_vision_profile': null,
+    'dolby_vision_compatibility': null,
+    'channels': null,
+    'is_default': false,
+    'is_forced': false,
+    'is_hearing_impaired': false,
+    ...more,
+  };
+
+  /// The recorded movie with one file for each of [files]' tracks, numbered from 1.
+  Map<String, Object?> movieWith(List<List<Map<String, Object?>>> files) => {
+    ...mediaFixtureMap('book_server', 'movie'),
+    'files': [
+      for (final (index, tracks) in files.indexed)
+        {
+          'id': index + 1,
+          'version': null,
+          'container': 'matroska',
+          'size': 1,
+          'duration_ms': 130000,
+          'bitrate': null,
+          'tracks': tracks,
+          'chapters': <Object?>[],
+        },
+    ],
+  };
+
+  Future<Playback> playing(
+    Map<String, Object?> movie, {
+    TargetPlatform platform = TargetPlatform.android,
+    int? audioIndex,
+    int? subtitleIndex,
+    String? sourceId,
+  }) async {
+    final (video, _) = await videoOn({
+      '/api/v1/video/movies/1': movie,
+    }, platform: platform);
+    return video.playback(
+      heat,
+      audioIndex: audioIndex,
+      subtitleIndex: subtitleIndex,
+      sourceId: sourceId,
+    );
+  }
+
+  group('browsing', () {
+    test('lists only the libraries of movies and of shows', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/libraries': [
+          ...recorded('libraries')! as List<Object?>,
+          {'id': 9, 'name': 'Novels', 'library_type': 'books'},
+        ],
+      });
+
+      final libraries = await video.libraries();
+
+      expect(
+        [for (final one in libraries) (one.id, one.name, one.kind)],
+        [
+          ('1', 'movies', MediaLibraryKind.movies),
+          ('2', 'shows', MediaLibraryKind.shows),
+        ],
+      );
+    });
+
+    test('reads movies, with a poster only where there is one', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/libraries/1/movies': recorded('movies'),
+      });
+
+      final [first, second] = await video.items(films);
+
+      expect(first.id, 'movies/1');
+      expect(first.kind, MediaItemKind.movie);
+      expect((first.title, first.year), ('Heat', 1995));
+      expect(first.length, const Duration(milliseconds: 130005));
+      expect((first.position, first.played), (null, false));
+      expect(first.image, '/api/v1/video/movies/1/poster');
+      expect(first.backdrop, isNull);
+      expect(second.image, isNull);
+      expect(server.requests.last.url.queryParameters, {
+        'sort': 'title',
+        'direction': 'asc',
+      });
+      expect(server.requests.last.headers['authorization'], 'Bearer session-1');
+    });
+
+    test(
+      'asks for every order and filter by the name the server has for it',
+      () async {
+        final (video, server) = await videoOn({
+          '/api/v1/video/libraries/1/movies': <Object?>[],
+          '/api/v1/video/libraries/2/shows': <Object?>[],
+        });
+        Future<Map<String, String>> asked(
+          MediaLibrary library,
+          MediaListing listing,
+        ) async {
+          await video.items(library, listing: listing);
+          return server.requests.last.url.queryParameters;
+        }
+
+        for (final (library, order, sort) in [
+          (films, MediaOrder.name, 'title'),
+          (films, MediaOrder.year, 'year'),
+          (films, MediaOrder.added, 'added'),
+          (films, MediaOrder.latestEpisode, 'added'),
+          (series, MediaOrder.latestEpisode, 'latest_episode'),
+          // Chosen for another server, and kept on the device.
+          (films, MediaOrder.rating, 'added'),
+          (series, MediaOrder.rating, 'added'),
+        ]) {
+          expect(
+            await asked(library, MediaListing(order: order, descending: true)),
+            {'sort': sort, 'direction': 'desc'},
+            reason: '${library.name} $order',
+          );
+        }
+        expect(
+          (await asked(
+            films,
+            const MediaListing(watched: WatchedFilter.watched),
+          ))['watched'],
+          'true',
+        );
+        expect(
+          (await asked(
+            films,
+            const MediaListing(watched: WatchedFilter.unwatched),
+          ))['watched'],
+          'false',
+        );
+      },
+    );
+
+    test('reads shows, seasons and episodes, each with its show', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/libraries/2/shows': recorded('shows'),
+        '/api/v1/video/shows/1/seasons': recorded('seasons'),
+        '/api/v1/video/seasons/1/episodes': recorded('season_episodes'),
+        '/api/v1/video/shows/1/episodes': recorded('show_episodes'),
+        '/api/v1/video/shows/1/next_episode': recorded('next_episode'),
+      });
+
+      final show = (await video.items(series)).single;
+      expect((show.id, show.title, show.year), ('shows/1', 'Lost', 2004));
+      expect((show.watched, show.episodes, show.played), (3, 5, false));
+
+      final [specials, first] = await video.seasons(show);
+      expect((specials.id, specials.number), ('seasons/2', 0));
+      expect((first.id, first.number, first.title), ('seasons/1', 1, ''));
+      expect(first.showTitle, 'Lost');
+      expect(
+        first.image,
+        '/api/v1/video/shows/1/poster',
+        reason: 'the show’s, as it has none of its own',
+      );
+
+      final episodes = await video.episodes(first);
+      expect(
+        [for (final one in episodes) (one.id, one.season, one.number)],
+        [
+          ('episodes/1', 1, 1),
+          ('episodes/2', 1, 2),
+          ('episodes/3', 1, 3),
+          ('episodes/4', 1, 4),
+        ],
+      );
+      expect((episodes[0].title, episodes[1].title), ('Pilot', ''));
+      expect((episodes[0].showId, episodes[0].showTitle), ('shows/1', 'Lost'));
+      expect(episodes[1].fileIds, episodes[2].fileIds);
+      expect(episodes[1].fileIds, ['5']);
+
+      expect(await video.allEpisodes(show), hasLength(5));
+      expect((await video.nextUp(show))?.id, 'episodes/2');
+    });
+
+    test('a show without a next episode has none', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/shows/1/next_episode': null,
+      });
+
+      expect(await video.nextUp(lost), isNull);
+    });
+
+    test(
+      'an episode named by its date goes by it, and shows its show’s backdrop',
+      () {
+        final json = mediaFixtureMap('book_server', 'next_episode');
+        final episode = episodeFrom({
+          ...json,
+          'number': null,
+          'aired_on': '2024-03-05',
+          'show': {
+            ...json['show']! as Map<String, Object?>,
+            'has_backdrop': true,
+          },
+        });
+
+        expect(episode.title, '2024-03-05');
+        expect(episode.number, isNull);
+        expect(episode.image, '/api/v1/video/shows/1/backdrop');
+      },
+    );
+
+    test('continues with movies and episodes, in the server’s order', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/continue_watching': recorded('continue_watching'),
+      });
+
+      final [movie, episode] = await video.continueWatching();
+
+      expect((movie.id, movie.kind), ('movies/1', MediaItemKind.movie));
+      expect(movie.position, const Duration(seconds: 70));
+      expect(movie.progress, closeTo(0.538, 0.001));
+      expect((episode.id, episode.kind), ('episodes/2', MediaItemKind.episode));
+    });
+
+    test('one watched again is not finished: it has a place to go on from', () {
+      final json = mediaFixtureMap('book_server', 'movie');
+
+      final again = movieFrom({...json, 'watched': true, 'position_ms': 70000});
+      final done = movieFrom({...json, 'watched': true});
+
+      expect(
+        (again.played, again.resumeAt),
+        (false, const Duration(seconds: 70)),
+      );
+      expect((done.played, done.resumeAt), (true, null));
+    });
+
+    test(
+      'has no genres, collections or ratings, and converts nothing',
+      () async {
+        final (video, server) = await videoOn({});
+
+        expect(await video.genres(films), isEmpty);
+        expect(await video.collections(films), isEmpty);
+        expect((video.converts, video.hasRatings), (false, false));
+        expect(server.requests, isEmpty);
+      },
+    );
+
+    test('an answer of another shape is a FormatException', () async {
+      for (final answer in <Object?>[
+        {'movies': <Object?>[]},
+        [
+          {'id': 'one', 'title': 'Heat'},
+        ],
+      ]) {
+        final (video, _) = await videoOn({
+          '/api/v1/video/libraries/1/movies': answer,
+        });
+        await expectLater(video.items(films), throwsFormatException);
+      }
+    });
+  });
+
+  group('details', () {
+    test('of a movie: its first file and that one’s chapters', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/movies/1': recorded('movie'),
+      });
+
+      final details = await video.details(heat);
+
+      expect(details.item.title, 'Heat');
+      final file = details.file!;
+      expect((file.container, file.videoCodec), ('matroska', 'h264'));
+      expect((file.width, file.height), (3840, 2160));
+      expect((file.audioCodec, file.channels), ('truehd', 1));
+      expect(file.audioLanguages, ['en'], reason: 'each once');
+      expect(file.bitrate, 7666932);
+      expect(
+        [for (final one in details.chapters) (one.start, one.title)],
+        [(Duration.zero, 'Start'), (const Duration(minutes: 1), 'Bank')],
+      );
+    });
+
+    test('of a show: no file', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/shows/1': recorded('show'),
+      });
+
+      final details = await video.details(lost);
+
+      expect(details.item.title, 'Lost');
+      expect(details.file, isNull);
+    });
+
+    test('of an episode: the day it aired', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/episodes/1': {
+          ...mediaFixtureMap('book_server', 'episode'),
+          'aired_on': '2004-09-22',
+        },
+      });
+
+      final details = await video.details(pilot);
+
+      expect(details.premiered, DateTime.utc(2004, 9, 22));
+      expect(details.item.title, 'Pilot');
+    });
+
+    test('names the kind of HDR as players do', () async {
+      for (final (more, name) in <(Map<String, Object?>, String?)>[
+        ({}, null),
+        ({'hdr': 'hdr10'}, 'HDR10'),
+        ({'hdr': 'hlg'}, 'HLG'),
+        ({'hdr': 'hdr10', 'dolby_vision_profile': 8}, 'Dolby Vision'),
+        ({'dolby_vision_profile': 5}, 'Dolby Vision'),
+      ]) {
+        final (video, _) = await videoOn({
+          '/api/v1/video/movies/1': movieWith([
+            [track(1, 'video', 'hevc', 0, more)],
+          ]),
+        });
+        expect((await video.details(heat)).file!.hdr, name, reason: '$more');
+      }
+    });
+
+    test('an id that is no item’s path asks the server for nothing', () async {
+      final (video, server) = await videoOn({});
+
+      for (final id in [
+        '../users/3',
+        'movies/1/../../../account',
+        'movies/',
+        'movies/1?x=1',
+        '1',
+        '',
+      ]) {
+        final item = MediaItem(id: id, kind: MediaItemKind.movie, title: '');
+        await expectLater(video.details(item), throwsFormatException);
+        await expectLater(
+          video.setPlayed(item, played: true),
+          throwsFormatException,
+        );
+      }
+      expect(server.requests, isEmpty);
+    });
+  });
+
+  group('playing', () {
+    test('sends the file as it is, without a sign-in in the session', () async {
+      final playback = await playing(mediaFixtureMap('book_server', 'movie'));
+
+      expect(playback.itemId, 'movies/1');
+      expect(playback.path, '/api/v1/video/files/2/file');
+      expect(playback.sourceId, '2');
+      expect(playback.headers, isEmpty);
+      expect(playback.transcoding, isFalse);
+      expect(playback.length, const Duration(milliseconds: 130005));
+      expect(playback.offset, Duration.zero);
+    });
+
+    test('offers every version, the best picture first, and plays the one asked for', () async {
+      final movie = mediaFixtureMap('book_server', 'movie');
+
+      final first = await playing(movie);
+      expect(
+        [for (final one in first.versions) (one.id, one.name, one.file.height)],
+        [('2', '4K', 2160), ('1', '1080p', 1080)],
+      );
+      expect(first.versions.first.chapters, hasLength(2));
+
+      final second = await playing(movie, sourceId: '1');
+      expect(second.path, '/api/v1/video/files/1/file');
+      expect(second.sourceId, '1');
+
+      final gone = await playing(movie, sourceId: '99');
+      expect(gone.sourceId, '2', reason: 'the file left the folder meanwhile');
+    });
+
+    test(
+      'prefers a version this device plays over a better one it does not',
+      () async {
+        final better = [
+          track(1, 'video', 'vc1', 0),
+          track(2, 'audio', 'ac3', 1),
+        ];
+        final silent = [
+          track(3, 'video', 'hevc', 0),
+          track(4, 'audio', 'truehd', 1),
+        ];
+        final plain = [
+          track(5, 'video', 'h264', 0),
+          track(6, 'audio', 'aac', 1),
+        ];
+
+        expect(
+          (await playing(movieWith([better, silent, plain]))).sourceId,
+          '3',
+        );
+        expect((await playing(movieWith([better, silent]))).sourceId, '2');
+        expect((await playing(movieWith([better]))).sourceId, '1');
+        expect(
+          (await playing(
+            movieWith([better, silent, plain]),
+            platform: TargetPlatform.macOS,
+          )).sourceId,
+          '1',
+          reason: 'a Mac decodes VC-1',
+        );
+      },
+    );
+
+    test(
+      'leaves out a sound the device can’t decode, and still counts it',
+      () async {
+        final movie = mediaFixtureMap('book_server', 'movie');
+
+        final android = await playing(movie);
+        expect(
+          [for (final one in android.audio) (one.index, one.codec, one.place)],
+          [(9, 'ac3', const InStream(2))],
+        );
+        expect(android.audioIndex, 9);
+
+        final mac = await playing(movie, platform: TargetPlatform.macOS);
+        expect(
+          [for (final one in mac.audio) (one.index, one.place)],
+          [(8, const InStream(1)), (9, const InStream(2))],
+        );
+        expect(mac.audioIndex, 8, reason: 'the default one');
+        expect(mac.audio.first.name, 'Lossless');
+        expect(mac.audio.first.isDefault, isTrue);
+      },
+    );
+
+    test('shows every sound when the device decodes none', () async {
+      final playback = await playing(
+        movieWith([
+          [track(1, 'video', 'h264', 0), track(2, 'audio', 'truehd', 1)],
+        ]),
+      );
+
+      expect(playback.audio.single.index, 2);
+      expect(playback.audioIndex, 2);
+    });
+
+    test(
+      'counts the streams in the file’s order, whatever the order they come in',
+      () async {
+        final playback = await playing(
+          movieWith([
+            [
+              track(5, 'audio', 'aac', 4),
+              track(4, 'subtitle', 'subrip', 3),
+              track(3, 'audio', 'ac3', 2),
+              track(2, 'subtitle', 'ass', 1),
+              track(1, 'video', 'h264', 0),
+            ],
+          ]),
+        );
+
+        expect(
+          [for (final one in playback.audio) (one.index, one.place)],
+          [(3, const InStream(1)), (5, const InStream(2))],
+        );
+        expect(
+          [for (final one in playback.subtitles) (one.index, one.place)],
+          [(2, const InStream(1)), (4, const InStream(2))],
+        );
+      },
+    );
+
+    test(
+      'offers the subtitles the device shows, in the file and beside it',
+      () async {
+        final movie = movieWith([
+          [
+            track(1, 'video', 'h264', 0),
+            track(2, 'subtitle', 'hdmv_pgs_subtitle', 1),
+            track(3, 'subtitle', 'dvd_subtitle', 2),
+            track(4, 'subtitle', 'mov_text', 3),
+            track(5, 'subtitle', 'webvtt', null, {'language': 'de'}),
+            // Pictures beside the video wait for a server that draws them in.
+            track(6, 'subtitle', 'dvd_subtitle', null),
+            track(7, 'subtitle', 'microdvd', null),
+          ],
+        ]);
+
+        final android = await playing(movie);
+        expect(
+          [for (final one in android.subtitles) (one.index, one.place)],
+          [
+            (4, const InStream(3)),
+            (5, const SubtitleFile('/api/v1/video/subtitles/5/file')),
+          ],
+        );
+        expect(
+          [for (final one in android.subtitles) one.isExternal],
+          [false, true],
+        );
+
+        final mac = await playing(movie, platform: TargetPlatform.macOS);
+        expect([for (final one in mac.subtitles) one.index], [2, 3, 4, 5]);
+      },
+    );
+
+    test(
+      'starts with a subtitle only when it is forced in the sound’s language',
+      () async {
+        Future<int?> shown(List<Map<String, Object?>> subtitles) async =>
+            (await playing(
+              movieWith([
+                [
+                  track(1, 'video', 'h264', 0),
+                  track(2, 'audio', 'aac', 1, {'language': 'en'}),
+                  ...subtitles,
+                ],
+              ]),
+            )).subtitleIndex;
+        Map<String, Object?> subtitle(
+          int id,
+          String? language, {
+          bool forced = true,
+        }) => track(id, 'subtitle', 'subrip', id, {
+          'language': language,
+          'is_forced': forced,
+          'is_default': true,
+        });
+
+        expect(await shown([subtitle(3, 'de'), subtitle(4, 'en')]), 4);
+        expect(await shown([subtitle(3, 'de'), subtitle(4, null)]), isNull);
+        expect(await shown([subtitle(3, 'en', forced: false)]), isNull);
+      },
+    );
+
+    test(
+      'a session that goes on keeps the choices, no subtitle among them',
+      () async {
+        final movie = mediaFixtureMap('book_server', 'movie');
+
+        final first = await playing(movie, sourceId: '1');
+        expect((first.audioIndex, first.subtitleIndex), (2, 6));
+
+        final off = await playing(movie, sourceId: '1', audioIndex: 3);
+        expect((off.audioIndex, off.subtitleIndex), (3, null));
+
+        final chosen = await playing(
+          movie,
+          sourceId: '1',
+          audioIndex: 3,
+          subtitleIndex: 5,
+        );
+        expect((chosen.audioIndex, chosen.subtitleIndex), (3, 5));
+
+        final unknown = await playing(movie, sourceId: '1', audioIndex: 99);
+        expect(unknown.audioIndex, 2);
+      },
+    );
+
+    test(
+      'refuses a conversion and an item without a file, but no bitrate',
+      () async {
+        final (video, _) = await videoOn({
+          '/api/v1/video/movies/1': movieWith([]),
+          '/api/v1/video/episodes/1': recorded('episode'),
+        });
+
+        await expectLater(
+          video.playback(pilot, convert: true),
+          throwsA(isA<MediaServerRefusedPlayback>()),
+        );
+        await expectLater(
+          video.playback(heat),
+          throwsA(isA<MediaServerRefusedPlayback>()),
+        );
+        expect((await video.playback(pilot, maxBitrate: 1)).sourceId, '4');
+      },
+    );
+  });
+
+  group('the user’s place', () {
+    final session = Playback(
+      itemId: 'episodes/1',
+      origin: testOrigin,
+      path: '/api/v1/video/files/4/file',
+      headers: const {},
+      transcoding: false,
+      sessionId: 's',
+      sourceId: '4',
+    );
+
+    test('is told with the file it is in, but not as it starts', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/episodes/1/progress': recorded('progress'),
+      });
+
+      await video.report(
+        session,
+        PlaybackEvent.started,
+        const Duration(minutes: 2),
+      );
+      await video.report(session, PlaybackEvent.stopped, Duration.zero);
+      expect(server.requests, isEmpty);
+
+      for (final event in [
+        PlaybackEvent.progress,
+        PlaybackEvent.paused,
+        PlaybackEvent.stopped,
+      ]) {
+        await video.report(session, event, const Duration(seconds: 70));
+        final request = server.requests.last;
+        expect(request.method, 'PATCH');
+        expect(jsonDecode(request.body), {'position_ms': 70000, 'file_id': 4});
+      }
+      expect(server.requests, hasLength(3));
+    });
+
+    test('marks a movie, a show, a season and an episode', () async {
+      final server = bookServer((_) async => http.Response('', 204));
+      final video = BookServerVideo(await signedInSession(server), testOrigin);
+
+      for (final id in ['movies/1', 'shows/1', 'seasons/1', 'episodes/1']) {
+        await video.setPlayed(
+          MediaItem(id: id, kind: MediaItemKind.movie, title: ''),
+          played: id != 'shows/1',
+        );
+        final request = server.requests.last;
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/v1/video/$id/progress');
+        expect(jsonDecode(request.body), {'watched': id != 'shows/1'});
+      }
+    });
+  });
+
+  group('fetching', () {
+    Future<Playback> heatOn(BookServerVideo video) => video.playback(heat);
+
+    test('sends a range with the token of the moment, unpacked', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/movies/1': recorded('movie'),
+        '/api/v1/video/files/2/file': 'film',
+      });
+      final playback = await heatOn(video);
+
+      final answer = await video.fetch(
+        playback,
+        'HEAD',
+        playback.path,
+        range: 'bytes=5-',
+      );
+
+      expect(answer.statusCode, 200);
+      final request = server.requests.last;
+      expect(request.method, 'HEAD');
+      expect(request.headers['range'], 'bytes=5-');
+      expect(request.headers['accept-encoding'], 'identity');
+      expect(request.headers['authorization'], 'Bearer session-1');
+    });
+
+    test('a token that runs out during the film is renewed, and the part asked for again', () async {
+      var accepted = 'session-1';
+      final server = bookServer((request) async {
+        if (request.url.path == '/api/v1/auth/refresh') {
+          accepted = 'session-2';
+          return jsonAnswer(
+            tokensJson(session: 'session-2', refresh: 'refresh-2'),
+          );
+        }
+        if (request.headers['authorization'] != 'Bearer $accepted') {
+          return jsonAnswer({'error': 'unauthorized'}, 401);
+        }
+        return request.url.path == '/api/v1/video/movies/1'
+            ? jsonAnswer(recorded('movie'))
+            : http.Response('film', 206);
+      });
+      final video = BookServerVideo(await signedInSession(server), testOrigin);
+      final playback = await heatOn(video);
+      accepted = 'none until renewed';
+
+      final answer = await video.fetch(
+        playback,
+        'GET',
+        playback.path,
+        range: 'bytes=5-',
+      );
+
+      expect(answer.statusCode, 206);
+      expect(await answer.stream.bytesToString(), 'film');
+      expect(server.requests.last.headers['range'], 'bytes=5-');
+      expect(server.requests.last.headers['authorization'], 'Bearer session-2');
+    });
+
+    test('hands the request the abort', () async {
+      final server = StreamingFakeServer(
+        (_) async => http.StreamedResponse(const Stream.empty(), 200),
+      );
+      final api = ApiClient(server.client, testOrigin);
+      final abort = Completer<void>();
+
+      await api.stream('/api/v1/video/files/2/file', abort: abort.future);
+
+      final request = server.requests.single as http.AbortableRequest;
+      expect(request.abortTrigger, same(abort.future));
+    });
+
+    test('sends the token nowhere but to the own video', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/movies/1': recorded('movie'),
+      });
+      final playback = await heatOn(video);
+      server.requests.clear();
+
+      for (final path in [
+        '//elsewhere.example/api/v1/video/files/2/file',
+        'https://elsewhere.example/x',
+        '/api/v1/account',
+      ]) {
+        await expectLater(
+          video.fetch(playback, 'GET', path),
+          throwsFormatException,
+        );
+        await expectLater(video.image(path, width: 10), throwsFormatException);
+      }
+      expect(server.requests, isEmpty);
+    });
+  });
+
+  test('a search reads what it finds of each kind', () async {
+    final server = bookServer(
+      (_) async => jsonAnswer({
+        ...mediaFixtureMap('book_server', 'search'),
+        'episodes': [recorded('next_episode')],
+      }),
+    );
+    final session = await signedInSession(server);
+
+    final found = await session.authorized(
+      (api, token) => VideoApi(api).search('heat & co', token),
+    );
+
+    expect(found.movies.single.title, 'Heat');
+    expect(found.shows, isEmpty);
+    expect(found.episodes.single.id, 'episodes/2');
+    expect(found.isEmpty, isFalse);
+    expect(const VideoSearchResults().isEmpty, isTrue);
+    expect(server.requests.single.url.queryParameters, {'query': 'heat & co'});
+  });
+}

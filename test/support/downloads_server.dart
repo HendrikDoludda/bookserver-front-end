@@ -230,11 +230,22 @@ Directory downloadsFolder() {
   return folder;
 }
 
+/// Every file under [root], also while the app deletes some of them.
+List<File> filesUnder(Directory root) {
+  while (root.existsSync()) {
+    try {
+      return root.listSync(recursive: true).whereType<File>().toList();
+    } on PathNotFoundException {
+      // A folder went between being found and being listed: what is left is listed anew.
+    }
+  }
+  return [];
+}
+
 /// The `book.json` of every book downloaded under [root], by every account.
 List<File> downloadedBooks(Directory root) => [
-  if (root.existsSync())
-    for (final entity in root.listSync(recursive: true))
-      if (entity is File && entity.path.endsWith('/book.json')) entity,
+  for (final file in filesUnder(root))
+    if (file.path.endsWith('/book.json')) file,
 ];
 
 /// Starts the app signed in to [server] as its member — on [store]'s record if given — its
@@ -270,9 +281,14 @@ Future<DownloadsController> pumpAppWithDownloads(
 
 /// The `list.json` of every album and playlist downloaded under [root], by every account.
 List<File> downloadedMusicLists(Directory root) => [
-  if (root.existsSync())
-    for (final entity in root.listSync(recursive: true))
-      if (entity is File && entity.path.endsWith('/list.json')) entity,
+  for (final file in filesUnder(root))
+    if (file.path.endsWith('/list.json')) file,
+];
+
+/// The tracks of every album and playlist downloaded under [root], by every account.
+List<File> downloadedTracks(Directory root) => [
+  for (final file in filesUnder(root))
+    if (file.path.contains('/music/tracks/')) file,
 ];
 
 /// Downloads [servedAlbum] or [servedPlaylist] — the album unless [playlist] — as a menu would, and

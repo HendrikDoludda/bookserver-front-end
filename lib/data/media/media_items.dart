@@ -65,10 +65,13 @@ class MediaItem {
     this.image,
     this.backdrop,
     this.sortTitle,
+    this.fileIds = const [],
   });
 
   final String id;
   final MediaItemKind kind;
+
+  /// Its title; empty for a season or an episode the server knows only by its number.
   final String title;
 
   /// The title the server sorts it by — "Matrix" for "The Matrix" — where it sends one apart.
@@ -105,6 +108,10 @@ class MediaItem {
   /// A wide picture of it, such as a movie's backdrop, where the server has one: a path as
   /// [image] is.
   final String? backdrop;
+
+  /// An episode's files, by the ids `Playback.sourceId` names them with: one file may hold
+  /// several episodes. Empty from a server that doesn't say.
+  final List<String> fileIds;
 
   /// How far the user is, from 0 to 1, while started; null before that and once finished.
   double? get progress {
@@ -152,14 +159,21 @@ enum MediaOrder {
   final bool startsDescending;
 
   /// The order a library of [kind] lists by while this one is chosen: a movie library, which has
-  /// no episodes, by [added] in place of [latestEpisode].
-  MediaOrder forKind(MediaLibraryKind kind) =>
-      this == latestEpisode && kind == MediaLibraryKind.movies ? added : this;
+  /// no episodes, by [added] in place of [latestEpisode], and one on a server without ratings
+  /// ([hasRatings]) in place of [rating].
+  MediaOrder forKind(MediaLibraryKind kind, {bool hasRatings = true}) =>
+      (this == latestEpisode && kind == MediaLibraryKind.movies) ||
+          (this == rating && !hasRatings)
+      ? added
+      : this;
 
   /// The orders a library of [kind] offers: those it lists by as they are.
-  static List<MediaOrder> offeredFor(MediaLibraryKind kind) => [
+  static List<MediaOrder> offeredFor(
+    MediaLibraryKind kind, {
+    bool hasRatings = true,
+  }) => [
     for (final order in values)
-      if (order.forKind(kind) == order) order,
+      if (order.forKind(kind, hasRatings: hasRatings) == order) order,
   ];
 }
 
@@ -481,6 +495,25 @@ class PlaybackTrack {
   final bool isExternal;
 }
 
+/// One of the files a server has of the item a [Playback] plays.
+@immutable
+class PlaybackVersion {
+  const PlaybackVersion({
+    required this.id,
+    required this.file,
+    this.name,
+    this.chapters = const [],
+  });
+
+  /// What [Playback.sourceId] names it by.
+  final String id;
+
+  /// What sets it apart, as its file is named, such as 4K or Director's Cut; null for none.
+  final String? name;
+  final MediaFile file;
+  final List<MediaChapter> chapters;
+}
+
 /// Why a server converts an item rather than sending its file as it is.
 enum ConversionReason {
   /// The quality chosen is lower than the file's.
@@ -524,6 +557,7 @@ class Playback {
     this.subtitles = const [],
     this.audioIndex,
     this.subtitleIndex,
+    this.versions = const [],
   });
 
   final String itemId;
@@ -558,6 +592,10 @@ class Playback {
   /// is none.
   final int? audioIndex;
   final int? subtitleIndex;
+
+  /// The files the item can be played from, the best picture first; empty from a server whose
+  /// versions the app doesn't offer.
+  final List<PlaybackVersion> versions;
 
   // The headers hold the sign-in, so they stay out of every log.
   @override

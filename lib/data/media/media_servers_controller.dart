@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bookserver/data/account_controller.dart';
+import 'package:bookserver/data/media/book_server_video.dart';
 import 'package:bookserver/data/media/jellyfin.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
@@ -29,6 +30,9 @@ class MediaLibraries {
 /// doesn't answer, before the stored ones say it named their account for the session that's open —
 /// and another account named signs them out and deletes them. The libraries of each one shown
 /// signed in load as it shows, and again as asked.
+///
+/// The book server itself answers among them as [bookServer], for its own movies and shows. It is
+/// none of the [servers]: nothing of it is stored, signed out or removed here.
 class MediaServersController extends ChangeNotifier {
   MediaServersController({
     required this._session,
@@ -92,6 +96,15 @@ class MediaServersController extends ChangeNotifier {
   /// The signed-in account's media servers.
   List<MediaServerRecord> get servers =>
       _owner == null ? const [] : _stored?.records ?? const [];
+
+  /// The book server as a media server; null while no one is signed in to it.
+  BookServerEntry? get bookServer => switch (_session.stage) {
+    LoggedIn(:final server) => BookServerEntry(server),
+    _ => null,
+  };
+
+  /// The adapter for [bookServer], and the entry it was made for.
+  (BookServerEntry, MediaServer)? _ownVideo;
 
   /// Reads the stored media servers, then follows the session and the account from now on.
   void load() {
@@ -325,8 +338,22 @@ class MediaServersController extends ChangeNotifier {
     }
   }
 
-  /// The adapter that talks to [record]'s server with its sign-in.
-  MediaServer serverOf(MediaServerRecord record) {
+  /// The adapter that talks to [entry]'s server with its sign-in.
+  MediaServer serverOf(MediaServerEntry entry) => switch (entry) {
+    final MediaServerRecord record => _addedServer(record),
+    final BookServerEntry own => _bookServerVideo(own),
+  };
+
+  MediaServer _bookServerVideo(BookServerEntry entry) {
+    if (_ownVideo case (final kept, final adapter) when kept == entry) {
+      return adapter;
+    }
+    final adapter = BookServerVideo(_session, entry.server);
+    _ownVideo = (entry, adapter);
+    return adapter;
+  }
+
+  MediaServer _addedServer(MediaServerRecord record) {
     if (_adapters[record.id] case (final kept, final adapter)
         when identical(kept, record)) {
       return adapter;
@@ -384,13 +411,23 @@ class MediaServersController extends ChangeNotifier {
     }
   }
 
-  /// The account's record [id] as it is now; null once it is gone.
-  MediaServerRecord? recordOf(String id) =>
-      servers.where((record) => record.id == id).firstOrNull;
+  /// The server with the id [id] as it is now — the account's record, or the book server; null once
+  /// it is gone.
+  MediaServerEntry? recordOf(String id) => switch (bookServer) {
+    final own? when own.id == id => own,
+    _ => servers.where((record) => record.id == id).firstOrNull,
+  };
 
-  /// Runs [call] on the server of the account's record [id] as the record is now: its sign-in may
-  /// have changed since a screen opened. A record gone or signed out throws [MediaServerSignedOut],
-  /// and a server that no longer takes the sign-in signs the record out.
+  /// The adapter for the server with the id [id], for what the server can do; null once it is gone
+  /// or signed out.
+  MediaServer? serverWith(String id) => switch (recordOf(id)) {
+    final record? when record.signedIn => serverOf(record),
+    _ => null,
+  };
+
+  /// Runs [call] on the server with the id [id] as its record is now: its sign-in may have changed
+  /// since a screen opened. A record gone or signed out throws [MediaServerSignedOut], and a server
+  /// that no longer takes the sign-in signs the record out.
   Future<T> ask<T>(
     String id,
     Future<T> Function(MediaServer server) call,
@@ -402,7 +439,9 @@ class MediaServersController extends ChangeNotifier {
     try {
       return await call(serverOf(record));
     } on MediaServerSignedOut {
-      _unattended(() => _signOutRefused(record));
+      if (record is MediaServerRecord) {
+        _unattended(() => _signOutRefused(record));
+      }
       rethrow;
     }
   }

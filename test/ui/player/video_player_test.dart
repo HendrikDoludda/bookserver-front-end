@@ -1875,6 +1875,25 @@ void main() {
     expect(text('player.slow'), findsNothing);
   });
 
+  testWidgets('a server that never converts is not offered for it: the player says so at once, '
+      'until OK, and not again', (tester) async {
+    adapters.contentOf('a').converts = false;
+    await openArrival(tester);
+    await play(tester);
+    await load(tester);
+
+    await watch(tester, slowSeconds);
+    expect(text('player.slow'), findsNothing);
+    expect(text('player.slow_convert'), findsNothing);
+    expect(text('player.slow_refused'), findsOneWidget);
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await watch(tester, slowSeconds * 2);
+    expect(text('player.slow_refused'), findsNothing);
+    expect(playbacksAsked(), hasLength(1));
+  });
+
   testWidgets("a server that doesn't convert plays the file on from the same place, which the "
       'player says until OK, and is not asked again', (tester) async {
     adapters.contentOf('a').refusesConversion = true;

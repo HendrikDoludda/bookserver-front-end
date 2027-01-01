@@ -1,12 +1,16 @@
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/i18n/catalog.dart';
+import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/player/player_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The player's ⋮ menu: the quality to play at, the speed, and Info about what plays.
+/// The player's ⋮ menu: the item's versions while it has several, the quality to play at where the
+/// server converts, the speed, and Info about what plays.
 class PlayerMenu extends StatelessWidget {
   const PlayerMenu({
     super.key,
     required this.player,
+    required this.onVersion,
     required this.onQuality,
     required this.onRate,
     required this.onInfo,
@@ -30,6 +34,9 @@ class PlayerMenu extends StatelessWidget {
 
   final PlayerController player;
 
+  /// Takes the id of the version chosen.
+  final ValueChanged<String> onVersion;
+
   /// Takes the cap chosen in bits a second; null is the original.
   final ValueChanged<int?> onQuality;
 
@@ -51,26 +58,41 @@ class PlayerMenu extends StatelessWidget {
       onOpen: onOpen,
       onClose: onClose,
       menuChildren: [
-        SubmenuButton(
-          leadingIcon: const Icon(Icons.high_quality),
-          menuChildren: [
-            for (final bitrate in [original, ...bitrates])
-              RadioMenuButton<int>(
-                value: bitrate,
-                groupValue: quality,
-                onChanged: (chosen) =>
-                    onQuality(chosen == original ? null : chosen),
-                child: Text(
-                  bitrate == original
-                      ? context.t('player.quality_original')
-                      : context.t('player.quality_bitrate', {
-                          'mbps': '${bitrate ~/ 1000000}',
-                        }),
+        if (player.versions.length > 1)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.video_file),
+            menuChildren: [
+              for (final version in player.versions)
+                RadioMenuButton<String>(
+                  value: version.id,
+                  groupValue: player.playback?.sourceId,
+                  onChanged: (_) => onVersion(version.id),
+                  child: Text(versionText(context, version)),
                 ),
-              ),
-          ],
-          child: Text(context.t('player.quality')),
-        ),
+            ],
+            child: Text(context.t('player.version')),
+          ),
+        if (player.converts)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.high_quality),
+            menuChildren: [
+              for (final bitrate in [original, ...bitrates])
+                RadioMenuButton<int>(
+                  value: bitrate,
+                  groupValue: quality,
+                  onChanged: (chosen) =>
+                      onQuality(chosen == original ? null : chosen),
+                  child: Text(
+                    bitrate == original
+                        ? context.t('player.quality_original')
+                        : context.t('player.quality_bitrate', {
+                            'mbps': '${bitrate ~/ 1000000}',
+                          }),
+                  ),
+                ),
+            ],
+            child: Text(context.t('player.quality')),
+          ),
         if (onRate case final onRate?)
           SubmenuButton(
             leadingIcon: const Icon(Icons.speed),
@@ -99,6 +121,25 @@ class PlayerMenu extends StatelessWidget {
     );
   }
 }
+
+/// [version] in one line: what its file's name sets it apart by, its picture and its bitrate, each
+/// once — Director's Cut · 4K · HEVC · HDR10 · 45.2 Mbit/s.
+String versionText(BuildContext context, PlaybackVersion version) {
+  final file = version.file;
+  return {
+    ?version.name,
+    ?resolutionName(file.width, file.height),
+    if (file.videoCodec case final codec?) codecName(codec),
+    ?file.hdr,
+    if (file.bitrate case final bitrate?) bitrateText(context, bitrate),
+  }.join(' · ');
+}
+
+/// [bitrate], in bits a second, in megabits with one decimal.
+String bitrateText(BuildContext context, int bitrate) => context.t(
+  'player.bitrate_mbps',
+  {'mbps': context.number((bitrate / 100000).round() / 10)},
+);
 
 /// A speed as the player names it: Normal, or 1.5×.
 String rateText(BuildContext context, double rate) => rate == 1

@@ -89,6 +89,14 @@ class FakeMediaContent {
   /// Whether the server turns down converting an item for a slow device.
   var refusesConversion = false;
 
+  /// What the server can do; all of it until a test says otherwise.
+  var converts = true;
+  var hasRatings = true;
+
+  /// The files an item can be played from, by item id; a session plays the first unless asked for
+  /// another.
+  final versions = <String, List<PlaybackVersion>>{};
+
   /// What the player fetches, by path: its text; any other path is a 404.
   final files = <String, String>{};
 }
@@ -109,6 +117,12 @@ class _FakeMediaServer implements MediaServer {
     }
     return answer();
   }
+
+  @override
+  bool get converts => _content.converts;
+
+  @override
+  bool get hasRatings => _content.hasRatings;
 
   @override
   Future<List<MediaLibrary>> libraries() =>
@@ -234,6 +248,7 @@ class _FakeMediaServer implements MediaServer {
           hearingImpaired: track.hearingImpaired,
           isExternal: track.isExternal,
         );
+    final versions = _content.versions[item.id] ?? const <PlaybackVersion>[];
     final session = 'session-${++_servers._sessions}';
     return Playback(
       itemId: item.id,
@@ -260,7 +275,11 @@ class _FakeMediaServer implements MediaServer {
           ConversionReason.subtitle,
       },
       sessionId: session,
-      sourceId: 'source-${item.id}',
+      sourceId:
+          versions.where((version) => version.id == sourceId).firstOrNull?.id ??
+          versions.firstOrNull?.id ??
+          'source-${item.id}',
+      versions: versions,
       length: item.length,
       audio: converts
           ? [

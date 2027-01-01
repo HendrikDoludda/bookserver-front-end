@@ -31,7 +31,7 @@ class _InfoPanelState extends State<InfoPanel> {
     builder: (context, _) {
       final player = widget.player;
       final playback = player.playback;
-      final file = player.details.file;
+      final file = player.file;
       return ListView(
         shrinkWrap: true,
         children: [
@@ -84,9 +84,7 @@ class _InfoPanelState extends State<InfoPanel> {
               ].join(' '),
             ),
             ?_row(context.t('player.info_bitrate'), switch (file.bitrate) {
-              final bitrate? => context.t('player.bitrate_mbps', {
-                'mbps': context.number((bitrate / 100000).round() / 10),
-              }),
+              final bitrate? => bitrateText(context, bitrate),
               null => null,
             }),
           ],

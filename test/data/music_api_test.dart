@@ -61,18 +61,24 @@ void main() {
     expect(request.headers['authorization'], 'Bearer session-1');
   }
 
-  test('music, photo and reports libraries are of their own modules, every other of books', () {
+  test('music, photo, reports and video libraries are of their own modules, every other of books', () {
     expect(LibraryType.fromServer('music'), LibraryType.music);
     expect(LibraryType.music.module, 'music');
     expect(LibraryType.fromServer('photos'), LibraryType.photos);
     expect(LibraryType.photos.module, 'photos');
     expect(LibraryType.fromServer('reports'), LibraryType.reports);
     expect(LibraryType.reports.module, 'reports');
+    for (final type in [LibraryType.movies, LibraryType.shows]) {
+      expect(LibraryType.fromServer(type.name), type);
+      expect(type.module, 'video');
+    }
     for (final type in LibraryType.values.where(
       (t) => !{
         LibraryType.music,
         LibraryType.photos,
         LibraryType.reports,
+        LibraryType.movies,
+        LibraryType.shows,
       }.contains(t),
     )) {
       expect(type.module, 'books', reason: '$type');

@@ -360,7 +360,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
                 for (final season in seasons)
                   DropdownMenuEntry(
                     value: season,
-                    label: season.title,
+                    label: mediaTitle(context, season),
                     trailingIcon: switch (_seasonCount(context, season)) {
                       final count? => Text(count),
                       null => null,
@@ -438,12 +438,12 @@ class _MediaShowScreenState extends State<MediaShowScreen>
 /// An episode's title as its row and its screen show it: its number in the season first, where it
 /// has one.
 String episodeTitle(BuildContext context, MediaItem episode) =>
-    switch (episode.number) {
-      final number? => context.t('media.episode_title', {
+    switch ((episode.number, episode.title)) {
+      (_, '') || (null, _) => mediaTitle(context, episode),
+      (final number?, final title) => context.t('media.episode_title', {
         'number': number,
-        'title': episode.title,
+        'title': title,
       }),
-      null => episode.title,
     };
 
 /// An episode in its season's list: its picture with how far the user watched it, its number and

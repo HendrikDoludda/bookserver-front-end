@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 
 import '../../support/fake_media_servers.dart';
 import '../../support/fake_server.dart';
+import '../../support/media_fixtures.dart';
 import '../../support/media_sign_in_server.dart';
 import '../../support/memory_media_server_store.dart';
 import '../../support/screens.dart';
@@ -808,7 +809,7 @@ void main() {
         );
       }
       expect(adapters.calls, hasLength(1));
-      expect(media.recordOf('a')?.token, 'token-2');
+      expect((media.recordOf('a') as MediaServerRecord?)?.token, 'token-2');
       expect(media.recordOf('z'), isNull);
     });
 
@@ -854,7 +855,7 @@ void main() {
       await expectLater(refused, throwsA(isA<MediaServerSignedOut>()));
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(media.recordOf('b')?.token, 'new-b');
+      expect((media.recordOf('b') as MediaServerRecord?)?.token, 'new-b');
       expect(
         adapters.signedOut,
         ['old', 'old-b'],
@@ -883,6 +884,78 @@ void main() {
         expect(identical(after, media.serverOf(media.servers.single)), isTrue);
       },
     );
+  });
+
+  group('the book server itself', () {
+    test(
+      'answers as soon as someone is signed in, whoever the account is',
+      () async {
+        final answer = Completer<http.Response>();
+        final (session, _, media) = await start(
+          serverFor(
+            answer: (request) async => switch (request.url.path) {
+              '/api/v1/account' => await answer.future,
+              '/api/v1/video/continue_watching' => jsonAnswer(
+                mediaFixture('book_server', 'continue_watching'),
+              ),
+              _ => null,
+            },
+          ),
+        );
+        final own = media.bookServer!;
+
+        expect(media.ready, isFalse, reason: 'the account is not known yet');
+        expect(own.name, 'books.example.ts.net');
+        expect((own.signedIn, own.serverId), (true, 'bookserver'));
+        expect(media.recordOf(own.id), own);
+        expect(
+          media.serverOf(own),
+          same(media.serverOf(media.bookServer!)),
+          reason: 'one adapter, however often it is asked for',
+        );
+        final items = await media.ask(
+          own.id,
+          (server) => server.continueWatching(),
+        );
+        expect([for (final item in items) item.title], ['Heat', '']);
+
+        answer.complete(accountAnswer(3));
+        await session.logOut();
+        expect(media.bookServer, isNull);
+        expect(media.recordOf(own.id), isNull);
+        await expectLater(
+          media.ask(own.id, (server) => server.continueWatching()),
+          throwsA(isA<MediaServerSignedOut>()),
+        );
+      },
+    );
+
+    test('is none of the added servers: not counted, stored, changed or signed out', () async {
+      final adapters = FakeMediaServers();
+      final store = MemoryMediaServerStore(storedFor(3, [mediaRecord('a')]));
+      final (_, _, media) = await start(
+        serverFor(),
+        store: store,
+        adapters: adapters,
+      );
+      await until(() => media.ready, 'the account');
+      final own = media.bookServer!;
+
+      expect(idsOf(media.servers), ['a']);
+      expect(await media.countOn(testOrigin), 1);
+
+      await media.signOut(own.id);
+      await media.remove(own.id);
+      await media.loadLibraries(id: own.id);
+      expect(idsOf(media.servers), ['a']);
+      expect(media.recordOf(own.id), own);
+      expect(idsOf(store.stored!.records), ['a']);
+
+      await media.signOutAll();
+      expect(store.stored, isNull);
+      expect(adapters.signedOut, ['token-1'], reason: 'the added one alone');
+      expect(media.recordOf(own.id), own);
+    });
   });
 }
 

@@ -17,6 +17,7 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/downloads_screen.dart';
 import 'package:bookserver/ui/library_menu.dart';
 import 'package:bookserver/ui/list_screen.dart';
+import 'package:bookserver/ui/media/continue_watching.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
@@ -41,8 +42,9 @@ import 'package:material_ui/material_ui.dart';
 /// of — then the server's libraries, each showing how much of it the user has read, and a search
 /// across them. A long press on a library offers the user's reading mode for its series, and an
 /// admin to edit it. When the libraries don't load, the books downloaded to the device and the
-/// reports kept on it stay in reach, under why and Reload. The account's media servers follow, a section each, whatever
-/// became of the book server's libraries.
+/// reports kept on it stay in reach, under why and Reload. With libraries of movies or shows, what
+/// the user goes on watching of them comes first. The account's media servers follow, a section
+/// each, whatever became of the book server's libraries.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -74,6 +76,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The libraries the book server last gave, for the sidebar of a media server's library.
   var _bookLibraries = const <Library>[];
+
+  /// The book server's own libraries of movies and shows, anew with each load: Continue watching
+  /// loads again with them.
+  var _ownVideo = const MediaLibraries();
 
   @override
   void didChangeDependencies() {
@@ -193,7 +199,6 @@ class _HomeScreenState extends State<HomeScreen> {
   ) => ListenableBuilder(
     listenable: widget.mediaServers,
     builder: (context, _) {
-      final withMedia = widget.mediaServers.servers.isNotEmpty;
       final libraries = [
         for (final library in all)
           if (ReportsScope.opens(context, library)) library,
@@ -203,13 +208,27 @@ class _HomeScreenState extends State<HomeScreen> {
           : Shortcut.shownIn(context).length + libraries.length;
       Widget card(BuildContext context, int index) =>
           _card(context, libraries, index);
-      if (!withMedia) {
+      final ownServer = (_ownVideo.libraries ?? const []).isEmpty
+          ? null
+          : widget.mediaServers.bookServer;
+      if (ownServer == null && widget.mediaServers.servers.isEmpty) {
         return count == 0
             ? Notice(text: context.t('home.empty'))
             : CoverGrid(itemCount: count, withDetail: true, itemBuilder: card);
       }
       final padding = coverPagePadding(context);
-      return _withMediaSections(context, [
+      return _withMediaSections(context, ownVideo: ownServer != null, [
+        if (ownServer != null)
+          SliverPadding(
+            // The row brings its own room, and takes none while it is empty.
+            padding: padding.copyWith(top: 0, bottom: 0),
+            sliver: SliverToBoxAdapter(
+              child: ContinueWatching(
+                place: _placeOf(ownServer),
+                libraries: _ownVideo,
+              ),
+            ),
+          ),
         if (libraries.isEmpty)
           SliverPadding(
             padding: padding.copyWith(bottom: 0),
@@ -309,6 +328,13 @@ class _HomeScreenState extends State<HomeScreen> {
             libraries: libraries,
           ),
         );
+      case LibraryType.movies || LibraryType.shows:
+        final own = MediaPlace.libraryOf(library);
+        return _iconCard(context, library, mediaLibraryIcon(own.kind), () {
+          // Signed in, as Home is, the book server has its entry.
+          final server = widget.mediaServers.bookServer!;
+          return _mediaLibrary(server, own);
+        });
       default:
     }
     final read = finishedShare(library.finishedCount, library.bookCount);
@@ -349,7 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The card of a music, a photo or a reports [library], opening [screen]: the server keeps no
+  /// The card of a music, a photo, a reports or a video [library], opening [screen]: the server keeps no
   /// cover for one, and it has no series to count.
   Widget _iconCard(
     BuildContext context,
@@ -375,44 +401,49 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   /// [book], the book server's part of the page, then the media servers' sections.
-  Widget _withMediaSections(BuildContext context, List<Widget> book) =>
-      CustomScrollView(
-        slivers: [
-          ...book,
-          MediaSections(
-            session: widget.session,
-            mediaServers: widget.mediaServers,
-            onOpen: _openMedia,
-            placeOf: (record) => MediaPlace(
-              session: widget.session,
-              catalogs: widget.catalogs,
-              account: widget.account,
-              downloads: widget.downloads,
-              audiobooks: widget.audiobooks,
-              mediaServers: widget.mediaServers,
-              record: record,
-              libraries: _bookLibraries,
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(height: coverPagePadding(context).bottom),
-          ),
-        ],
-      );
-
-  void _openMedia(MediaServerRecord record, MediaLibrary library) => _open(
-    MediaLibraryScreen(
-      session: widget.session,
-      catalogs: widget.catalogs,
-      account: widget.account,
-      downloads: widget.downloads,
-      audiobooks: widget.audiobooks,
-      mediaServers: widget.mediaServers,
-      record: record,
-      library: library,
-      libraries: _bookLibraries,
-    ),
+  Widget _withMediaSections(
+    BuildContext context,
+    List<Widget> book, {
+    bool ownVideo = false,
+  }) => CustomScrollView(
+    slivers: [
+      ...book,
+      MediaSections(
+        session: widget.session,
+        mediaServers: widget.mediaServers,
+        ownVideo: ownVideo,
+        onOpen: (record, library) => _open(_mediaLibrary(record, library)),
+        placeOf: _placeOf,
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(height: coverPagePadding(context).bottom),
+      ),
+    ],
   );
+
+  MediaPlace _placeOf(MediaServerEntry server) => MediaPlace(
+    session: widget.session,
+    catalogs: widget.catalogs,
+    account: widget.account,
+    downloads: widget.downloads,
+    audiobooks: widget.audiobooks,
+    mediaServers: widget.mediaServers,
+    record: server,
+    libraries: _bookLibraries,
+  );
+
+  Widget _mediaLibrary(MediaServerEntry server, MediaLibrary library) =>
+      MediaLibraryScreen(
+        session: widget.session,
+        catalogs: widget.catalogs,
+        account: widget.account,
+        downloads: widget.downloads,
+        audiobooks: widget.audiobooks,
+        mediaServers: widget.mediaServers,
+        record: server,
+        library: library,
+        libraries: _bookLibraries,
+      );
 
   void _open(Widget screen) =>
       Navigator.of(context)
@@ -435,6 +466,12 @@ class _HomeScreenState extends State<HomeScreen> {
           (api, sessionToken) => BrowseApi(api).libraries(sessionToken),
         );
         _bookLibraries = libraries;
+        _ownVideo = MediaLibraries(
+          libraries: [
+            for (final library in libraries)
+              if (library.type.module == 'video') MediaPlace.libraryOf(library),
+          ],
+        );
         unawaited(widget.downloads.sendWaiting());
         unawaited(timeLog?.send());
         // Switched off, reports' libraries are missing for everyone, and come back.

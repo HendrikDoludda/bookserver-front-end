@@ -85,12 +85,13 @@ Future<void> showBookOptions(
 );
 
 /// Shows the sort and filter sheet of a media library's movies or shows: the orders a library of
-/// [kind] offers, [listing]'s order, its direction and its filters at once, the library's genres to
+/// [kind] offers — the rating only where the server [hasRatings] — [listing]'s order, its direction and its filters at once, the library's genres to
 /// keep to once [loadGenres] has them. Each choice goes to [onListing] as it is made; a new order
 /// runs the way it starts.
 Future<void> showMediaOptions(
   BuildContext context, {
   required MediaLibraryKind kind,
+  required bool hasRatings,
   required MediaListing listing,
   required Future<List<MediaGenre>> Function() loadGenres,
   required ValueChanged<MediaListing> onListing,
@@ -99,6 +100,7 @@ Future<void> showMediaOptions(
   showDragHandle: true,
   builder: (_) => _MediaOptions(
     kind: kind,
+    hasRatings: hasRatings,
     listing: listing,
     loadGenres: loadGenres,
     onListing: onListing,
@@ -417,12 +419,14 @@ class _BookOptionsState extends State<_BookOptions> {
 class _MediaOptions extends StatefulWidget {
   const _MediaOptions({
     required this.kind,
+    required this.hasRatings,
     required this.listing,
     required this.loadGenres,
     required this.onListing,
   });
 
   final MediaLibraryKind kind;
+  final bool hasRatings;
   final MediaListing listing;
   final Future<List<MediaGenre>> Function() loadGenres;
   final ValueChanged<MediaListing> onListing;
@@ -487,7 +491,10 @@ class _MediaOptionsState extends State<_MediaOptions> {
         _Ordering(
           orders: _Choices<MediaOrder>(
             titleKey: 'browse.sort_by',
-            values: MediaOrder.offeredFor(widget.kind),
+            values: MediaOrder.offeredFor(
+              widget.kind,
+              hasRatings: widget.hasRatings,
+            ),
             labelOf: (order) => context.t(switch (order) {
               MediaOrder.name => 'browse.sort_name',
               MediaOrder.year => 'browse.sort_year',

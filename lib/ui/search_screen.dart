@@ -4,9 +4,11 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/audiobook_player.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/downloads.dart';
+import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/video_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/book_menu.dart';
@@ -17,6 +19,8 @@ import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/media/media_item_grid.dart';
+import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/music/album_card.dart';
 import 'package:bookserver/ui/music/album_cover.dart';
@@ -42,9 +46,11 @@ const _pause = Duration(milliseconds: 300);
 
 /// A search across the server's libraries: what the field holds is searched once typing pauses,
 /// and the series and the books it finds show in sections of their own, then the artists, albums
-/// and tracks — each module's while it is switched on. A series opens in the first of its
+/// and tracks, and the book server's own movies, shows and episodes — each module's while it is
+/// switched on. A series opens in the first of its
 /// libraries the app knows, a book in its reader, an artist or an album its screen, and a track
-/// plays; the results load again when a series or a book closes. An answer that comes after a
+/// plays; a movie, a show or an episode opens its page. The results load again when a series, a
+/// book or a video closes. An answer that comes after a
 /// newer search started is dropped.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
@@ -87,6 +93,9 @@ class _SearchScreenState extends State<SearchScreen> {
   /// Music's part of it, while music is switched on.
   MusicSearchResults? _music;
 
+  /// Video's part of it, while video is switched on.
+  VideoSearchResults? _video;
+
   /// What the latest search failed with, as a catalog key.
   String? _errorKey;
 
@@ -113,6 +122,7 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() {
         _results = null;
         _music = null;
+        _video = null;
         _errorKey = null;
         _busy = false;
       });
@@ -122,7 +132,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final modules = ModulesScope.read(context);
     final session = widget.session;
     try {
-      final (results, music) = await (
+      final (results, music, video) = await (
         modules.isOn('books')
             ? session.authorized(
                 (api, token) => BrowseApi(api).search(query, token),
@@ -133,17 +143,27 @@ class _SearchScreenState extends State<SearchScreen> {
                 (api, token) => MusicApi(api).search(query, token),
               )
             : Future<MusicSearchResults?>.value(),
+        modules.isOn('video')
+            ? session.authorized<VideoSearchResults?>(
+                (api, token) => VideoApi(api).search(query, token),
+              )
+            : Future<VideoSearchResults?>.value(),
       ).wait;
       if (mounted && search == _searches) {
         setState(() {
           _results = results;
           _music = music;
+          _video = video;
           _errorKey = null;
           _busy = false;
         });
       }
-    } on ParallelWaitError<Object?, (AsyncError?, AsyncError?)> catch (failed) {
-      final error = failed.errors.$1?.error ?? failed.errors.$2?.error;
+    } on ParallelWaitError<
+      Object?,
+      (AsyncError?, AsyncError?, AsyncError?)
+    > catch (failed) {
+      final (books, music, video) = failed.errors;
+      final error = (books ?? music ?? video)?.error;
       if (mounted && search == _searches) {
         setState(() {
           _errorKey = switch (error) {
@@ -271,17 +291,73 @@ class _SearchScreenState extends State<SearchScreen> {
     ];
   }
 
+  List<CoverSection> _videoSections(
+    BuildContext context,
+    VideoSearchResults video,
+  ) {
+    final bookServer = widget.mediaServers.bookServer;
+    if (bookServer == null) {
+      return const [];
+    }
+    final place = MediaPlace(
+      session: widget.session,
+      catalogs: widget.catalogs,
+      account: widget.account,
+      downloads: widget.downloads,
+      audiobooks: widget.audiobooks,
+      mediaServers: widget.mediaServers,
+      record: bookServer,
+    );
+    CoverSection section(
+      String titleKey,
+      List<MediaItem> items, {
+      double aspectRatio = Covers.aspectRatio,
+    }) => CoverSection(
+      title: context.t(titleKey),
+      itemCount: items.length,
+      withDetail: true,
+      aspectRatio: aspectRatio,
+      itemBuilder: (_, index) => mediaPageCard(
+        this.context,
+        place,
+        items[index],
+        onChanged: _searchAgain,
+      ),
+    );
+    return [
+      section('media.search_movies', video.movies),
+      section('media.search_shows', video.shows),
+      section(
+        'media.episodes',
+        video.episodes,
+        aspectRatio: Covers.videoAspectRatio,
+      ),
+    ];
+  }
+
+  /// What the field's hint names: what the first module switched on searches.
+  String _fieldKey(BuildContext context) {
+    final modules = ModulesScope.of(context);
+    return modules.isOn('books')
+        ? 'browse.search_field'
+        : modules.isOn('music')
+        ? 'music.search'
+        : 'media.search_field';
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final errorKey = _errorKey;
     final results = _results;
     final music = _music;
+    final video = _video;
     final nothing =
         results != null &&
         results.series.isEmpty &&
         results.books.isEmpty &&
-        (music?.isEmpty ?? true);
+        (music?.isEmpty ?? true) &&
+        (video?.isEmpty ?? true);
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -290,11 +366,7 @@ class _SearchScreenState extends State<SearchScreen> {
           textInputAction: TextInputAction.search,
           inputFormatters: [LengthLimitingTextInputFormatter(_maxQueryChars)],
           decoration: InputDecoration(
-            hintText: context.t(
-              ModulesScope.of(context).isOn('books')
-                  ? 'browse.search_field'
-                  : 'music.search',
-            ),
+            hintText: context.t(_fieldKey(context)),
             border: InputBorder.none,
           ),
           onChanged: _typed,
@@ -409,6 +481,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   },
                 ),
                 if (music != null) ..._musicSections(context, music),
+                if (video != null) ..._videoSections(context, video),
               ],
             ),
           if (_busy)
