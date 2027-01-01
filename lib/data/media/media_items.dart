@@ -274,7 +274,7 @@ class MediaPerson {
 enum RatingKind { critic, audience }
 
 /// Where a rating comes from, as far as the server says.
-enum RatingSource { rottenTomatoes, imdb, tmdb }
+enum RatingSource { rottenTomatoes, imdb, tmdb, tvmaze }
 
 @immutable
 class MediaRating {
@@ -380,6 +380,7 @@ class MediaDetails {
     this.chapters = const [],
     this.file,
     this.source,
+    this.entryId,
     this.imdbId,
   });
 
@@ -418,6 +419,9 @@ class MediaDetails {
   /// The online source the details come from, by the book server's name for it, which the page has
   /// to credit; null from any other server.
   final String? source;
+
+  /// The item's number there, where the server says it.
+  final int? entryId;
 
   /// Its id on IMDb, such as tt0113277.
   final String? imdbId;

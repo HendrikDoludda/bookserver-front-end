@@ -103,6 +103,7 @@ class VideoDetails {
 class VideoAbout {
   const VideoAbout({
     required this.source,
+    this.entryId,
     this.overview,
     this.tagline,
     this.contentRating,
@@ -115,6 +116,9 @@ class VideoAbout {
   });
 
   final String source;
+
+  /// The title's number there; null for an episode.
+  final int? entryId;
   final String? overview;
   final String? tagline;
   final String? contentRating;
@@ -128,11 +132,12 @@ class VideoAbout {
   final List<MediaPerson> people;
 }
 
-/// An entry of the online source that may be a movie's or a show's.
+/// An entry of the online source [source] that may be a movie's or a show's.
 @immutable
 class VideoCandidate {
   const VideoCandidate({
-    required this.tmdbId,
+    required this.source,
+    required this.entryId,
     required this.title,
     this.originalTitle,
     this.year,
@@ -140,7 +145,10 @@ class VideoCandidate {
     this.posterUrl,
   });
 
-  final int tmdbId;
+  final String source;
+
+  /// Its number there.
+  final int entryId;
   final String title;
   final String? originalTitle;
   final int? year;
@@ -159,7 +167,26 @@ class VideoCandidates {
   final List<VideoCandidate> candidates;
 }
 
-/// A movie or a show that is matched to no entry of the online source.
+/// How the details of movies and shows are looked up.
+@immutable
+class VideoDetailsSettings {
+  const VideoDetailsSettings({
+    required this.language,
+    required this.tvmaze,
+    required this.showsFrom,
+  });
+
+  /// What TMDB's details are fetched in, such as `de` or `pt-BR`.
+  final String language;
+
+  /// Whether TVmaze is asked for the shows TMDB has no certain entry for.
+  final bool tvmaze;
+
+  /// The sources that can be asked for a show now, in the order the server asks them.
+  final List<String> showsFrom;
+}
+
+/// A movie or a show that is matched to no entry of an online source.
 @immutable
 class UnmatchedVideo {
   const UnmatchedVideo({required this.item, required this.leftAlone});
@@ -463,17 +490,18 @@ class VideoApi {
     bearer: sessionToken,
   );
 
-  /// What the online source finds for the movie or the show [itemId]: for the title and the year
-  /// of its files, or for [query]'s words. For admins, as every call below.
+  /// What [source] finds for the movie or the show [itemId]: for the title and the year of its
+  /// files, or for [query]'s words. For admins, as every call below.
   Future<VideoCandidates> candidates(
     String sessionToken,
     String itemId, {
+    required String source,
     String? query,
   }) async {
     final json = await _client.getJson(
       Uri(
         path: '${_pathOf(itemId)}/metadata/candidates',
-        queryParameters: query == null ? null : {'query': query},
+        queryParameters: {'source': source, 'query': ?query},
       ).toString(),
       bearer: sessionToken,
     );
@@ -490,13 +518,16 @@ class VideoApi {
     };
   }
 
-  /// Matches the movie or the show [itemId] to the source's entry [tmdbId].
-  Future<void> chooseEntry(String sessionToken, String itemId, int tmdbId) =>
-      _client.putJson(
-        '${_pathOf(itemId)}/metadata_source',
-        body: {'tmdb_id': tmdbId},
-        bearer: sessionToken,
-      );
+  /// Matches the movie or the show [itemId] to [entry].
+  Future<void> chooseEntry(
+    String sessionToken,
+    String itemId,
+    VideoCandidate entry,
+  ) => _client.putJson(
+    '${_pathOf(itemId)}/metadata_source',
+    body: {'source': entry.source, 'entry_id': entry.entryId},
+    bearer: sessionToken,
+  );
 
   /// Forgets all the source said of the movie or the show [itemId]; no pass looks it up again.
   Future<void> forgetEntry(String sessionToken, String itemId) => _client
@@ -515,7 +546,7 @@ class VideoApi {
   }
 
   /// Starts a pass that looks up every title without current details. Refused with
-  /// `provider_key_missing` without a key and `metadata_scan_in_progress` while one runs.
+  /// `provider_key_missing` while no source can be asked and `metadata_scan_in_progress` while one runs.
   Future<OnlinePassStatus> startPass(String sessionToken) async =>
       OnlinePassStatus.fromJson(
         await _client.postJson('$_root/metadata/scan', bearer: sessionToken),
@@ -532,19 +563,21 @@ class VideoApi {
         counted: 'titles',
       );
 
-  /// The language the details are fetched in, such as `de` or `pt-BR`.
-  Future<String> detailsLanguage(String sessionToken) async => _language(
-    await _client.getJson('$_root/metadata/settings', bearer: sessionToken),
-  );
+  Future<VideoDetailsSettings> detailsSettings(String sessionToken) async =>
+      _detailsSettings(
+        await _client.getJson('$_root/metadata/settings', bearer: sessionToken),
+      );
 
-  /// Has the details fetched in [language] from now on, those already here again.
-  Future<String> setDetailsLanguage(
-    String sessionToken,
-    String language,
-  ) async => _language(
+  /// Has TMDB's details fetched in [language] from now on, those already here again, and TVmaze
+  /// asked or not; either starts a pass.
+  Future<VideoDetailsSettings> setDetailsSettings(
+    String sessionToken, {
+    required String language,
+    required bool tvmaze,
+  }) async => _detailsSettings(
     await _client.putJson(
       '$_root/metadata/settings',
-      body: {'language': language},
+      body: {'language': language, 'tvmaze': tvmaze},
       bearer: sessionToken,
     ),
   );
@@ -587,8 +620,17 @@ class VideoApi {
   Future<void> endConversion(String sessionToken, String id) =>
       _client.deleteJson('$_root/conversions/$id', bearer: sessionToken);
 
-  static String _language(Object? json) => switch (json) {
-    {'language': final String language} => language,
+  static VideoDetailsSettings _detailsSettings(Object? json) => switch (json) {
+    {
+      'language': final String language,
+      'tvmaze': final bool tvmaze,
+      'shows_from': final List<Object?> showsFrom,
+    } =>
+      VideoDetailsSettings(
+        language: language,
+        tvmaze: tvmaze,
+        showsFrom: [for (final source in showsFrom) '$source'],
+      ),
     _ => throw const FormatException('Not the metadata settings.'),
   };
 
@@ -809,10 +851,11 @@ VideoDetails _details(String itemId, Object? json) => VideoDetails(
 DateTime? _day(String? day) =>
     day == null ? null : DateTime.tryParse('${day}T00:00:00Z');
 
-/// A movie's and a show's details have every field, an episode's only the first two.
+/// A movie's and a show's details have every field, an episode's only its source and overview.
 VideoAbout _about(Map<String, Object?> json) => switch (json) {
   {
     'source': final String source,
+    'entry_id': final int entryId,
     'overview': final String? overview,
     'tagline': final String? tagline,
     'content_rating': final String? contentRating,
@@ -825,6 +868,7 @@ VideoAbout _about(Map<String, Object?> json) => switch (json) {
   } =>
     VideoAbout(
       source: source,
+      entryId: entryId,
       overview: overview,
       tagline: tagline,
       contentRating: contentRating,
@@ -865,7 +909,8 @@ MediaPerson _person(Object? json) => switch (json) {
 
 VideoCandidate _candidate(Object? json) => switch (json) {
   {
-    'tmdb_id': final int tmdbId,
+    'source': final String source,
+    'entry_id': final int entryId,
     'title': final String title,
     'original_title': final String? originalTitle,
     'year': final int? year,
@@ -873,7 +918,8 @@ VideoCandidate _candidate(Object? json) => switch (json) {
     'poster_url': final String? posterUrl,
   } =>
     VideoCandidate(
-      tmdbId: tmdbId,
+      source: source,
+      entryId: entryId,
       title: title,
       originalTitle: originalTitle,
       year: year,

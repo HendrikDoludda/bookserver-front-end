@@ -118,7 +118,7 @@ class BookServerVideo implements MediaServer {
           MediaRating(
             kind: RatingKind.audience,
             score: score,
-            source: RatingSource.tmdb,
+            source: RatingSource.values.asNameMap()[about?.source],
           ),
       ],
       premiered: found.premiered,
@@ -126,6 +126,7 @@ class BookServerVideo implements MediaServer {
       status: about?.status,
       people: about?.people ?? const [],
       source: about?.source,
+      entryId: about?.entryId,
       imdbId: about?.imdbId,
       chapters: file?.chapters ?? const [],
       file: file == null ? null : _describe(file),

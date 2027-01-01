@@ -220,6 +220,12 @@ class ManageServer {
   /// The language of the movies' and shows' details; setting another changes it.
   var videoLanguage = 'en';
 
+  /// Whether the admin switched TVmaze on.
+  var asksTvMaze = false;
+
+  /// Why other settings for the details of videos are refused; null while they aren't.
+  String? videoSettingsRefusal;
+
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
 
@@ -366,7 +372,11 @@ class ManageServer {
       ),
       ('GET', ['metadata', 'providers']) => jsonAnswer([
         for (final one in providers)
-          if (modules[one['name'] == 'tmdb' ? 'video' : 'books'] == true) one,
+          if (modules[const {'tmdb', 'tvmaze'}.contains(one['name'])
+                  ? 'video'
+                  : 'books'] ==
+              true)
+            one,
       ]),
       ('GET', ['video', 'conversion_settings']) => jsonAnswer(
         conversionSettings,
@@ -382,12 +392,17 @@ class ManageServer {
       }(),
       ('GET', ['video', 'metadata', 'scan', 'status']) => jsonAnswer(videoPass),
       ('POST', ['video', 'metadata', 'scan']) => _startVideoPass(),
-      ('GET', ['video', 'metadata', 'settings']) => jsonAnswer({
-        'language': videoLanguage,
-      }),
-      ('PUT', ['video', 'metadata', 'settings']) => jsonAnswer({
-        'language': videoLanguage = body['language']! as String,
-      }),
+      ('GET', ['video', 'metadata', 'settings']) => jsonAnswer(
+        _videoSettings(),
+      ),
+      ('PUT', ['video', 'metadata', 'settings']) => () {
+        if (videoSettingsRefusal case final key?) {
+          return jsonAnswer({'error': key}, 500);
+        }
+        videoLanguage = body['language']! as String;
+        asksTvMaze = body['tvmaze'] as bool? ?? asksTvMaze;
+        return jsonAnswer(_videoSettings());
+      }(),
       ('GET', ['video', 'metadata', 'unmatched']) => jsonAnswer(
         unmatchedVideos,
       ),
@@ -569,8 +584,17 @@ class ManageServer {
     return jsonAnswer(albumPass, 202);
   }
 
+  Map<String, Object?> _videoSettings() => {
+    'language': videoLanguage,
+    'tvmaze': asksTvMaze,
+    'shows_from': [
+      if (_keyed('tmdb')?['key_set'] == true) 'tmdb',
+      if (asksTvMaze) 'tvmaze',
+    ],
+  };
+
   http.Response _startVideoPass() {
-    if (_keyed('tmdb')?['key_set'] != true) {
+    if ((_videoSettings()['shows_from']! as List<Object?>).isEmpty) {
       return jsonAnswer({'error': 'provider_key_missing'}, 409);
     }
     if (videoPass['current'] != null) {
@@ -1092,6 +1116,12 @@ const defaultProviders = [
     'name': 'tmdb',
     'library_types': ['movies', 'shows'],
     'needs_key': true,
+    'key_set': false,
+  },
+  {
+    'name': 'tvmaze',
+    'library_types': ['shows'],
+    'needs_key': false,
     'key_set': false,
   },
 ];

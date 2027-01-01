@@ -28,7 +28,7 @@ Map<String, Object?> playbackAnswer({
 
 /// Stands in for the book server's own video with the answers recorded from it: the movies Heat, in
 /// 4K and in 1080p, and Ronin, and the show Lost, whose second file holds its episodes 2 and 3. The
-/// user stopped Heat at 1:10 and goes on with episode 2. None has details from TMDB until [match]
+/// user stopped Heat at 1:10 and goes on with episode 2. None has details from a source until [match]
 /// — or an admin's choice of one of [candidates] — gives Heat and Lost theirs.
 class VideoServer {
   /// Each answer by its path; a test may put another in its place, or null for a 404.
@@ -71,8 +71,11 @@ class VideoServer {
   /// The converted streams ended.
   final stopped = <String>[];
 
-  /// What TMDB finds for a movie or a show, whatever it is searched for.
+  /// What the sources find for a movie or a show, whatever it is searched for.
   var candidates = <Object?>[];
+
+  /// The sources that can be asked for a show.
+  var showsFrom = ['tmdb'];
 
   static const _video = '/api/v1/video';
 
@@ -142,7 +145,19 @@ class VideoServer {
     if (path.endsWith('/metadata/candidates')) {
       return jsonAnswer({
         'query': request.url.queryParameters['query'] ?? 'Heat',
-        'candidates': candidates,
+        'candidates': [
+          for (final one in candidates)
+            if ((one! as Map<String, Object?>)['source'] ==
+                request.url.queryParameters['source'])
+              one,
+        ],
+      });
+    }
+    if (path == '$_video/metadata/settings') {
+      return jsonAnswer({
+        'language': 'de',
+        'tvmaze': showsFrom.contains('tvmaze'),
+        'shows_from': showsFrom,
       });
     }
     if (path.endsWith('/metadata_source')) {

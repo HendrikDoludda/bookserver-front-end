@@ -6,7 +6,7 @@ import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/video_candidates_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The movies and shows no entry of TMDB was found for, or whose details an admin forgot: a tap
+/// The movies and shows no online entry was found for, or whose details an admin forgot: a tap
 /// looks for one.
 class UnmatchedVideosScreen extends StatefulWidget {
   const UnmatchedVideosScreen({super.key, required this.session});

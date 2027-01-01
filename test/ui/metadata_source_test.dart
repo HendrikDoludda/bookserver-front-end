@@ -20,6 +20,7 @@ void main() {
     WidgetTester tester,
     String provider,
     List<Uri> opened, {
+    int? entryId,
     String? imdbId,
   }) => pumpScreen(
     tester,
@@ -27,6 +28,7 @@ void main() {
     screen: Scaffold(
       body: SourceCredit(
         provider: provider,
+        entryId: entryId,
         imdbId: imdbId,
         openLink: (link) async {
           opened.add(link);
@@ -97,6 +99,25 @@ void main() {
   );
 
   testWidgets(
+    "TVmaze's credit opens the show's page there, or its website without one, "
+    "and its licence, and has nothing of TMDB's",
+    (tester) async {
+      final opened = <Uri>[];
+      await credit(tester, 'tvmaze', opened, entryId: 123);
+      await tester.tap(find.text(detailsFrom('TVmaze')));
+      await tester.tap(find.text(english.text('browse.tvmaze_licence')));
+      expect(opened, [Uri.parse('https://www.tvmaze.com/shows/123'), licence]);
+      expect(find.text(english.text('browse.tmdb_notice')), findsNothing);
+      expect(find.byType(Image), findsNothing);
+
+      opened.clear();
+      await credit(tester, 'tvmaze', opened);
+      await tester.tap(find.text(detailsFrom('TVmaze')));
+      expect(opened, [Uri.parse('https://www.tvmaze.com')]);
+    },
+  );
+
+  testWidgets(
     'a source this app does not know is named as the server names it, and links nowhere',
     (tester) async {
       final opened = <Uri>[];
@@ -132,6 +153,7 @@ void main() {
       'metron',
       'openlibrary',
       'tmdb',
+      'tvmaze',
       'wikidata',
     ]) {
       expect(

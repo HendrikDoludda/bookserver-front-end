@@ -9,9 +9,10 @@ import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What TMDB finds for [item], a movie or a show: by the title and the year of its files at first,
-/// then by the words the admin types. Picking an entry asks, then matches the item to it, closes
-/// the screen with `true` and says what follows by itself.
+/// What an online source finds for [item], a movie or a show: by the title and the year of its
+/// files at first, then by the words the admin types. A movie is looked up at TMDB; for a show the
+/// admin chooses where the server can ask more than one. Picking an entry asks, then matches the
+/// item to it, closes the screen with `true` and says what follows by itself.
 class VideoCandidatesScreen extends StatefulWidget {
   const VideoCandidatesScreen({
     super.key,
@@ -29,6 +30,13 @@ class VideoCandidatesScreen extends StatefulWidget {
 class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
   final _query = TextEditingController();
 
+  /// The sources that can be asked for the item; null until the server said so for a show.
+  List<String>? _sources;
+  String? _chosen;
+
+  // With none to ask, TMDB's refusal says what is missing.
+  String get _source => _chosen ?? _sources?.firstOrNull ?? 'tmdb';
+
   /// What the server searched for by itself; the field starts with it.
   String? _ownQuery;
 
@@ -40,6 +48,9 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.item.kind == MediaItemKind.movie) {
+      _sources = const ['tmdb'];
+    }
     _search();
   }
 
@@ -50,13 +61,17 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
   }
 
   Future<void> _search() => _run(() async {
+    _sources ??= (await widget.session.authorized(
+      (api, token) => VideoApi(api).detailsSettings(token),
+    )).showsFrom;
     final typed = _query.text;
     // The server's own search takes the year of the files into account, which a typed title has
     // no place for.
     final query = typed.trim().isEmpty || typed == _ownQuery ? null : typed;
     final found = await widget.session.authorized(
       (api, token) =>
-          VideoApi(api).candidates(token, widget.item.id, query: query),
+          VideoApi(api)
+              .candidates(token, widget.item.id, source: _source, query: query),
     );
     if (mounted) {
       setState(() {
@@ -68,6 +83,13 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
       });
     }
   }, onFailure: () => _found = null);
+
+  void _ask(String source) {
+    // The entries of the one before would stand under the other's name.
+    _found = null;
+    _chosen = source;
+    _search();
+  }
 
   Future<void> _use(VideoCandidate candidate) async {
     final confirmed = await confirmDelete(
@@ -85,7 +107,7 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
     await _run(() async {
       await widget.session.authorized(
         (api, token) =>
-            VideoApi(api).chooseEntry(token, widget.item.id, candidate.tmdbId),
+            VideoApi(api).chooseEntry(token, widget.item.id, candidate),
       );
       messenger
         ..hideCurrentSnackBar()
@@ -137,6 +159,23 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(Spacing.medium),
                 children: [
+                  if (_sources case final sources? when sources.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Spacing.medium),
+                      child: SegmentedButton<String>(
+                        segments: [
+                          for (final source in sources)
+                            ButtonSegment(
+                              value: source,
+                              label: Text(sourceName(context, source)),
+                            ),
+                        ],
+                        selected: {_source},
+                        onSelectionChanged: _busy
+                            ? null
+                            : (chosen) => _ask(chosen.single),
+                      ),
+                    ),
                   TextField(
                     controller: _query,
                     enabled: !_busy,
@@ -170,7 +209,7 @@ class _VideoCandidatesScreenState extends State<VideoCandidatesScreen> {
                         onTap: _busy ? null : () => _use(candidate),
                       ),
                     const SizedBox(height: Spacing.medium),
-                    const SourceCredit(provider: 'tmdb'),
+                    SourceCredit(provider: _source),
                   ],
                 ],
               ),

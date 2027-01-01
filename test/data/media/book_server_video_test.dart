@@ -502,6 +502,29 @@ void main() {
       expect(details.file, isNotNull);
     });
 
+    test(
+      'of a show matched at TVmaze: its source and its number there',
+      () async {
+        final matched = recorded('show_matched')! as Map<String, Object?>;
+        final (video, _) = await videoOn({
+          '/api/v1/video/shows/1': {
+            ...matched,
+            'details': {
+              ...matched['details']! as Map<String, Object?>,
+              'source': 'tvmaze',
+              'entry_id': 123,
+              'tmdb_id': null,
+            },
+          },
+        });
+
+        final details = await video.details(lost);
+
+        expect((details.source, details.entryId), ('tvmaze', 123));
+        expect(details.ratings.single.source, RatingSource.tvmaze);
+      },
+    );
+
     test('of a matched show: its creator, its network and its end', () async {
       final (video, _) = await videoOn({
         '/api/v1/video/shows/1': recorded('show_matched'),
@@ -1241,6 +1264,8 @@ void main() {
       'query': 'Heat',
       'candidates': [
         {
+          'source': 'tmdb',
+          'entry_id': 949,
           'tmdb_id': 949,
           'title': 'Heat',
           'original_title': null,
@@ -1254,28 +1279,46 @@ void main() {
     test('a search for an entry, by itself and by words', () async {
       final own = await ask({
         'GET $candidates': found,
-      }, (api, token) => api.candidates(token, heat.id));
+      }, (api, token) => api.candidates(token, heat.id, source: 'tmdb'));
 
       expect(own.query, 'Heat');
       final one = own.candidates.single;
       expect(
-        (one.tmdbId, one.title, one.originalTitle, one.year, one.overview),
-        (949, 'Heat', null, 1995, 'Ein Meisterdieb.'),
+        (one.source, one.entryId, one.title, one.originalTitle, one.year),
+        ('tmdb', 949, 'Heat', null, 1995),
       );
+      expect(one.overview, 'Ein Meisterdieb.');
       expect(one.posterUrl, 'https://image.tmdb.org/t/p/w185/h.jpg');
-      expect(server.requests.last.url.queryParameters, isEmpty);
+      expect(server.requests.last.url.queryParameters, {'source': 'tmdb'});
 
-      await ask({
-        'GET $candidates': found,
-      }, (api, token) => api.candidates(token, heat.id, query: 'heat & co'));
-      expect(server.requests.last.url.queryParameters, {'query': 'heat & co'});
+      await ask(
+        {'GET $candidates': found},
+        (api, token) => api.candidates(
+          token,
+          heat.id,
+          source: 'tvmaze',
+          query: 'heat & co',
+        ),
+      );
+      expect(server.requests.last.url.queryParameters, {
+        'source': 'tvmaze',
+        'query': 'heat & co',
+      });
     });
 
     test('choosing and forgetting an entry', () async {
-      await ask({
-        'PUT /api/v1/video/shows/1/metadata_source': recorded('show_matched'),
-      }, (api, token) => api.chooseEntry(token, lost.id, 4607));
-      expect(jsonDecode(server.requests.last.body), {'tmdb_id': 4607});
+      await ask(
+        {'PUT /api/v1/video/shows/1/metadata_source': recorded('show_matched')},
+        (api, token) => api.chooseEntry(
+          token,
+          lost.id,
+          const VideoCandidate(source: 'tvmaze', entryId: 123, title: 'Lost'),
+        ),
+      );
+      expect(jsonDecode(server.requests.last.body), {
+        'source': 'tvmaze',
+        'entry_id': 123,
+      });
 
       await ask({
         'DELETE /api/v1/video/shows/1/metadata_source': recorded('show'),
@@ -1341,20 +1384,30 @@ void main() {
       expect(stopped.last!.failed, 3);
     });
 
-    test('the language of the details', () async {
-      expect(
-        await ask({
-          'GET /api/v1/video/metadata/settings': recorded('metadata_settings'),
-        }, (api, token) => api.detailsLanguage(token)),
-        'en',
+    test('the language of the details, and whether TVmaze is asked', () async {
+      final now = await ask({
+        'GET /api/v1/video/metadata/settings': recorded('metadata_settings'),
+      }, (api, token) => api.detailsSettings(token));
+      expect((now.language, now.tvmaze), ('en', false));
+      expect(now.showsFrom, ['tmdb']);
+
+      final changed = await ask(
+        {
+          'PUT /api/v1/video/metadata/settings': {
+            'language': 'de',
+            'tvmaze': true,
+            'shows_from': ['tmdb', 'tvmaze'],
+          },
+        },
+        (api, token) =>
+            api.setDetailsSettings(token, language: 'de', tvmaze: true),
       );
-      expect(
-        await ask({
-          'PUT /api/v1/video/metadata/settings': {'language': 'de'},
-        }, (api, token) => api.setDetailsLanguage(token, 'de')),
-        'de',
-      );
-      expect(jsonDecode(server.requests.last.body), {'language': 'de'});
+      expect((changed.language, changed.tvmaze), ('de', true));
+      expect(changed.showsFrom, ['tmdb', 'tvmaze']);
+      expect(jsonDecode(server.requests.last.body), {
+        'language': 'de',
+        'tvmaze': true,
+      });
     });
 
     test('an answer of another shape is a FormatException', () async {

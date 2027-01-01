@@ -3,7 +3,7 @@ import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The licence Wikipedia's text and Metron's data come under.
+/// The licence Wikipedia's text, Metron's data and TVmaze's come under.
 final _ccBySa = Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/');
 
 /// The licence MusicBrainz's genres come under.
@@ -26,6 +26,7 @@ String sourceName(BuildContext context, String name) {
     'musicbrainz' => 'browse.provider_musicbrainz',
     'openlibrary' => 'browse.provider_openlibrary',
     'tmdb' => 'browse.provider_tmdb',
+    'tvmaze' => 'browse.provider_tvmaze',
     'wikidata' => 'browse.provider_wikidata',
     _ => null,
   };
@@ -43,6 +44,7 @@ Uri? sourceSite(String name) => switch (name) {
   'musicbrainz' => Uri.parse('https://musicbrainz.org'),
   'openlibrary' => Uri.parse('https://openlibrary.org'),
   'tmdb' => Uri.parse('https://www.themoviedb.org'),
+  'tvmaze' => Uri.parse('https://www.tvmaze.com'),
   'wikidata' => Uri.parse('https://www.wikidata.org'),
   _ => null,
 };
@@ -56,19 +58,22 @@ Uri? sourceKeyPage(String name) => switch (name) {
   _ => null,
 };
 
-/// Where details came from, under them: "Details from {source}", opening the source's website; for
-/// Wikidata's, Metron's and MusicBrainz's the licence their texts come under, opening it; for
-/// TMDB's its logo and the notice its terms ask for; and [imdbId]'s page on IMDb, if given.
+/// Where details came from, under them: "Details from {source}", opening the source's website, or
+/// the page of the show [entryId] at TVmaze; for Wikidata's, Metron's, TVmaze's and MusicBrainz's
+/// the licence their data comes under, opening it; for TMDB's its logo and the notice its terms ask
+/// for; and [imdbId]'s page on IMDb, if given.
 class SourceCredit extends StatelessWidget {
   const SourceCredit({
     super.key,
     required this.provider,
+    this.entryId,
     this.imdbId,
     this.openLink = openExternally,
   });
 
   /// The server's name of the source.
   final String provider;
+  final int? entryId;
   final String? imdbId;
   final OpenLink openLink;
 
@@ -79,6 +84,7 @@ class SourceCredit extends StatelessWidget {
       'wikidata' => (key: 'browse.wikipedia_licence', link: _ccBySa),
       'metron' => (key: 'browse.metron_licence', link: _ccBySa),
       'musicbrainz' => (key: 'browse.musicbrainz_licence', link: _ccByNcSa),
+      'tvmaze' => (key: 'browse.tvmaze_licence', link: _ccBySa),
       _ => null,
     };
     return Column(
@@ -98,7 +104,13 @@ class SourceCredit extends StatelessWidget {
           text: context.t('browse.details_from', {
             'provider': sourceName(context, provider),
           }),
-          link: sourceSite(provider),
+          link: switch ((provider, entryId)) {
+            ('tvmaze', final entry?) => Uri.https(
+              'www.tvmaze.com',
+              '/shows/$entry',
+            ),
+            _ => sourceSite(provider),
+          },
           openLink: openLink,
         ),
         if (licence != null)

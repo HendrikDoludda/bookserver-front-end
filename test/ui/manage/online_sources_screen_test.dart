@@ -586,6 +586,11 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(
+          row('TVmaze'),
+          findsNothing,
+          reason: 'its switch stands under TMDB',
+        );
         expect(tmdbSays(english.text('manage.key_missing')), findsOneWidget);
         expect(tmdbSays(english.text('media.pass_idle')), findsNothing);
         expect(
@@ -692,12 +697,74 @@ void main() {
       await tap(tester, language);
       await tap(tester, find.text('Deutsch'));
       expect(server.changes, [
-        'PUT /api/v1/video/metadata/settings {"language":"de"}',
+        'PUT /api/v1/video/metadata/settings {"language":"de","tvmaze":false}',
       ]);
       expect(
         find.descendant(of: language, matching: find.textContaining('Deutsch')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('TVmaze is off until an admin switches it on, and then a pass '
+        'starts without a key', (tester) async {
+      final server = ManageServer(modules: videoAlone);
+      await openSources(tester, server);
+      SwitchListTile tvmaze() => tester.widget(
+        find.widgetWithText(
+          SwitchListTile,
+          english.text('media.tvmaze_switch'),
+        ),
+      );
+      expect(tvmaze().value, isFalse);
+      expect(find.text(english.text('media.tvmaze_help')), findsOneWidget);
+
+      await tap(tester, find.text(english.text('media.tvmaze_switch')));
+      expect(server.changes, [
+        'PUT /api/v1/video/metadata/settings {"language":"en","tvmaze":true}',
+      ]);
+      expect(tvmaze().value, isTrue);
+
+      await tap(tester, tile('media.fetch_details'));
+      expect(server.changes.last, 'POST /api/v1/video/metadata/scan');
+
+      await tap(tester, find.text(english.text('media.tvmaze_switch')));
+      expect(tvmaze().value, isFalse);
+      expect(
+        tester.widget<ListTile>(tile('media.fetch_details')).enabled,
+        isFalse,
+      );
+      // Ends the timer that asks how the pass goes.
+      server.videoPass = const {'current': null, 'last': null};
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('another language leaves TVmaze on', (tester) async {
+      final server = ManageServer(modules: videoAlone, providers: keySet)
+        ..asksTvMaze = true;
+      await openSources(tester, server);
+
+      await tap(tester, tile('media.details_language'));
+      await tap(tester, find.text('Deutsch'));
+
+      expect(server.changes, [
+        'PUT /api/v1/video/metadata/settings {"language":"de","tvmaze":true}',
+      ]);
+    });
+
+    testWidgets('a refused switch stays as it was and says why', (
+      tester,
+    ) async {
+      final server = ManageServer(modules: videoAlone)
+        ..videoSettingsRefusal = 'internal_error';
+      await openSources(tester, server);
+
+      await tap(tester, find.text(english.text('media.tvmaze_switch')));
+
+      expect(find.text(english.text('errors.internal_error')), findsOneWidget);
+      final tvmaze = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+      expect(tvmaze.value, isFalse);
+      expect(tvmaze.onChanged, isNotNull, reason: 'it can be tried again');
     });
 
     testWidgets('the titles without details: a tap finds one its entry, and it '
@@ -725,6 +792,8 @@ void main() {
         ],
         videoCandidates: [
           {
+            'source': 'tmdb',
+            'entry_id': 8195,
             'tmdb_id': 8195,
             'title': 'Ronin',
             'original_title': null,
@@ -748,7 +817,8 @@ void main() {
       await tap(tester, find.text(english.text('manage.use_metadata')));
 
       expect(server.changes, [
-        'PUT /api/v1/video/movies/2/metadata_source {"tmdb_id":8195}',
+        'PUT /api/v1/video/movies/2/metadata_source '
+            '{"source":"tmdb","entry_id":8195}',
       ]);
       expect(row('Ronin'), findsNothing);
       expect(

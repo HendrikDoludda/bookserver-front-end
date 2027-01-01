@@ -126,7 +126,11 @@ class MediaAbout extends StatelessWidget {
             for (final credit in credits) Text(credit),
             if (file != null) Text(file, style: subdued),
             if (details?.source case final source?)
-              SourceCredit(provider: source, imdbId: details?.imdbId),
+              SourceCredit(
+                provider: source,
+                entryId: details?.entryId,
+                imdbId: details?.imdbId,
+              ),
           ],
         ),
       ),

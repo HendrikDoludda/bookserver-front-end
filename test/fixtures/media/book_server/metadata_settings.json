@@ -1,3 +1,7 @@
 {
-  "language": "en"
+  "language": "en",
+  "tvmaze": false,
+  "shows_from": [
+    "tmdb"
+  ]
 }

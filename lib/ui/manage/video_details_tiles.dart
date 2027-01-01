@@ -14,60 +14,60 @@ const _offered = [
   ...['tr', 'uk', 'vi', 'zh'],
 ];
 
-/// What an admin sets about the details of movies and shows: the language they are fetched in —
-/// another one has the server fetch them all again — and the titles without any.
+/// What an admin sets about the details of movies and shows: the language TMDB's are fetched in —
+/// another one has the server fetch them all again —, whether shows are looked up at TVmaze too,
+/// and the titles without any.
 class VideoDetailsTiles extends StatefulWidget {
   const VideoDetailsTiles({
     super.key,
     required this.session,
-    required this.onLanguage,
+    required this.settings,
+    required this.onChanged,
   });
 
   final SessionController session;
+  final VideoDetailsSettings settings;
 
-  /// Runs once the server took another language, and with it starts a pass.
-  final VoidCallback onLanguage;
+  /// Runs once the server took other settings, and with them starts a pass.
+  final VoidCallback onChanged;
 
   @override
   State<VideoDetailsTiles> createState() => _VideoDetailsTilesState();
 }
 
 class _VideoDetailsTilesState extends State<VideoDetailsTiles> {
-  String? _language;
-  String? _errorKey;
   var _busy = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _ask((api, token) => api.detailsLanguage(token));
-  }
-
-  Future<bool> _ask(
-    Future<String> Function(VideoApi api, String token) call,
-  ) async {
+  Future<void> _change({String? language, bool? tvmaze}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final catalog = CatalogScope.of(context);
+    setState(() => _busy = true);
     try {
-      final language = await widget.session.authorized(
-        (api, token) => call(VideoApi(api), token),
+      await widget.session.authorized(
+        (api, token) => VideoApi(api).setDetailsSettings(
+          token,
+          language: language ?? widget.settings.language,
+          tvmaze: tvmaze ?? widget.settings.tvmaze,
+        ),
       );
       if (mounted) {
-        setState(() {
-          _language = language;
-          _errorKey = null;
-        });
+        widget.onChanged();
       }
-      return true;
     } on Exception catch (error) {
-      if (mounted) {
-        setState(
-          () => _errorKey = errorTextKey(error, CatalogScope.of(context)),
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
         );
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
       }
-      return false;
     }
   }
 
-  Future<void> _choose(String current) async {
+  Future<void> _chooseLanguage() async {
+    final current = widget.settings.language;
     final codes = {..._offered, current}.toList()
       ..sort((a, b) => languageName(a).compareTo(languageName(b)));
     final chosen = await showDialog<String>(
@@ -88,25 +88,14 @@ class _VideoDetailsTilesState extends State<VideoDetailsTiles> {
         ],
       ),
     );
-    if (chosen == null || chosen == current || !mounted) {
-      return;
-    }
-    setState(() => _busy = true);
-    final set = await _ask(
-      (api, token) => api.setDetailsLanguage(token, chosen),
-    );
-    if (mounted) {
-      setState(() => _busy = false);
-      if (set) {
-        widget.onLanguage();
-      }
+    if (chosen != null && chosen != current && mounted) {
+      await _change(language: chosen);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final language = _language;
-    final errorKey = _errorKey;
+    final settings = widget.settings;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -115,15 +104,19 @@ class _VideoDetailsTilesState extends State<VideoDetailsTiles> {
           title: Text(context.t('media.details_language')),
           subtitle: Text(
             [
-              if (errorKey != null)
-                context.t(errorKey)
-              else if (language != null)
-                languageName(language),
+              languageName(settings.language),
               context.t('media.details_language_help'),
             ].join('\n'),
           ),
-          enabled: language != null && !_busy,
-          onTap: language == null || _busy ? null : () => _choose(language),
+          enabled: !_busy,
+          onTap: _busy ? null : _chooseLanguage,
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.live_tv),
+          title: Text(context.t('media.tvmaze_switch')),
+          subtitle: Text(context.t('media.tvmaze_help')),
+          value: settings.tvmaze,
+          onChanged: _busy ? null : (on) => _change(tvmaze: on),
         ),
         ListTile(
           leading: const Icon(Icons.help_outline),

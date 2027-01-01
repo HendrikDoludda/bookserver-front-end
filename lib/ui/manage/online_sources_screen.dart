@@ -16,15 +16,17 @@ import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The server's name for the source of movies and shows.
+/// The server's names for the source of movies and shows, and for the one that helps out with
+/// shows.
 const _tmdb = 'tmdb';
+const _tvmaze = 'tvmaze';
 
 /// The contact the sources that ask for one are told, opening the screen that sets it, while books
 /// or music is on; then every online source of the modules that are on, with the library types it
 /// serves. One that answers only with the admin's own key says whether one is set, and opens the
 /// screen that sets or removes it. MusicBrainz and TMDB come last, each with how its pass over the
-/// albums or the movies and shows goes, and starting one; TMDB also with its language and the
-/// titles it has no entry for.
+/// albums or the movies and shows goes, and starting one; TMDB also with its language, the
+/// switch that has TVmaze asked too and the titles without an entry.
 class OnlineSourcesScreen extends StatefulWidget {
   const OnlineSourcesScreen({
     super.key,
@@ -58,10 +60,16 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
     return [
       if (books || music) ?await _loadContact(),
       for (final source in sources)
-        if (source.name != _tmdb) _SourceRow(source),
+        if (source.name != _tmdb && source.name != _tvmaze) _SourceRow(source),
       if (music) const _MusicBrainzRow(),
       for (final source in sources)
-        if (source.name == _tmdb) _TmdbRow(source),
+        if (source.name == _tmdb)
+          _TmdbRow(
+            source,
+            await widget.session.authorized(
+              (api, token) => VideoApi(api).detailsSettings(token),
+            ),
+          ),
     ];
   }
 
@@ -163,18 +171,19 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
     ),
   );
 
-  Widget _tmdbTiles(MetadataProvider source) => OnlinePassTiles(
-    texts: OnlinePassTexts.videos,
-    canRun: source.keySet,
-    load: () => widget.session.authorized(
-      (api, token) => VideoApi(api).passStatus(token),
-    ),
-    start: () => widget.session.authorized(
-      (api, token) => VideoApi(api).startPass(token),
-    ),
-    source: (context, statusLines) =>
-        _sourceTile(context, source, more: statusLines),
-  );
+  Widget _tmdbTiles(MetadataProvider source, VideoDetailsSettings settings) =>
+      OnlinePassTiles(
+        texts: OnlinePassTexts.videos,
+        canRun: source.keySet || settings.tvmaze,
+        load: () => widget.session.authorized(
+          (api, token) => VideoApi(api).passStatus(token),
+        ),
+        start: () => widget.session.authorized(
+          (api, token) => VideoApi(api).startPass(token),
+        ),
+        source: (context, statusLines) =>
+            _sourceTile(context, source, more: statusLines),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -194,12 +203,13 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
               ],
               _SourceRow(:final source) => [_sourceTile(context, source)],
               _MusicBrainzRow() => [const Divider(), _musicBrainzTiles()],
-              _TmdbRow(:final source) => [
+              _TmdbRow(:final source, :final settings) => [
                 const Divider(),
-                _tmdbTiles(source),
+                _tmdbTiles(source, settings),
                 VideoDetailsTiles(
                   session: widget.session,
-                  onLanguage: () => setState(() => _generation++),
+                  settings: settings,
+                  onChanged: () => setState(() => _generation++),
                 ),
               ],
             },
@@ -232,7 +242,8 @@ final class _MusicBrainzRow extends _Row {
 }
 
 final class _TmdbRow extends _Row {
-  const _TmdbRow(this.source);
+  const _TmdbRow(this.source, this.settings);
 
   final MetadataProvider source;
+  final VideoDetailsSettings settings;
 }

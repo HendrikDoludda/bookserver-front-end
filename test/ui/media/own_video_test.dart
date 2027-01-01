@@ -365,6 +365,8 @@ void main() {
 
   group('an admin', () {
     const heat = {
+      'source': 'tmdb',
+      'entry_id': 949,
       'tmdb_id': 949,
       'title': 'Heat – Der Coup',
       'original_title': 'Heat',
@@ -402,7 +404,9 @@ void main() {
 
         await tap(tester, find.text('Heat – Der Coup'));
         await tap(tester, text('manage.use_metadata'));
-        expect(video.changes, ['PUT movies/1 {"tmdb_id":949}']);
+        expect(video.changes, [
+          'PUT movies/1 {"source":"tmdb","entry_id":949}',
+        ]);
         expect(find.byType(VideoCandidatesScreen), findsNothing);
         expect(text('media.details_following'), findsOneWidget);
         expect(
@@ -442,12 +446,111 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Lost 2004');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(server.requests.last.url.queryParameters, {'query': 'Lost 2004'});
+      expect(server.requests.last.url.queryParameters, {
+        'source': 'tmdb',
+        'query': 'Lost 2004',
+      });
+      expect(
+        find.byType(SegmentedButton<String>),
+        findsNothing,
+        reason: 'only one source can be asked',
+      );
 
       refusal = 'provider_key_missing';
       await tap(tester, button('media.entry_search'));
       expect(text('errors.provider_key_missing'), findsOneWidget);
       expect(text('manage.metadata_empty'), findsNothing);
+    });
+
+    const lostAtTmdb = {
+      'source': 'tmdb',
+      'entry_id': 4607,
+      'tmdb_id': 4607,
+      'title': 'Lost (TMDB)',
+      'original_title': null,
+      'year': 2004,
+      'overview': null,
+      'poster_url': null,
+    };
+    const lostAtTvMaze = {
+      'source': 'tvmaze',
+      'entry_id': 123,
+      'tmdb_id': null,
+      'title': 'Lost (TVmaze)',
+      'original_title': null,
+      'year': 2004,
+      'overview': null,
+      'poster_url': null,
+    };
+
+    Future<void> findLost(WidgetTester tester) async {
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      await tap(tester, button('player.more'));
+      await tap(tester, text('media.find_details'));
+    }
+
+    testWidgets('chooses between the sources of a show', (tester) async {
+      video
+        ..candidates = [lostAtTmdb, lostAtTvMaze]
+        ..showsFrom = ['tmdb', 'tvmaze'];
+      await findLost(tester);
+      expect(find.text('Lost (TMDB)'), findsOneWidget);
+      expect(find.text('Lost (TVmaze)'), findsNothing);
+      expect(find.text(credit()), findsOneWidget);
+
+      await tap(tester, find.text('TVmaze'));
+      expect(server.requests.last.url.queryParameters, {'source': 'tvmaze'});
+      expect(find.text('Lost (TMDB)'), findsNothing);
+      expect(text('browse.tvmaze_licence'), findsOneWidget);
+      expect(text('browse.tmdb_notice'), findsNothing);
+
+      await tap(tester, find.text('Lost (TVmaze)'));
+      await tap(tester, text('manage.use_metadata'));
+      expect(video.changes, ['PUT shows/1 {"source":"tvmaze","entry_id":123}']);
+    });
+
+    testWidgets('keeps the words typed when asking the other source', (
+      tester,
+    ) async {
+      video.showsFrom = ['tmdb', 'tvmaze'];
+      await findLost(tester);
+      await tester.enterText(find.byType(TextField), 'Lost 2004');
+
+      await tap(tester, find.text('TVmaze'));
+
+      expect(server.requests.last.url.queryParameters, {
+        'source': 'tvmaze',
+        'query': 'Lost 2004',
+      });
+    });
+
+    testWidgets('finds a show at TVmaze alone without a TMDB key', (
+      tester,
+    ) async {
+      video
+        ..candidates = [lostAtTvMaze]
+        ..showsFrom = ['tvmaze'];
+      await findLost(tester);
+
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.text('Lost (TVmaze)'), findsOneWidget);
+    });
+
+    testWidgets('is offered TMDB alone for a movie', (tester) async {
+      video
+        ..candidates = [heat]
+        ..showsFrom = ['tvmaze'];
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Films'));
+      await tester.longPress(cardNamed('Heat'));
+      await tester.pumpAndSettle();
+      await tap(tester, text('media.find_details'));
+
+      expect(server.requests.last.url.queryParameters, {'source': 'tmdb'});
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(asked('/api/v1/video/metadata/settings'), 0);
     });
 
     testWidgets('has no such choice for an episode', (tester) async {
