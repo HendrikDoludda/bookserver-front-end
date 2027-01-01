@@ -50,10 +50,14 @@ class PlayerMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     // A radio button's group can't tell a null choice from none, so the original is 0.
     const original = 0;
+    final offered = bitrates.where(player.isLower).toList();
+    final cap = player.mediaServers.maxBitrate;
     // A video converted for a slow device is none of the qualities, so that Original can be picked.
     final quality = player.converting
         ? null
-        : player.mediaServers.maxBitrate ?? original;
+        : cap == null || player.isLower(cap)
+        ? cap ?? original
+        : original;
     return MenuAnchor(
       onOpen: onOpen,
       onClose: onClose,
@@ -72,11 +76,11 @@ class PlayerMenu extends StatelessWidget {
             ],
             child: Text(context.t('player.version')),
           ),
-        if (player.converts)
+        if (player.converts && (offered.isNotEmpty || player.converting))
           SubmenuButton(
             leadingIcon: const Icon(Icons.high_quality),
             menuChildren: [
-              for (final bitrate in [original, ...bitrates])
+              for (final bitrate in [original, ...offered])
                 RadioMenuButton<int>(
                   value: bitrate,
                   groupValue: quality,

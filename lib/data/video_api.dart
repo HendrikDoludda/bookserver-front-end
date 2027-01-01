@@ -1,4 +1,5 @@
 import 'package:bookserver/data/api_client.dart';
+import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/online_pass.dart';
 import 'package:flutter/foundation.dart' show immutable;
@@ -169,6 +170,91 @@ class UnmatchedVideo {
   final bool leftAlone;
 }
 
+/// How the book server has a file played.
+@immutable
+class VideoStart {
+  const VideoStart({
+    required this.streamId,
+    required this.reasons,
+    required this.unmet,
+    required this.convertsPicture,
+    required this.convertsSound,
+    required this.subtitles,
+    this.drawnSubtitle,
+  });
+
+  /// The converted stream's id; null for the file as it is.
+  final String? streamId;
+
+  /// Why it is converted.
+  final Set<ConversionReason> reasons;
+
+  /// What doesn't suit the device or the connection, and the server doesn't convert.
+  final Set<ConversionReason> unmet;
+
+  /// Whether the server converts the file's picture, asked for or not.
+  final bool convertsPicture;
+
+  /// Whether it converts a sound of the file the device doesn't decode.
+  final bool convertsSound;
+
+  /// The ids of the subtitle tracks inside the converted stream, in their order there.
+  final List<int> subtitles;
+
+  /// The id of the subtitle track drawn into its picture.
+  final int? drawnSubtitle;
+}
+
+/// Whose picture the server converts; the names are the server's.
+enum ConvertedPictures { off, hd, all }
+
+/// What an admin sets about converting, and what the server's computer can do.
+@immutable
+class ConversionSettings {
+  const ConversionSettings({
+    required this.pictures,
+    required this.atOnce,
+    required this.encoder,
+    required this.convertsHdr,
+  });
+
+  final ConvertedPictures pictures;
+
+  /// How many pictures are converted at a time.
+  final int atOnce;
+
+  /// What converts them, by the server's name, such as `nvenc`, or `software` for the processor;
+  /// null on a server that converts nothing.
+  final String? encoder;
+  final bool convertsHdr;
+}
+
+/// A movie or an episode the server converts at the moment.
+@immutable
+class RunningConversion {
+  const RunningConversion({
+    required this.id,
+    required this.username,
+    required this.title,
+    required this.picture,
+    required this.running,
+    this.season,
+    this.episode,
+  });
+
+  final String id;
+  final String username;
+
+  /// The movie's or the show's.
+  final String title;
+  final int? season;
+  final int? episode;
+
+  /// Whether its picture is converted, or only its sound.
+  final bool picture;
+  final Duration running;
+}
+
 /// What a search finds among the book server's movies and shows.
 @immutable
 class VideoSearchResults {
@@ -190,6 +276,10 @@ String videoFilePath(int fileId) => '$_root/files/$fileId/file';
 
 /// The path of the subtitle file that track [trackId] is.
 String subtitleFilePath(int trackId) => '$_root/subtitles/$trackId/file';
+
+/// The path of the converted stream [streamId]; its parts lie beside it.
+String convertedStreamPath(String streamId) =>
+    '$_root/playbacks/$streamId/playlist.m3u8';
 
 /// Where every path of the book server's own video starts.
 const videoRoot = '$_root/';
@@ -320,6 +410,48 @@ class VideoApi {
     bearer: sessionToken,
   );
 
+  /// Asks how a device that plays what [capabilities] list plays file [fileId], with the sound
+  /// [audioId] and the subtitle [subtitleId], at most [maxBitrate] bits a second; a stream to
+  /// convert starts with it. [convert] asks for a picture that is easy to decode.
+  /// Refused with `video_not_converted` when the server doesn't convert that picture,
+  /// `too_many_conversions`, `conversion_failed` and `conversion_drive_full`.
+  Future<VideoStart> play(
+    String sessionToken,
+    int fileId, {
+    required PlayerCapabilities capabilities,
+    int? audioId,
+    int? subtitleId,
+    int? maxBitrate,
+    bool convert = false,
+  }) async => _start(
+    await _client.postJson(
+      '$_root/files/$fileId/playbacks',
+      body: {
+        'device': {
+          'containers': {
+            for (final container in capabilities.containers)
+              ?_containers[container],
+          }.toList(),
+          'video_codecs': capabilities.videoCodecs,
+          'audio_codecs': capabilities.audioCodecs,
+          'subtitle_codecs': [
+            for (final format in capabilities.subtitlesInside)
+              _pictureSubtitles[format] ?? format,
+          ],
+        },
+        'audio_track_id': audioId,
+        'subtitle_track_id': subtitleId,
+        'max_bitrate': maxBitrate,
+        'convert': convert,
+      },
+      bearer: sessionToken,
+    ),
+  );
+
+  /// Ends the converted stream [streamId].
+  Future<void> stop(String sessionToken, String streamId) =>
+      _client.deleteJson('$_root/playbacks/$streamId', bearer: sessionToken);
+
   /// Marks an item watched or not; a show or a season, every episode of it.
   Future<void> setWatched(
     String sessionToken,
@@ -416,6 +548,44 @@ class VideoApi {
       bearer: sessionToken,
     ),
   );
+
+  /// What is converted, and with what.
+  Future<ConversionSettings> conversionSettings(String sessionToken) async =>
+      _conversionSettings(
+        await _client.getJson(
+          '$_root/conversion_settings',
+          bearer: sessionToken,
+        ),
+      );
+
+  /// Has the server convert [pictures], [atOnce] at a time, from the next playback on.
+  Future<ConversionSettings> setConversionSettings(
+    String sessionToken, {
+    required ConvertedPictures pictures,
+    required int atOnce,
+  }) async => _conversionSettings(
+    await _client.putJson(
+      '$_root/conversion_settings',
+      body: {'pictures': pictures.name, 'at_once': atOnce},
+      bearer: sessionToken,
+    ),
+  );
+
+  /// What is converted at the moment, the longest first.
+  Future<List<RunningConversion>> conversions(String sessionToken) async {
+    final json = await _client.getJson(
+      '$_root/conversions',
+      bearer: sessionToken,
+    );
+    if (json is! List<Object?>) {
+      throw const FormatException('Not a list of conversions.');
+    }
+    return [for (final one in json) _runningConversion(one)];
+  }
+
+  /// Ends the conversion [id], whoever watches it.
+  Future<void> endConversion(String sessionToken, String id) =>
+      _client.deleteJson('$_root/conversions/$id', bearer: sessionToken);
 
   static String _language(Object? json) => switch (json) {
     {'language': final String language} => language,
@@ -731,6 +901,109 @@ UnmatchedVideo _unmatched(Object? json) => switch (json) {
       leftAlone: leftAlone,
     ),
   _ => throw const FormatException('Not an unmatched title.'),
+};
+
+/// The containers the server tells apart, by the names `PlayerCapabilities` has for them.
+const _containers = {
+  'mkv': 'matroska',
+  'webm': 'matroska',
+  'mp4': 'mp4',
+  'm4v': 'mp4',
+  'mov': 'mp4',
+  'ts': 'mpegts',
+  'm2ts': 'mpegts',
+  'avi': 'avi',
+};
+
+/// FFmpeg's names for picture subtitles, by those `PlayerCapabilities` has.
+const _pictureSubtitles = {
+  'pgssub': 'hdmv_pgs_subtitle',
+  'dvdsub': 'dvd_subtitle',
+  'dvbsub': 'dvb_subtitle',
+};
+
+/// [codec], FFmpeg's name for a subtitle's format, as `PlayerCapabilities` names it.
+String subtitleFormat(String codec) =>
+    _pictureSubtitles.entries
+        .where((entry) => entry.value == codec)
+        .firstOrNull
+        ?.key ??
+    codec;
+
+/// Whether subtitles in [codec] are pictures, which the server can draw into a film's.
+bool isPictureSubtitle(String codec) =>
+    _pictureSubtitles.values.contains(codec);
+
+VideoStart _start(Object? json) => switch (json) {
+  {
+    'playback_id': final String? streamId,
+    'reasons': final List<Object?> reasons,
+    'unmet': final List<Object?> unmet,
+    'converts_picture': final bool convertsPicture,
+    'converts_sound': final bool convertsSound,
+    'subtitle_track_ids': final List<Object?> subtitles,
+    'drawn_subtitle_track_id': final int? drawn,
+  } =>
+    VideoStart(
+      streamId: streamId,
+      reasons: {for (final reason in reasons) ?_reasons[reason]},
+      unmet: {for (final reason in unmet) ?_reasons[reason]},
+      convertsPicture: convertsPicture,
+      convertsSound: convertsSound,
+      subtitles: [
+        for (final id in subtitles)
+          id is int ? id : throw const FormatException('Not a track.'),
+      ],
+      drawnSubtitle: drawn,
+    ),
+  _ => throw const FormatException('Not how a file is played.'),
+};
+
+ConversionSettings _conversionSettings(Object? json) => switch (json) {
+  {
+    'pictures': final String pictures && ('off' || 'hd' || 'all'),
+    'at_once': final int atOnce,
+    'encoder': final String? encoder,
+    'converts_hdr': final bool convertsHdr,
+  } =>
+    ConversionSettings(
+      pictures: ConvertedPictures.values.byName(pictures),
+      atOnce: atOnce,
+      encoder: encoder,
+      convertsHdr: convertsHdr,
+    ),
+  _ => throw const FormatException('Not the conversion settings.'),
+};
+
+RunningConversion _runningConversion(Object? json) => switch (json) {
+  {
+    'id': final String id,
+    'username': final String username,
+    'title': final String title,
+    'season_number': final int? season,
+    'episode_number': final int? episode,
+    'picture': final bool picture,
+    'running_seconds': final int seconds,
+  } =>
+    RunningConversion(
+      id: id,
+      username: username,
+      title: title,
+      season: season,
+      episode: episode,
+      picture: picture,
+      running: Duration(seconds: seconds),
+    ),
+  _ => throw const FormatException('Not a conversion.'),
+};
+
+const _reasons = {
+  'container': ConversionReason.container,
+  'video_codec': ConversionReason.video,
+  'audio_codec': ConversionReason.audio,
+  'bitrate': ConversionReason.quality,
+  'subtitle': ConversionReason.subtitle,
+  'device': ConversionReason.device,
 };
 
 VideoFile _file(Object? json) => switch (json) {

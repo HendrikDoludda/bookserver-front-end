@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import '../../support/fake_server.dart';
 import '../../support/media_fixtures.dart';
 import '../../support/screens.dart';
+import '../../support/video_server.dart';
 
 // The answers are the book server's own, recorded from a library of made films.
 void main() {
@@ -38,13 +39,40 @@ void main() {
 
   Object? recorded(String name) => mediaFixture('book_server', name);
 
-  /// The adapter for a device of [platform], on a server that answers [answers] by path.
+  /// What a server without ffmpeg answers: the file as it is, and the sound [body] asks for in the
+  /// way if the device doesn't decode it.
+  http.Response asItIs(
+    Map<String, Object?> answers,
+    Map<String, Object?> body,
+  ) {
+    final sounds = (body['device']! as Map)['audio_codecs'] as List<Object?>;
+    final tracks = [
+      for (final item in answers.values)
+        if (item case {'files': final List<Object?> files})
+          for (final file in files)
+            ...(file! as Map)['tracks'] as List<Object?>,
+    ];
+    final silent = tracks.any(
+      (track) =>
+          (track! as Map)['id'] == body['audio_track_id'] &&
+          !sounds.contains((track as Map)['codec']),
+    );
+    return jsonAnswer(playbackAnswer(unmet: [if (silent) 'audio_codec']));
+  }
+
+  /// The adapter for a device of [platform], on a server that answers [answers] by path, and
+  /// [started] to how a file is played.
   Future<(BookServerVideo, FakeServer)> videoOn(
     Map<String, Object?> answers, {
     TargetPlatform platform = TargetPlatform.android,
+    http.Response Function(Map<String, Object?> body)? started,
   }) async {
     final server = bookServer((request) async {
       final path = request.url.path;
+      if (path.endsWith('/playbacks')) {
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        return started?.call(body) ?? asItIs(answers, body);
+      }
       return answers.containsKey(path) ? jsonAnswer(answers[path]) : notFound();
     });
     final session = await signedInSession(server);
@@ -111,12 +139,17 @@ void main() {
     int? audioIndex,
     int? subtitleIndex,
     String? sourceId,
+    int? maxBitrate,
+    http.Response Function(Map<String, Object?> body)? started,
   }) async {
-    final (video, _) = await videoOn({
-      '/api/v1/video/movies/1': movie,
-    }, platform: platform);
+    final (video, _) = await videoOn(
+      {'/api/v1/video/movies/1': movie},
+      platform: platform,
+      started: started,
+    );
     return video.playback(
       heat,
+      maxBitrate: maxBitrate,
       audioIndex: audioIndex,
       subtitleIndex: subtitleIndex,
       sourceId: sourceId,
@@ -344,11 +377,11 @@ void main() {
       expect((done.played, done.resumeAt), (true, null));
     });
 
-    test('has no collections, but ratings, and converts nothing', () async {
+    test('has no collections, but ratings', () async {
       final (video, server) = await videoOn({});
 
       expect(await video.collections(films), isEmpty);
-      expect((video.converts, video.hasRatings), (false, true));
+      expect(video.hasRatings, isTrue);
       expect(server.requests, isEmpty);
     });
 
@@ -776,23 +809,265 @@ void main() {
       },
     );
 
-    test(
-      'refuses a conversion and an item without a file, but no bitrate',
-      () async {
-        final (video, _) = await videoOn({
+    test('refuses a conversion the server does not make and an item without a file, but no bitrate', () async {
+      final (video, _) = await videoOn(
+        {
           '/api/v1/video/movies/1': movieWith([]),
           '/api/v1/video/episodes/1': recorded('episode'),
-        });
+        },
+        started: (body) => body['convert'] == true
+            ? jsonAnswer({'error': 'video_not_converted'}, 409)
+            : jsonAnswer(playbackAnswer(unmet: ['bitrate'])),
+      );
 
+      await expectLater(
+        video.playback(pilot, convert: true),
+        throwsA(isA<MediaServerRefusedPlayback>()),
+      );
+      await expectLater(
+        video.playback(heat),
+        throwsA(isA<MediaServerRefusedPlayback>()),
+      );
+      final capped = await video.playback(pilot, maxBitrate: 1);
+      expect((capped.sourceId, capped.transcoding), ('4', false));
+      expect(capped.converts, isFalse);
+    });
+  });
+
+  group('converted', () {
+    final movie = mediaFixtureMap('book_server', 'movie');
+
+    test(
+      'tells the server what the device plays, by the server’s names',
+      () async {
+        final (video, server) = await videoOn({
+          '/api/v1/video/movies/1': movie,
+        }, platform: TargetPlatform.macOS);
+
+        await video.playback(
+          heat,
+          sourceId: '2',
+          audioIndex: 9,
+          subtitleIndex: 10,
+          maxBitrate: 4000000,
+          convert: true,
+        );
+
+        final request = server.requests.last;
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/video/files/2/playbacks');
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        final device = body.remove('device')! as Map<String, Object?>;
+        expect(body, {
+          'audio_track_id': 9,
+          'subtitle_track_id': 10,
+          'max_bitrate': 4000000,
+          'convert': true,
+        });
+        expect(device['containers'], ['matroska', 'mp4', 'mpegts', 'avi']);
+        expect(device['video_codecs'], contains('vc1'));
+        expect(device['audio_codecs'], contains('truehd'));
+        expect(
+          device['subtitle_codecs'],
+          containsAll(['subrip', 'hdmv_pgs_subtitle', 'dvd_subtitle']),
+        );
+      },
+    );
+
+    test('plays the stream, with its one sound and its subtitles in their order there', () async {
+      final playback = await playing(
+        movieWith([
+          [
+            track(1, 'video', 'hevc', 0),
+            track(2, 'audio', 'truehd', 1, {'is_default': true}),
+            track(3, 'audio', 'ac3', 2, {'language': 'de'}),
+            track(4, 'subtitle', 'hdmv_pgs_subtitle', 3),
+            track(5, 'subtitle', 'ass', 4),
+            track(6, 'subtitle', 'hdmv_pgs_subtitle', 5),
+            track(7, 'subtitle', 'subrip', 6),
+            track(8, 'subtitle', 'subrip', null),
+          ],
+        ]),
+        audioIndex: 2,
+        subtitleIndex: 6,
+        started: (_) => jsonAnswer(
+          playbackAnswer(
+            stream: 'abc',
+            reasons: ['audio_codec', 'bitrate', 'subtitle', 'a newer one'],
+            picture: true,
+            sound: true,
+            subtitles: [5, 7],
+            drawn: 6,
+          ),
+        ),
+      );
+
+      expect(playback.path, '/api/v1/video/playbacks/abc/playlist.m3u8');
+      expect((playback.transcoding, playback.converts), (true, true));
+      expect(playback.sessionId, 'abc');
+      expect(playback.offset, Duration.zero);
+      expect(playback.length, const Duration(seconds: 130));
+      expect(playback.conversionReasons, {
+        ConversionReason.audio,
+        ConversionReason.quality,
+        ConversionReason.subtitle,
+      });
+      expect(
+        [for (final one in playback.audio) (one.index, one.place.runtimeType)],
+        [(2, InStream), (3, NewSession)],
+      );
+      expect(playback.audio.first.place, const InStream(1));
+      expect(
+        [
+          for (final one in playback.subtitles)
+            (
+              one.index,
+              switch (one.place) {
+                InStream(:final number) => 'number $number',
+                final place => '${place.runtimeType}',
+              },
+            ),
+        ],
+        [
+          (4, 'NewSession'),
+          (5, 'number 1'),
+          (6, 'InPicture'),
+          (7, 'number 2'),
+          (8, 'SubtitleFile'),
+        ],
+      );
+      expect((playback.audioIndex, playback.subtitleIndex), (2, 6));
+    });
+
+    test(
+      'offers the sounds and the picture subtitles only a conversion carries',
+      () async {
+        final film = movieWith([
+          [
+            track(1, 'video', 'h264', 0),
+            track(2, 'audio', 'ac3', 1),
+            track(3, 'audio', 'truehd', 2),
+            track(4, 'subtitle', 'hdmv_pgs_subtitle', 3),
+            track(5, 'subtitle', 'eia_608', 4),
+          ],
+        ]);
+        Future<List<int>> offered({
+          required bool picture,
+          required bool sound,
+        }) async {
+          final playback = await playing(
+            film,
+            started: (_) =>
+                jsonAnswer(playbackAnswer(picture: picture, sound: sound)),
+          );
+          final tracks = [...playback.audio, ...playback.subtitles];
+          expect(
+            tracks.skip(1).every((track) => track.place is NewSession),
+            isTrue,
+          );
+          return [for (final track in tracks) track.index];
+        }
+
+        expect(await offered(picture: true, sound: true), [2, 3, 4]);
+        expect(await offered(picture: false, sound: true), [2, 3]);
+        expect(await offered(picture: false, sound: false), [2]);
+      },
+    );
+
+    test('has a lossless sound converted only where no other in its language is heard', () async {
+      Future<String> first(
+        List<Map<String, Object?>> others, {
+        bool converts = true,
+      }) async {
+        final asked = <Object?>[];
+        final playback = await playing(
+          movieWith([
+            [
+              track(1, 'video', 'h264', 0),
+              track(2, 'audio', 'truehd', 1, {
+                'language': 'en',
+                'is_default': true,
+              }),
+              ...others,
+            ],
+          ]),
+          started: (body) {
+            asked.add(body['audio_track_id']);
+            final silent = body['audio_track_id'] == 2;
+            return jsonAnswer(
+              playbackAnswer(
+                stream: silent && converts ? 'abc' : null,
+                unmet: [if (silent && !converts) 'audio_codec'],
+                sound: converts,
+              ),
+            );
+          },
+        );
+        return '${playback.audioIndex} of $asked';
+      }
+
+      final beside = track(3, 'audio', 'ac3', 2, {'language': 'en'});
+      final german = track(4, 'audio', 'ac3', 3, {'language': 'de'});
+      final commentary = track(5, 'audio', 'ac3', 4, {
+        'language': 'en',
+        'title': 'Director’s Commentary',
+      });
+      expect(await first([commentary, german, beside]), '3 of [3]');
+      expect(await first([commentary, german]), '2 of [2]');
+      expect(
+        await first([german], converts: false),
+        '4 of [2, 4]',
+        reason: 'heard in another language rather than not at all',
+      );
+    });
+
+    test(
+      'takes a version that fits the quality before converting another',
+      () async {
+        Future<String?> chosen(int? maxBitrate) async =>
+            (await playing(movie, maxBitrate: maxBitrate)).sourceId;
+
+        expect(await chosen(null), '2');
+        expect(await chosen(4000000), '1');
+        expect(await chosen(1000000), '2', reason: 'none fits');
+      },
+    );
+
+    test('ends at the server', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/movies/1': movie,
+        '/api/v1/video/playbacks/abc': null,
+      }, started: (_) => jsonAnswer(playbackAnswer(stream: 'abc')));
+      final playback = await video.playback(heat);
+
+      await video.stopTranscode(playback);
+
+      expect(
+        (server.requests.last.method, server.requests.last.url.path),
+        ('DELETE', '/api/v1/video/playbacks/abc'),
+      );
+    });
+
+    test(
+      'passes on why the server can not, and reads no other shape',
+      () async {
         await expectLater(
-          video.playback(pilot, convert: true),
-          throwsA(isA<MediaServerRefusedPlayback>()),
+          playing(
+            movie,
+            started: (_) => jsonAnswer({'error': 'too_many_conversions'}, 409),
+          ),
+          throwsA(
+            isA<ApiException>().having(
+              (error) => error.key,
+              'key',
+              'too_many_conversions',
+            ),
+          ),
         );
         await expectLater(
-          video.playback(heat),
-          throwsA(isA<MediaServerRefusedPlayback>()),
+          playing(movie, started: (_) => jsonAnswer({'playback_id': 'abc'})),
+          throwsFormatException,
         );
-        expect((await video.playback(pilot, maxBitrate: 1)).sourceId, '4');
       },
     );
   });
@@ -887,6 +1162,9 @@ void main() {
         }
         if (request.headers['authorization'] != 'Bearer $accepted') {
           return jsonAnswer({'error': 'unauthorized'}, 401);
+        }
+        if (request.url.path.endsWith('/playbacks')) {
+          return jsonAnswer(playbackAnswer());
         }
         return request.url.path == '/api/v1/video/movies/1'
             ? jsonAnswer(recorded('movie'))

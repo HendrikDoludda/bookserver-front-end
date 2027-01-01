@@ -189,7 +189,7 @@ const continueWatchingLimit = 20;
 /// when it no longer takes the sign-in, and `FormatException` for an answer it can't read.
 abstract interface class MediaServer {
   /// Whether it can convert an item's file for the player: to a lower quality, or for a device
-  /// that doesn't play it.
+  /// that doesn't play it. [Playback.converts] says it for the one item, where the server does.
   bool get converts;
 
   /// Whether it can list a library by its items' ratings.

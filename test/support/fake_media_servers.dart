@@ -91,6 +91,9 @@ class FakeMediaContent {
 
   /// What the server can do; all of it until a test says otherwise.
   var converts = true;
+
+  /// What its sessions say of converting their own item; null where it speaks for all at once.
+  bool? convertsItem;
   var hasRatings = true;
 
   /// The files an item can be played from, by item id; a session plays the first unless asked for
@@ -258,6 +261,7 @@ class _FakeMediaServer implements MediaServer {
           '${maxBitrate == null ? '' : '?bitrate=$maxBitrate'}',
       headers: {'x-token': ?_record.token},
       transcoding: converts,
+      converts: _content.convertsItem,
       conversionReasons: {
         if (convert) ConversionReason.device,
         if (converts && maxBitrate != null) ConversionReason.quality,

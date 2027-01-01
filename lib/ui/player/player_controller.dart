@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/media/loopback_proxy.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
@@ -92,7 +93,19 @@ class PlayerController extends ChangeNotifier {
   List<MediaChapter> get chapters => _version?.chapters ?? details.chapters;
 
   /// Whether the server can convert the video.
-  bool get converts => mediaServers.serverWith(recordId)?.converts ?? true;
+  bool get converts =>
+      _playback?.converts ??
+      mediaServers.serverWith(recordId)?.converts ??
+      true;
+
+  /// Whether a quality of [bitrate] bits a second is less than the file has, as far as a server
+  /// tells that converts nothing upwards.
+  bool isLower(int bitrate) {
+    final original = file?.bitrate;
+    return _playback?.converts == null ||
+        original == null ||
+        bitrate < original;
+  }
 
   /// The session playing; null until the server gives the first.
   Playback? get playback => _playback;
@@ -466,6 +479,8 @@ class PlayerController extends ChangeNotifier {
 
   PlayerFetch _fetchFor(Playback playback) =>
       (method, path, {String? range, Future<void>? abort}) async {
+        var dropped = false;
+        unawaited(abort?.whenComplete(() => dropped = true));
         try {
           return await mediaServers.ask(
             recordId,
@@ -479,9 +494,34 @@ class PlayerController extends ChangeNotifier {
           );
         } on Exception catch (error) {
           _fetchFailure = error;
+          // A subtitle file that doesn't come leaves the video playing.
+          final ofStream = path.startsWith(
+            playback.path.substring(0, playback.path.lastIndexOf('/') + 1),
+          );
+          if (error is ApiException && ofStream && !dropped) {
+            _brokeOff(playback, error);
+          }
           rethrow;
         }
       };
+
+  /// Ends [playback], a stream the server stopped converting: libmpv would pass over the part
+  /// refused, and over all that follow.
+  void _brokeOff(Playback playback, ApiException error) {
+    if (!playback.transcoding || _disposed || !identical(playback, _playback)) {
+      return;
+    }
+    if (_opening || _problem != null) {
+      return;
+    }
+    _reports?.stop(position);
+    _reports = null;
+    // A stream that is gone, as after the server's restart, comes back in a new session.
+    _problem = error.status == 404 ? const PlayerFailed() : error;
+    _frameCheck?.cancel();
+    unawaited(engine.pause());
+    notifyListeners();
+  }
 
   /// Has the engine play the tracks [playback] starts with: the stream's own choice could be
   /// another.

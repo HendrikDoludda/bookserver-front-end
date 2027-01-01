@@ -125,6 +125,9 @@ class MediaKitEngine implements VideoEngine {
       // folder libmpv doesn't have on every platform.
       await native.setProperty('ytdl', 'no');
       await native.setProperty('cache-on-disk', 'no');
+      // media_kit's 5 seconds are too few for a part the server converts first. The proxy answers
+      // each request within this time, if only to say that the server didn't.
+      await native.setProperty('network-timeout', '70');
       for (final MapEntry(:key, :value) in bufferSettings().entries) {
         await native.setProperty(key, value);
       }

@@ -6,6 +6,26 @@ import 'fake_server.dart';
 import 'images.dart';
 import 'media_fixtures.dart';
 
+/// The book server's answer to how a file is played: as it is, by one that converts nothing, until
+/// told otherwise. [stream] is the id of a converted stream.
+Map<String, Object?> playbackAnswer({
+  String? stream,
+  List<String> reasons = const [],
+  List<String> unmet = const [],
+  bool picture = false,
+  bool sound = false,
+  List<int> subtitles = const [],
+  int? drawn,
+}) => {
+  'playback_id': stream,
+  'reasons': reasons,
+  'unmet': unmet,
+  'converts_picture': picture,
+  'converts_sound': sound,
+  'subtitle_track_ids': subtitles,
+  'drawn_subtitle_track_id': drawn,
+};
+
 /// Stands in for the book server's own video with the answers recorded from it: the movies Heat, in
 /// 4K and in 1080p, and Ronin, and the show Lost, whose second file holds its episodes 2 and 3. The
 /// user stopped Heat at 1:10 and goes on with episode 2. None has details from TMDB until [match]
@@ -41,6 +61,15 @@ class VideoServer {
 
   /// Every entry chosen or forgotten, as `<method> <the item's path> <the body>`.
   final changes = <String>[];
+
+  /// How its files are played, whatever a request asks.
+  var playback = playbackAnswer();
+
+  /// Every request to play a file, as the file's id and the body.
+  final played = <(int, Map<String, Object?>)>[];
+
+  /// The converted streams ended.
+  final stopped = <String>[];
 
   /// What TMDB finds for a movie or a show, whatever it is searched for.
   var candidates = <Object?>[];
@@ -94,6 +123,15 @@ class VideoServer {
           .replaceFirst('/progress', '');
       progress.add('$item ${jsonEncode(jsonDecode(request.body))}');
       return jsonAnswer(_recorded('progress'));
+    }
+    if (path.endsWith('/playbacks')) {
+      final file = int.parse(path.split('/')[5]);
+      played.add((file, jsonDecode(request.body) as Map<String, Object?>));
+      return jsonAnswer(playback);
+    }
+    if (request.method == 'DELETE' && path.startsWith('$_video/playbacks/')) {
+      stopped.add(path.split('/').last);
+      return http.Response('', 204);
     }
     if (path.startsWith('$_video/') &&
         (path.endsWith('/poster') ||

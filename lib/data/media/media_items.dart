@@ -562,6 +562,7 @@ class Playback {
     required this.path,
     required this.headers,
     required this.transcoding,
+    this.converts,
     this.conversionReasons = const {},
     required this.sessionId,
     this.sourceId,
@@ -585,6 +586,10 @@ class Playback {
 
   /// Whether the server converts the item for the player, rather than sending its file.
   final bool transcoding;
+
+  /// Whether the server converts this item's picture when asked; null where it says so only for
+  /// all its items at once.
+  final bool? converts;
 
   /// Why it converts, as far as the server or the adapter says.
   final Set<ConversionReason> conversionReasons;

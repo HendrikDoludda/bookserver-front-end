@@ -68,10 +68,20 @@ class ManageServer {
     Map<String, Object?>? videoPass,
     List<Map<String, Object?>> unmatchedVideos = const [],
     this.videoCandidates = const [],
+    Map<String, Object?>? conversionSettings,
+    List<Map<String, Object?>> conversions = const [],
   }) : scanStatus = scanStatus ?? scanStatusJson(),
        albumPass = albumPass ?? const {'current': null, 'last': null},
        videoPass = videoPass ?? const {'current': null, 'last': null},
        unmatchedVideos = [...unmatchedVideos],
+       conversions = [...conversions],
+       conversionSettings = {
+         'pictures': 'hd',
+         'at_once': 2,
+         'encoder': 'video_toolbox',
+         'converts_hdr': true,
+         ...?conversionSettings,
+       },
        modules = {...modules},
        libraryAccess = {...libraryAccess},
        users = [
@@ -195,6 +205,14 @@ class ManageServer {
   /// The titles without an entry of TMDB, as `GET /api/v1/video/metadata/unmatched` sends them;
   /// choosing an entry for one takes it out.
   final List<Map<String, Object?>> unmatchedVideos;
+
+  /// How movies and shows are converted, and what runs, as `GET /api/v1/video/conversions` sends
+  /// it; ending one takes it out.
+  final Map<String, Object?> conversionSettings;
+  final List<Map<String, Object?>> conversions;
+
+  /// The error key a change of [conversionSettings] is refused with, while set.
+  String? conversionRefusal;
 
   /// What TMDB finds for any of them.
   final List<Map<String, Object?>> videoCandidates;
@@ -350,6 +368,18 @@ class ManageServer {
         for (final one in providers)
           if (modules[one['name'] == 'tmdb' ? 'video' : 'books'] == true) one,
       ]),
+      ('GET', ['video', 'conversion_settings']) => jsonAnswer(
+        conversionSettings,
+      ),
+      ('PUT', ['video', 'conversion_settings']) => switch (conversionRefusal) {
+        final key? => jsonAnswer({'error': key}, 400),
+        null => jsonAnswer(conversionSettings..addAll(body)),
+      },
+      ('GET', ['video', 'conversions']) => jsonAnswer(conversions),
+      ('DELETE', ['video', 'conversions', final id]) => () {
+        conversions.removeWhere((one) => one['id'] == id);
+        return http.Response('', 204);
+      }(),
       ('GET', ['video', 'metadata', 'scan', 'status']) => jsonAnswer(videoPass),
       ('POST', ['video', 'metadata', 'scan']) => _startVideoPass(),
       ('GET', ['video', 'metadata', 'settings']) => jsonAnswer({

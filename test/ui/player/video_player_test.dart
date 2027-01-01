@@ -1875,6 +1875,170 @@ void main() {
     expect(text('player.slow'), findsNothing);
   });
 
+  group('a server that says for each film whether it converts it', () {
+    PlaybackVersion version(int? bitrate) => PlaybackVersion(
+      id: 'only',
+      file: MediaFile(bitrate: bitrate),
+    );
+
+    Future<List<String>> qualities(WidgetTester tester) async {
+      await openSubmenu(tester, 'player.quality');
+      return [
+        for (final choice in tester.widgetList<RadioMenuButton<int>>(
+          find.byType(RadioMenuButton<int>),
+        ))
+          (choice.child! as Text).data!,
+      ];
+    }
+
+    testWidgets('offers only qualities below the file’s own', (tester) async {
+      adapters.contentOf('a')
+        ..convertsItem = true
+        ..versions['arrival'] = [version(7900000)];
+      await openArrival(tester);
+      await play(tester);
+
+      expect(await qualities(tester), [
+        english.text('player.quality_original'),
+        mbps(4),
+        mbps(2),
+        mbps(1),
+      ]);
+    });
+
+    testWidgets('offers every quality of a file whose bitrate nobody knows', (
+      tester,
+    ) async {
+      adapters.contentOf('a')
+        ..convertsItem = true
+        ..versions['arrival'] = [version(null)];
+      await openArrival(tester);
+      await play(tester);
+
+      expect(await qualities(tester), hasLength(7));
+    });
+
+    testWidgets('a cap above the film’s own bitrate leaves it at Original', (
+      tester,
+    ) async {
+      adapters.contentOf('a')
+        ..convertsItem = true
+        ..versions['arrival'] = [version(7900000)];
+      await openArrival(tester);
+      mediaServersOf(tester).maxBitrate = 20000000;
+      await play(tester);
+
+      expect(
+        await ticked(
+          tester,
+          'player.quality',
+          english.text('player.quality_original'),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('offers no quality for a film it does not convert, and says so '
+        'when the device is too slow', (tester) async {
+      adapters.contentOf('a').convertsItem = false;
+      await openArrival(tester);
+      await play(tester);
+      await load(tester);
+
+      await tester.tap(button('player.more'));
+      await tester.pumpAndSettle();
+      expect(text('player.quality'), findsNothing);
+      await tester.tap(button('player.more'));
+      await tester.pumpAndSettle();
+
+      await watch(tester, slowSeconds);
+      expect(text('player.slow_convert'), findsNothing);
+      expect(text('player.slow_refused'), findsOneWidget);
+    });
+  });
+
+  group('a converted stream', () {
+    const stream = '/play/arrival/session-1';
+    String fetching(String path) => 'fetch session-1 GET $path range=null';
+
+    Future<void> playConverted(WidgetTester tester) async {
+      await openArrival(tester);
+      mediaServersOf(tester).maxBitrate = 4000000;
+      await play(tester);
+      await load(tester);
+      engine().calls.clear();
+    }
+
+    testWidgets('that breaks off stops the player with the server’s reason, and Try again goes on from '
+        'there', (tester) async {
+      await playConverted(tester);
+      engine().at(const Duration(seconds: 5100));
+      await tester.pump();
+      const part = '/play/arrival/parts/9.m4s';
+      adapters.contentOf('a').failures[fetching(part)] = const ApiException(
+        409,
+        'too_many_conversions',
+      );
+
+      await expectLater(
+        engine().fetch!('GET', part),
+        throwsA(isA<ApiException>()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(text('errors.too_many_conversions'), findsOneWidget);
+      expect(engine().calls, contains('pause'));
+      expect(reports().last, 'a stop session-1');
+
+      await tester.tap(text('player.retry'));
+      await tester.pumpAndSettle();
+      expect(playbacksAsked().last, contains('bitrate=4000000'));
+      expect(playbacksAsked().last, contains('start=5100'));
+      expect(text('errors.too_many_conversions'), findsNothing);
+    });
+
+    testWidgets('that is gone from the server is a video that did not play', (
+      tester,
+    ) async {
+      await playConverted(tester);
+      adapters.contentOf('a').failures[fetching(stream)] = const ApiException(
+        404,
+        'not_found',
+      );
+
+      await expectLater(
+        engine().fetch!('GET', stream),
+        throwsA(isA<ApiException>()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(text('player.failed'), findsOneWidget);
+    });
+
+    testWidgets('plays on without a subtitle file that does not come, and when the player itself dropped '
+        'the request', (tester) async {
+      await playConverted(tester);
+      const refused = ApiException(502, 'conversion_failed');
+      const file = '/Videos/arrival/5/Stream.srt';
+      adapters.contentOf('a').failures
+        ..[fetching(file)] = refused
+        ..[fetching(stream)] = refused;
+
+      await expectLater(
+        engine().fetch!('GET', file),
+        throwsA(isA<ApiException>()),
+      );
+      await expectLater(
+        engine().fetch!('GET', stream, abort: Future.value()),
+        throwsA(isA<ApiException>()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(text('errors.conversion_failed'), findsNothing);
+      expect(engine().calls, isNot(contains('pause')));
+    });
+  });
+
   testWidgets('a server that never converts is not offered for it: the player says so at once, '
       'until OK, and not again', (tester) async {
     adapters.contentOf('a').converts = false;

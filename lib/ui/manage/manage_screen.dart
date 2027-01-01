@@ -2,6 +2,7 @@ import 'package:bookserver/data/account_controller.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
+import 'package:bookserver/ui/manage/conversion_screen.dart';
 import 'package:bookserver/ui/manage/email_settings_screen.dart';
 import 'package:bookserver/ui/manage/manage_directories_screen.dart';
 import 'package:bookserver/ui/manage/manage_languages_screen.dart';
@@ -12,13 +13,15 @@ import 'package:bookserver/ui/manage/modules_screen.dart';
 import 'package:bookserver/ui/manage/online_sources_screen.dart';
 import 'package:bookserver/ui/manage/scan_screen.dart';
 import 'package:bookserver/ui/manage/upload_screen.dart';
+import 'package:bookserver/ui/modules_scope.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What an admin manages, one entry each: the folders the server scans, its scans of them,
 /// uploading files into them (not in a browser), the libraries, the series, the online sources
-/// their details are looked up through, the modules switched on, the languages the app is shown
-/// in, the users, and the mail server the server sends its codes through.
+/// their details are looked up through, how movies and shows are converted while that module is
+/// on, the modules switched on, the languages the app is shown in, the users, and the mail server
+/// the server sends its codes through.
 class ManageScreen extends StatelessWidget {
   const ManageScreen({
     super.key,
@@ -86,6 +89,13 @@ class ManageScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _open(context, OnlineSourcesScreen(session: session)),
           ),
+          if (ModulesScope.of(context).isOn('video'))
+            ListTile(
+              leading: const Icon(Icons.movie_filter),
+              title: Text(context.t('manage.conversion')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(context, ConversionScreen(session: session)),
+            ),
           ListTile(
             leading: const Icon(Icons.extension),
             title: Text(context.t('manage.modules')),
