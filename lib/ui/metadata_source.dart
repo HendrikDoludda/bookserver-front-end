@@ -1,5 +1,6 @@
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/open_link.dart';
+import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The licence Wikipedia's text and Metron's data come under.
@@ -9,6 +10,9 @@ final _ccBySa = Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/');
 final _ccByNcSa = Uri.parse(
   'https://creativecommons.org/licenses/by-nc-sa/4.0/',
 );
+
+// About a line of small text high: TMDB's terms want its logo less prominent than the app's own.
+const double _logoHeight = 12;
 
 /// The online source the server calls [name], named as it writes its name itself; [name] as it is
 /// for one this version of the app doesn't know.
@@ -21,6 +25,7 @@ String sourceName(BuildContext context, String name) {
     'metron' => 'browse.provider_metron',
     'musicbrainz' => 'browse.provider_musicbrainz',
     'openlibrary' => 'browse.provider_openlibrary',
+    'tmdb' => 'browse.provider_tmdb',
     'wikidata' => 'browse.provider_wikidata',
     _ => null,
   };
@@ -37,6 +42,7 @@ Uri? sourceSite(String name) => switch (name) {
   'metron' => Uri.parse('https://metron.cloud'),
   'musicbrainz' => Uri.parse('https://musicbrainz.org'),
   'openlibrary' => Uri.parse('https://openlibrary.org'),
+  'tmdb' => Uri.parse('https://www.themoviedb.org'),
   'wikidata' => Uri.parse('https://www.wikidata.org'),
   _ => null,
 };
@@ -46,25 +52,29 @@ Uri? sourceSite(String name) => switch (name) {
 Uri? sourceKeyPage(String name) => switch (name) {
   'comicvine' => Uri.parse('https://comicvine.gamespot.com/api/'),
   'metron' => Uri.parse('https://metron.cloud/accounts/tokens/'),
+  'tmdb' => Uri.parse('https://www.themoviedb.org/settings/api'),
   _ => null,
 };
 
-/// Where a series' or an album's details came from, under them: "Details from {source}", opening
-/// the source's website, and for Wikidata's, Metron's and MusicBrainz's the licence their texts
-/// come under, opening it.
+/// Where details came from, under them: "Details from {source}", opening the source's website; for
+/// Wikidata's, Metron's and MusicBrainz's the licence their texts come under, opening it; for
+/// TMDB's its logo and the notice its terms ask for; and [imdbId]'s page on IMDb, if given.
 class SourceCredit extends StatelessWidget {
   const SourceCredit({
     super.key,
     required this.provider,
+    this.imdbId,
     this.openLink = openExternally,
   });
 
   /// The server's name of the source.
   final String provider;
+  final String? imdbId;
   final OpenLink openLink;
 
   @override
   Widget build(BuildContext context) {
+    final imdbId = this.imdbId;
     final licence = switch (provider) {
       'wikidata' => (key: 'browse.wikipedia_licence', link: _ccBySa),
       'metron' => (key: 'browse.metron_licence', link: _ccBySa),
@@ -74,6 +84,16 @@ class SourceCredit extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (provider == 'tmdb')
+          Padding(
+            padding: const EdgeInsets.only(bottom: Spacing.small),
+            child: Image.asset(
+              'assets/logos/tmdb.png',
+              height: _logoHeight,
+              // The line under it names the source.
+              excludeFromSemantics: true,
+            ),
+          ),
         _Link(
           text: context.t('browse.details_from', {
             'provider': sourceName(context, provider),
@@ -86,6 +106,17 @@ class SourceCredit extends StatelessWidget {
             text: context.t(licence.key),
             link: licence.link,
             openLink: openLink,
+          ),
+        if (imdbId != null)
+          _Link(
+            text: context.t('media.imdb_page'),
+            link: Uri.https('www.imdb.com', '/title/$imdbId/'),
+            openLink: openLink,
+          ),
+        if (provider == 'tmdb')
+          Text(
+            context.t('browse.tmdb_notice'),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
       ],
     );

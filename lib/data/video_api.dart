@@ -1,5 +1,6 @@
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/media/media_items.dart';
+import 'package:bookserver/data/online_pass.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// What kind of stream a [VideoTrack] is.
@@ -72,20 +73,100 @@ class VideoFile {
 }
 
 /// A movie, a show or an episode on its own: with its files, the best picture first, unless it is
-/// a show.
+/// a show, and what its online source says of it.
 @immutable
 class VideoDetails {
   const VideoDetails({
     required this.item,
     this.files = const [],
     this.premiered,
+    this.rating,
+    this.about,
   });
 
   final MediaItem item;
   final List<VideoFile> files;
 
-  /// The day an episode named by its date aired, at midnight UTC.
+  /// The day it came out or aired, at midnight UTC.
   final DateTime? premiered;
+
+  /// Its online source's, from 0 to 10, once enough people gave one.
+  final double? rating;
+
+  /// Null while it is matched to no entry of an online source.
+  final VideoAbout? about;
+}
+
+/// What the online source [source] says of a movie, a show or an episode.
+@immutable
+class VideoAbout {
+  const VideoAbout({
+    required this.source,
+    this.overview,
+    this.tagline,
+    this.contentRating,
+    this.imdbId,
+    this.endedOn,
+    this.status,
+    this.studios = const [],
+    this.genres = const [],
+    this.people = const [],
+  });
+
+  final String source;
+  final String? overview;
+  final String? tagline;
+  final String? contentRating;
+  final String? imdbId;
+
+  /// The day a show's last episode aired, once it ended.
+  final DateTime? endedOn;
+  final ShowStatus? status;
+  final List<String> studios;
+  final List<String> genres;
+  final List<MediaPerson> people;
+}
+
+/// An entry of the online source that may be a movie's or a show's.
+@immutable
+class VideoCandidate {
+  const VideoCandidate({
+    required this.tmdbId,
+    required this.title,
+    this.originalTitle,
+    this.year,
+    this.overview,
+    this.posterUrl,
+  });
+
+  final int tmdbId;
+  final String title;
+  final String? originalTitle;
+  final int? year;
+  final String? overview;
+
+  /// At the source's own image host.
+  final String? posterUrl;
+}
+
+/// What the online source found for a movie or a show, best first, and what it was searched for.
+@immutable
+class VideoCandidates {
+  const VideoCandidates({required this.query, required this.candidates});
+
+  final String query;
+  final List<VideoCandidate> candidates;
+}
+
+/// A movie or a show that is matched to no entry of the online source.
+@immutable
+class UnmatchedVideo {
+  const UnmatchedVideo({required this.item, required this.leftAlone});
+
+  final MediaItem item;
+
+  /// An admin forgot its details, so no pass looks it up.
+  final bool leftAlone;
 }
 
 /// What a search finds among the book server's movies and shows.
@@ -131,15 +212,17 @@ class VideoApi {
     final path = Uri(
       path: '$_root/libraries/$libraryId/${kind.name}',
       queryParameters: {
-        'sort': switch (listing.order.forKind(kind, hasRatings: false)) {
+        'sort': switch (listing.order.forKind(kind)) {
           MediaOrder.name => 'title',
           MediaOrder.year => 'year',
           MediaOrder.latestEpisode => 'latest_episode',
-          MediaOrder.added || MediaOrder.rating => 'added',
+          MediaOrder.added => 'added',
+          MediaOrder.rating => 'rating',
         },
         'direction': listing.descending ? 'desc' : 'asc',
         if (listing.watched != WatchedFilter.all)
           'watched': '${listing.watched == WatchedFilter.watched}',
+        'genre': ?listing.genre?.id,
       },
     ).toString();
     return _list(path, sessionToken, switch (kind) {
@@ -148,28 +231,31 @@ class VideoApi {
     });
   }
 
+  /// The genres library [libraryId]'s movies or shows have.
+  Future<List<MediaGenre>> genres(String sessionToken, int libraryId) async {
+    final json = await _client.getJson(
+      '$_root/libraries/$libraryId/genres',
+      bearer: sessionToken,
+    );
+    if (json is! List<Object?>) {
+      throw const FormatException('Not a list of genres.');
+    }
+    return [
+      for (final genre in json)
+        switch (genre) {
+          {'id': final int id, 'name': final String name} => MediaGenre(
+            id: '$id',
+            name: name,
+          ),
+          _ => throw const FormatException('Not a genre.'),
+        },
+    ];
+  }
+
   /// A movie, a show or an episode, by its id.
   Future<VideoDetails> details(String sessionToken, String itemId) async {
     final json = await _client.getJson(_pathOf(itemId), bearer: sessionToken);
-    final item = switch (itemId.split('/').first) {
-      'movies' => movieFrom(json),
-      'shows' => showFrom(json),
-      'episodes' => episodeFrom(json),
-      _ => throw const FormatException('A season has no details.'),
-    };
-    return VideoDetails(
-      item: item,
-      files: switch (json) {
-        {'files': final List<Object?> files} => [
-          for (final file in files) _file(file),
-        ],
-        _ => const [],
-      },
-      premiered: switch (json) {
-        {'aired_on': final String day} => DateTime.tryParse('${day}T00:00:00Z'),
-        _ => null,
-      },
-    );
+    return _details(itemId, json);
   }
 
   /// A show's seasons, the specials first.
@@ -245,6 +331,97 @@ class VideoApi {
     bearer: sessionToken,
   );
 
+  /// What the online source finds for the movie or the show [itemId]: for the title and the year
+  /// of its files, or for [query]'s words. For admins, as every call below.
+  Future<VideoCandidates> candidates(
+    String sessionToken,
+    String itemId, {
+    String? query,
+  }) async {
+    final json = await _client.getJson(
+      Uri(
+        path: '${_pathOf(itemId)}/metadata/candidates',
+        queryParameters: query == null ? null : {'query': query},
+      ).toString(),
+      bearer: sessionToken,
+    );
+    return switch (json) {
+      {
+        'query': final String query,
+        'candidates': final List<Object?> candidates,
+      } =>
+        VideoCandidates(
+          query: query,
+          candidates: [for (final one in candidates) _candidate(one)],
+        ),
+      _ => throw const FormatException('Not what a search found.'),
+    };
+  }
+
+  /// Matches the movie or the show [itemId] to the source's entry [tmdbId].
+  Future<void> chooseEntry(String sessionToken, String itemId, int tmdbId) =>
+      _client.putJson(
+        '${_pathOf(itemId)}/metadata_source',
+        body: {'tmdb_id': tmdbId},
+        bearer: sessionToken,
+      );
+
+  /// Forgets all the source said of the movie or the show [itemId]; no pass looks it up again.
+  Future<void> forgetEntry(String sessionToken, String itemId) => _client
+      .deleteJson('${_pathOf(itemId)}/metadata_source', bearer: sessionToken);
+
+  /// The movies, then the shows, that are matched to no entry.
+  Future<List<UnmatchedVideo>> unmatched(String sessionToken) async {
+    final json = await _client.getJson(
+      '$_root/metadata/unmatched',
+      bearer: sessionToken,
+    );
+    if (json is! List<Object?>) {
+      throw const FormatException('Not a list of unmatched titles.');
+    }
+    return [for (final one in json) _unmatched(one)];
+  }
+
+  /// Starts a pass that looks up every title without current details. Refused with
+  /// `provider_key_missing` without a key and `metadata_scan_in_progress` while one runs.
+  Future<OnlinePassStatus> startPass(String sessionToken) async =>
+      OnlinePassStatus.fromJson(
+        await _client.postJson('$_root/metadata/scan', bearer: sessionToken),
+        counted: 'titles',
+      );
+
+  /// The pass that runs, and the last that ended.
+  Future<OnlinePassStatus> passStatus(String sessionToken) async =>
+      OnlinePassStatus.fromJson(
+        await _client.getJson(
+          '$_root/metadata/scan/status',
+          bearer: sessionToken,
+        ),
+        counted: 'titles',
+      );
+
+  /// The language the details are fetched in, such as `de` or `pt-BR`.
+  Future<String> detailsLanguage(String sessionToken) async => _language(
+    await _client.getJson('$_root/metadata/settings', bearer: sessionToken),
+  );
+
+  /// Has the details fetched in [language] from now on, those already here again.
+  Future<String> setDetailsLanguage(
+    String sessionToken,
+    String language,
+  ) async => _language(
+    await _client.putJson(
+      '$_root/metadata/settings',
+      body: {'language': language},
+      bearer: sessionToken,
+    ),
+  );
+
+  static String _language(Object? json) => switch (json) {
+    {'language': final String language} => language,
+    _ => throw const FormatException('Not the metadata settings.'),
+  };
+
   Future<List<MediaItem>> _list(
     String path,
     String sessionToken,
@@ -266,13 +443,18 @@ String _pathOf(String itemId) => _itemId.hasMatch(itemId)
     ? '$_root/$itemId'
     : throw const FormatException('Not a video item.');
 
+/// The path of a picture with its [tag], which is another one once the picture is: the app's image
+/// cache then asks for it again. Null without a picture, which has no tag.
+String? _picture(String path, String? tag) =>
+    tag == null ? null : '$_root/$path?v=${Uri.encodeQueryComponent(tag)}';
+
 MediaItem movieFrom(Object? json) => switch (json) {
   {
     'id': final int id,
     'title': final String title,
     'year': final int? year,
-    'has_poster': final bool hasPoster,
-    'has_backdrop': final bool hasBackdrop,
+    'poster_tag': final String? poster,
+    'backdrop_tag': final String? backdrop,
   } =>
     _watchable(
       json,
@@ -280,8 +462,8 @@ MediaItem movieFrom(Object? json) => switch (json) {
       kind: MediaItemKind.movie,
       title: title,
       year: year,
-      image: hasPoster ? '$_root/movies/$id/poster' : null,
-      backdrop: hasBackdrop ? '$_root/movies/$id/backdrop' : null,
+      image: _picture('movies/$id/poster', poster),
+      backdrop: _picture('movies/$id/backdrop', backdrop),
     ),
   _ => throw const FormatException('Not a movie.'),
 };
@@ -291,8 +473,8 @@ MediaItem showFrom(Object? json) => switch (json) {
     'id': final int id,
     'title': final String title,
     'year': final int? year,
-    'has_poster': final bool hasPoster,
-    'has_backdrop': final bool hasBackdrop,
+    'poster_tag': final String? poster,
+    'backdrop_tag': final String? backdrop,
     'episode_count': final int episodes,
     'watched_count': final int watched,
   } =>
@@ -304,8 +486,9 @@ MediaItem showFrom(Object? json) => switch (json) {
       played: episodes > 0 && watched == episodes,
       watched: watched,
       episodes: episodes,
-      image: hasPoster ? '$_root/shows/$id/poster' : null,
-      backdrop: hasBackdrop ? '$_root/shows/$id/backdrop' : null,
+      image: _picture('shows/$id/poster', poster),
+      backdrop: _picture('shows/$id/backdrop', backdrop),
+      matched: _isMatched(json),
     ),
   _ => throw const FormatException('Not a show.'),
 };
@@ -315,21 +498,22 @@ MediaItem seasonFrom(Object? json) => switch (json) {
     'id': final int id,
     'show': final Object show,
     'number': final int number,
-    'has_poster': final bool hasPoster,
+    'title': final String? title,
+    'poster_tag': final String? poster,
     'episode_count': final int episodes,
     'watched_count': final int watched,
   } =>
     MediaItem(
       id: 'seasons/$id',
       kind: MediaItemKind.season,
-      title: '',
+      title: title ?? '',
       number: number,
       showId: _showOf(show).id,
       showTitle: _showOf(show).title,
       played: episodes > 0 && watched == episodes,
       watched: watched,
       episodes: episodes,
-      image: hasPoster ? '$_root/seasons/$id/poster' : _showOf(show).poster,
+      image: _picture('seasons/$id/poster', poster) ?? _showOf(show).poster,
     ),
   _ => throw const FormatException('Not a season.'),
 };
@@ -343,7 +527,7 @@ MediaItem episodeFrom(Object? json) => switch (json) {
     'number': final int? number,
     'aired_on': final String? airedOn,
     'title': final String? title,
-    'has_still': final bool hasStill,
+    'still_tag': final String? still,
     'file_ids': final List<Object?> files,
   } =>
     _watchable(
@@ -355,7 +539,7 @@ MediaItem episodeFrom(Object? json) => switch (json) {
       season: season,
       showId: _showOf(show).id,
       showTitle: _showOf(show).title,
-      image: hasStill ? '$_root/episodes/$id/still' : _showOf(show).backdrop,
+      image: _picture('episodes/$id/still', still) ?? _showOf(show).backdrop,
       fileIds: [for (final file in files) '$file'],
     ),
   _ => throw const FormatException('Not an episode.'),
@@ -397,9 +581,13 @@ MediaItem _watchable(
       image: image,
       backdrop: backdrop,
       fileIds: fileIds,
+      matched: _isMatched(json),
     ),
   _ => throw const FormatException('Without the progress in it.'),
 };
+
+/// Only an admin is told of a match, and only once there is one.
+bool _isMatched(Object? json) => json is Map && json['matched'] != null;
 
 ({String id, String title, String? poster, String? backdrop}) _showOf(
   Object json,
@@ -407,16 +595,142 @@ MediaItem _watchable(
   {
     'id': final int id,
     'title': final String title,
-    'has_poster': final bool hasPoster,
-    'has_backdrop': final bool hasBackdrop,
+    'poster_tag': final String? poster,
+    'backdrop_tag': final String? backdrop,
   } =>
     (
       id: 'shows/$id',
       title: title,
-      poster: hasPoster ? '$_root/shows/$id/poster' : null,
-      backdrop: hasBackdrop ? '$_root/shows/$id/backdrop' : null,
+      poster: _picture('shows/$id/poster', poster),
+      backdrop: _picture('shows/$id/backdrop', backdrop),
     ),
   _ => throw const FormatException('Not the show of an episode.'),
+};
+
+/// The answer of the item [itemId] on its own.
+VideoDetails _details(String itemId, Object? json) => VideoDetails(
+  item: switch (itemId.split('/').first) {
+    'movies' => movieFrom(json),
+    'shows' => showFrom(json),
+    'episodes' => episodeFrom(json),
+    _ => throw const FormatException('A season has no details.'),
+  },
+  files: switch (json) {
+    {'files': final List<Object?> files} => [
+      for (final file in files) _file(file),
+    ],
+    _ => const [],
+  },
+  premiered: switch (json) {
+    {'aired_on': final String day} ||
+    {'details': {'released_on': final String day}} => _day(day),
+    _ => null,
+  },
+  rating: switch (json) {
+    {'rating': final num rating} => rating.toDouble(),
+    _ => null,
+  },
+  about: switch (json) {
+    {'details': final Map<String, Object?> details} => _about(details),
+    _ => null,
+  },
+);
+
+DateTime? _day(String? day) =>
+    day == null ? null : DateTime.tryParse('${day}T00:00:00Z');
+
+/// A movie's and a show's details have every field, an episode's only the first two.
+VideoAbout _about(Map<String, Object?> json) => switch (json) {
+  {
+    'source': final String source,
+    'overview': final String? overview,
+    'tagline': final String? tagline,
+    'content_rating': final String? contentRating,
+    'imdb_id': final String? imdbId,
+    'ended_on': final String? endedOn,
+    'status': final String? status,
+    'studios': final List<Object?> studios,
+    'genres': final List<Object?> genres,
+    'people': final List<Object?> people,
+  } =>
+    VideoAbout(
+      source: source,
+      overview: overview,
+      tagline: tagline,
+      contentRating: contentRating,
+      imdbId: imdbId,
+      endedOn: _day(endedOn),
+      status: ShowStatus.values.asNameMap()[status],
+      studios: [for (final studio in studios) '$studio'],
+      genres: [
+        for (final genre in genres)
+          switch (genre) {
+            {'name': final String name} => name,
+            _ => throw const FormatException('Not a genre.'),
+          },
+      ],
+      people: [for (final person in people) _person(person)],
+    ),
+  {'source': final String source, 'overview': final String? overview} =>
+    VideoAbout(source: source, overview: overview),
+  _ => throw const FormatException('Not what a source says.'),
+};
+
+MediaPerson _person(Object? json) => switch (json) {
+  {
+    'id': final int id,
+    'name': final String name,
+    'kind': final String kind,
+    'role': final String? role,
+    'portrait_tag': final String? portrait,
+  } =>
+    MediaPerson(
+      name: name,
+      kind: PersonKind.values.asNameMap()[kind] ?? PersonKind.other,
+      role: role,
+      image: _picture('people/$id/portrait', portrait),
+    ),
+  _ => throw const FormatException('Not a person.'),
+};
+
+VideoCandidate _candidate(Object? json) => switch (json) {
+  {
+    'tmdb_id': final int tmdbId,
+    'title': final String title,
+    'original_title': final String? originalTitle,
+    'year': final int? year,
+    'overview': final String? overview,
+    'poster_url': final String? posterUrl,
+  } =>
+    VideoCandidate(
+      tmdbId: tmdbId,
+      title: title,
+      originalTitle: originalTitle,
+      year: year,
+      overview: overview,
+      posterUrl: posterUrl,
+    ),
+  _ => throw const FormatException('Not a candidate.'),
+};
+
+UnmatchedVideo _unmatched(Object? json) => switch (json) {
+  {
+    'kind': final String kind && ('movie' || 'show'),
+    'id': final int id,
+    'title': final String title,
+    'year': final int? year,
+    'left_alone': final bool leftAlone,
+  } =>
+    UnmatchedVideo(
+      item: MediaItem(
+        id: '${kind}s/$id',
+        kind: MediaItemKind.values.byName(kind),
+        title: title,
+        year: year,
+      ),
+      leftAlone: leftAlone,
+    ),
+  _ => throw const FormatException('Not an unmatched title.'),
 };
 
 VideoFile _file(Object? json) => switch (json) {

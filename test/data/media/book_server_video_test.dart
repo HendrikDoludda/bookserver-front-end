@@ -6,6 +6,7 @@ import 'package:bookserver/data/media/book_server_video.dart';
 import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/media/media_server.dart';
+import 'package:bookserver/data/online_pass.dart';
 import 'package:bookserver/data/video_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,7 +155,11 @@ void main() {
       expect((first.title, first.year), ('Heat', 1995));
       expect(first.length, const Duration(milliseconds: 130005));
       expect((first.position, first.played), (null, false));
-      expect(first.image, '/api/v1/video/movies/1/poster');
+      expect(
+        first.image,
+        '/api/v1/video/movies/1/poster?v=a379e995ad81da75',
+        reason: 'another picture is another address, and asked for',
+      );
       expect(first.backdrop, isNull);
       expect(second.image, isNull);
       expect(server.requests.last.url.queryParameters, {
@@ -185,9 +190,8 @@ void main() {
           (films, MediaOrder.added, 'added'),
           (films, MediaOrder.latestEpisode, 'added'),
           (series, MediaOrder.latestEpisode, 'latest_episode'),
-          // Chosen for another server, and kept on the device.
-          (films, MediaOrder.rating, 'added'),
-          (series, MediaOrder.rating, 'added'),
+          (films, MediaOrder.rating, 'rating'),
+          (series, MediaOrder.rating, 'rating'),
         ]) {
           expect(
             await asked(library, MediaListing(order: order, descending: true)),
@@ -209,8 +213,39 @@ void main() {
           ))['watched'],
           'false',
         );
+        expect(
+          await asked(
+            series,
+            const MediaListing(
+              genre: MediaGenre(id: '18', name: 'Drama'),
+            ),
+          ),
+          {'sort': 'title', 'direction': 'asc', 'genre': '18'},
+        );
       },
     );
+
+    test('reads a library’s genres', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/libraries/1/genres': recorded('genres'),
+      });
+
+      expect(
+        [for (final one in await video.genres(films)) (one.id, one.name)],
+        [('18', 'Drama'), ('80', 'Krimi')],
+      );
+    });
+
+    test('a season goes by its own name and poster once it has them', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/shows/1/seasons': recorded('seasons_matched'),
+      });
+
+      final [_, first] = await video.seasons(lost);
+
+      expect(first.title, 'Die Insel');
+      expect(first.image, '/api/v1/video/seasons/1/poster?v=seasonseasonseas');
+    });
 
     test('reads shows, seasons and episodes, each with its show', () async {
       final (video, _) = await videoOn({
@@ -231,7 +266,7 @@ void main() {
       expect(first.showTitle, 'Lost');
       expect(
         first.image,
-        '/api/v1/video/shows/1/poster',
+        '/api/v1/video/shows/1/poster?v=a379e995ad81da75',
         reason: 'the show’s, as it has none of its own',
       );
 
@@ -273,12 +308,13 @@ void main() {
           'show': {
             ...json['show']! as Map<String, Object?>,
             'has_backdrop': true,
+            'backdrop_tag': 'a b&c',
           },
         });
 
         expect(episode.title, '2024-03-05');
         expect(episode.number, isNull);
-        expect(episode.image, '/api/v1/video/shows/1/backdrop');
+        expect(episode.image, '/api/v1/video/shows/1/backdrop?v=a+b%26c');
       },
     );
 
@@ -308,17 +344,13 @@ void main() {
       expect((done.played, done.resumeAt), (true, null));
     });
 
-    test(
-      'has no genres, collections or ratings, and converts nothing',
-      () async {
-        final (video, server) = await videoOn({});
+    test('has no collections, but ratings, and converts nothing', () async {
+      final (video, server) = await videoOn({});
 
-        expect(await video.genres(films), isEmpty);
-        expect(await video.collections(films), isEmpty);
-        expect((video.converts, video.hasRatings), (false, false));
-        expect(server.requests, isEmpty);
-      },
-    );
+      expect(await video.collections(films), isEmpty);
+      expect((video.converts, video.hasRatings), (false, true));
+      expect(server.requests, isEmpty);
+    });
 
     test('an answer of another shape is a FormatException', () async {
       for (final answer in <Object?>[
@@ -379,6 +411,119 @@ void main() {
 
       expect(details.premiered, DateTime.utc(2004, 9, 22));
       expect(details.item.title, 'Pilot');
+    });
+
+    test('without an entry online: no source to credit', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/movies/1': recorded('movie'),
+      });
+
+      final details = await video.details(heat);
+
+      expect(
+        (details.source, details.imdbId, details.summary),
+        (null, null, null),
+      );
+      expect(details.ratings, isEmpty);
+      expect(details.people, isEmpty);
+      expect(details.item.matched, isFalse);
+    });
+
+    test('of a matched movie: all TMDB says of it', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/movies/1': recorded('movie_matched'),
+      });
+
+      final details = await video.details(heat);
+
+      expect((details.source, details.imdbId), ('tmdb', 'tt0113277'));
+      expect(details.summary, 'Ein Meisterdieb und ein Polizist.');
+      expect(details.tagline, 'A Los Angeles crime saga.');
+      expect(details.contentRating, '16');
+      expect(details.genres, ['Krimi', 'Drama']);
+      expect(details.studios, ['Warner Bros.']);
+      expect(details.premiered, DateTime.utc(1995, 12, 15));
+      expect((details.status, details.endYear), (null, null));
+      final rating = details.ratings.single;
+      expect(
+        (rating.kind, rating.score, rating.source),
+        (RatingKind.audience, 7.9, RatingSource.tmdb),
+      );
+      expect(
+        [for (final one in details.people) (one.name, one.kind, one.role)],
+        [
+          ('Michael Mann', PersonKind.director, null),
+          ('Michael Mann', PersonKind.writer, null),
+          ('Al Pacino', PersonKind.actor, 'Vincent Hanna'),
+        ],
+      );
+      expect(
+        [for (final one in details.people) one.image],
+        [null, null, '/api/v1/video/people/1158/portrait?v=portraitportrait'],
+      );
+      expect(
+        details.item.backdrop,
+        '/api/v1/video/movies/1/backdrop?v=backdropbackdrop',
+      );
+      expect(details.item.matched, isTrue);
+      expect(details.file, isNotNull);
+    });
+
+    test('of a matched show: its creator, its network and its end', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/shows/1': recorded('show_matched'),
+      });
+
+      final details = await video.details(lost);
+
+      expect((details.status, details.endYear), (ShowStatus.ended, 2010));
+      expect(details.studios, ['ABC']);
+      expect(details.people.single.kind, PersonKind.creator);
+      expect(details.ratings.single.score, 7.95);
+      expect(details.item.matched, isTrue);
+    });
+
+    test('of a matched episode: its own title, text and day', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/episodes/1': recorded('episode_matched'),
+      });
+
+      final details = await video.details(pilot);
+
+      expect(details.item.title, 'Gestrandet');
+      expect(
+        details.item.image,
+        '/api/v1/video/episodes/1/still?v=stillstillstills',
+      );
+      expect(details.summary, 'Jack wacht im Dschungel auf.');
+      expect(details.premiered, DateTime.utc(2004, 9, 22));
+      expect(details.ratings.single.score, 8.1);
+      expect(details.source, 'tmdb');
+      expect(details.people, isEmpty);
+    });
+
+    test('a person of a kind this app does not know is still listed', () async {
+      final movie = mediaFixtureMap('book_server', 'movie_matched');
+      final about = movie['details']! as Map<String, Object?>;
+      final (video, _) = await videoOn({
+        '/api/v1/video/movies/1': {
+          ...movie,
+          'details': {
+            ...about,
+            'people': [
+              {
+                'id': 1,
+                'name': 'Dante Spinotti',
+                'kind': 'camera',
+                'role': null,
+                'portrait_tag': null,
+              },
+            ],
+          },
+        },
+      });
+
+      expect((await video.details(heat)).people.single.kind, PersonKind.other);
     });
 
     test('names the kind of HDR as players do', () async {
@@ -796,6 +941,162 @@ void main() {
         await expectLater(video.image(path, width: 10), throwsFormatException);
       }
       expect(server.requests, isEmpty);
+    });
+  });
+
+  group('an admin’s calls', () {
+    late FakeServer server;
+    Future<T> ask<T>(
+      Map<String, Object?> answers,
+      Future<T> Function(VideoApi api, String token) call,
+    ) async {
+      server = bookServer((request) async {
+        final key = '${request.method} ${request.url.path}';
+        return answers.containsKey(key) ? jsonAnswer(answers[key]) : notFound();
+      });
+      return (await signedInSession(server))
+          .authorized((api, token) => call(VideoApi(api), token));
+    }
+
+    const candidates = '/api/v1/video/movies/1/metadata/candidates';
+    final found = {
+      'query': 'Heat',
+      'candidates': [
+        {
+          'tmdb_id': 949,
+          'title': 'Heat',
+          'original_title': null,
+          'year': 1995,
+          'overview': 'Ein Meisterdieb.',
+          'poster_url': 'https://image.tmdb.org/t/p/w185/h.jpg',
+        },
+      ],
+    };
+
+    test('a search for an entry, by itself and by words', () async {
+      final own = await ask({
+        'GET $candidates': found,
+      }, (api, token) => api.candidates(token, heat.id));
+
+      expect(own.query, 'Heat');
+      final one = own.candidates.single;
+      expect(
+        (one.tmdbId, one.title, one.originalTitle, one.year, one.overview),
+        (949, 'Heat', null, 1995, 'Ein Meisterdieb.'),
+      );
+      expect(one.posterUrl, 'https://image.tmdb.org/t/p/w185/h.jpg');
+      expect(server.requests.last.url.queryParameters, isEmpty);
+
+      await ask({
+        'GET $candidates': found,
+      }, (api, token) => api.candidates(token, heat.id, query: 'heat & co'));
+      expect(server.requests.last.url.queryParameters, {'query': 'heat & co'});
+    });
+
+    test('choosing and forgetting an entry', () async {
+      await ask({
+        'PUT /api/v1/video/shows/1/metadata_source': recorded('show_matched'),
+      }, (api, token) => api.chooseEntry(token, lost.id, 4607));
+      expect(jsonDecode(server.requests.last.body), {'tmdb_id': 4607});
+
+      await ask({
+        'DELETE /api/v1/video/shows/1/metadata_source': recorded('show'),
+      }, (api, token) => api.forgetEntry(token, lost.id));
+      expect(server.requests.last.method, 'DELETE');
+    });
+
+    test('the titles without an entry, as items to look for', () async {
+      final titles = await ask({
+        'GET /api/v1/video/metadata/unmatched': [
+          ...recorded('unmatched')! as List<Object?>,
+          {
+            'kind': 'show',
+            'id': 9,
+            'title': 'Home videos',
+            'year': null,
+            'library_id': 2,
+            'left_alone': true,
+          },
+        ],
+      }, (api, token) => api.unmatched(token));
+
+      expect(
+        [for (final one in titles) (one.item.id, one.item.kind, one.leftAlone)],
+        [
+          ('movies/1', MediaItemKind.movie, false),
+          ('movies/2', MediaItemKind.movie, false),
+          ('shows/1', MediaItemKind.show, false),
+          ('shows/9', MediaItemKind.show, true),
+        ],
+      );
+      expect((titles[0].item.title, titles[0].item.year), ('Heat', 1995));
+    });
+
+    test('the pass: none yet, one running, one that stopped', () async {
+      const status = 'GET /api/v1/video/metadata/scan/status';
+      final none = await ask({
+        status: recorded('metadata_scan_status'),
+      }, (api, token) => api.passStatus(token));
+      expect((none.running, none.last, none.outcome), (null, null, null));
+
+      const counts = {'titles': 9, 'matched': 2, 'unmatched': 1, 'failed': 3};
+      final started = await ask({
+        'POST /api/v1/video/metadata/scan': {
+          'current': {'started_at': 1, ...counts},
+          'last': null,
+        },
+      }, (api, token) => api.startPass(token));
+      expect((started.running!.all, started.running!.done), (9, 6));
+
+      final stopped = await ask({
+        status: {
+          'current': null,
+          'last': {
+            'started_at': 1,
+            'finished_at': 2,
+            'outcome': 'provider_unavailable',
+            ...counts,
+          },
+        },
+      }, (api, token) => api.passStatus(token));
+      expect(stopped.outcome, OnlinePassOutcome.providerUnavailable);
+      expect(stopped.last!.failed, 3);
+    });
+
+    test('the language of the details', () async {
+      expect(
+        await ask({
+          'GET /api/v1/video/metadata/settings': recorded('metadata_settings'),
+        }, (api, token) => api.detailsLanguage(token)),
+        'en',
+      );
+      expect(
+        await ask({
+          'PUT /api/v1/video/metadata/settings': {'language': 'de'},
+        }, (api, token) => api.setDetailsLanguage(token, 'de')),
+        'de',
+      );
+      expect(jsonDecode(server.requests.last.body), {'language': 'de'});
+    });
+
+    test('an answer of another shape is a FormatException', () async {
+      await expectLater(
+        ask({
+          'GET /api/v1/video/metadata/scan/status': {
+            'current': {'albums': 1, 'matched': 0, 'unmatched': 0, 'failed': 0},
+            'last': null,
+          },
+        }, (api, token) => api.passStatus(token)),
+        throwsFormatException,
+      );
+      await expectLater(
+        ask({
+          'GET /api/v1/video/metadata/unmatched': [
+            {'kind': 'season', 'id': 1},
+          ],
+        }, (api, token) => api.unmatched(token)),
+        throwsFormatException,
+      );
     });
   });
 

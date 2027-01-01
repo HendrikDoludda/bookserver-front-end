@@ -419,7 +419,7 @@ void main() {
   );
 
   group('MusicBrainz', () {
-    const booksOff = {'books': false, 'music': true, 'video': true};
+    const booksOff = {'books': false, 'music': true, 'video': false};
 
     Finder musicBrainzSays(String text) => rowSays('MusicBrainz', text);
 
@@ -544,6 +544,237 @@ void main() {
       expect(
         server.fake.requests.where(
           (request) => request.url.path.startsWith('/api/v1/music/'),
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('TMDB', () {
+    const videoAlone = {'books': false, 'music': false, 'video': true};
+    final keySet = [
+      providerJson('tmdb', ['movies', 'shows'], needsKey: true, keySet: true),
+    ];
+
+    Finder tmdbSays(String text) => rowSays('TMDB', text);
+    Finder tile(String key) => find.widgetWithText(ListTile, english.text(key));
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'with video alone on, TMDB is the only source, and without its key '
+      'no pass starts',
+      (tester) async {
+        final server = ManageServer(modules: videoAlone);
+        await openSources(tester, server);
+
+        expect(row('AniList'), findsNothing);
+        expect(row('MusicBrainz'), findsNothing);
+        expect(
+          find.text(english.text('manage.contact')),
+          findsNothing,
+          reason: 'TMDB asks for none',
+        );
+        expect(
+          tmdbSays(
+            english.text('manage.source_types', {'types': 'Movies, Shows'}),
+          ),
+          findsOneWidget,
+        );
+        expect(tmdbSays(english.text('manage.key_missing')), findsOneWidget);
+        expect(tmdbSays(english.text('media.pass_idle')), findsNothing);
+        expect(
+          tester.widget<ListTile>(tile('media.fetch_details')).enabled,
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets('its key is set like any other, and the pass the server starts '
+        'then shows', (tester) async {
+      final server = ManageServer(modules: videoAlone);
+      await openSources(tester, server);
+      await tap(tester, row('TMDB'));
+      await tester.enterText(keyField(), 'k' * 32);
+      await tester.pump();
+      server.videoPass = {
+        'current': {
+          'started_at': 1,
+          'titles': 12,
+          'matched': 3,
+          'unmatched': 1,
+          'failed': 0,
+        },
+        'last': null,
+      };
+      await save(tester);
+
+      expect(server.changes, [
+        'PUT /api/v1/metadata/providers/tmdb/key {"key":"${'k' * 32}"}',
+      ]);
+      expect(tmdbSays(english.text('manage.key_set')), findsOneWidget);
+      expect(
+        tmdbSays(
+          english.text('media.pass_progress', {'done': '4', 'titles': '12'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ListTile>(tile('media.fetch_details')).enabled,
+        isFalse,
+        reason: 'one runs',
+      );
+
+      server.videoPass = {
+        'current': null,
+        'last': {
+          'started_at': 1,
+          'finished_at': 2,
+          'outcome': 'completed',
+          'titles': 12,
+          'matched': 11,
+          'unmatched': 1,
+          'failed': 0,
+        },
+      };
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tmdbSays(english.text('media.pass_completed')), findsOneWidget);
+      expect(
+        tmdbSays(
+          english.text('media.pass_counts', {
+            'matched': '11',
+            'unmatched': '1',
+            'failed': '0',
+          }),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an admin starts the pass', (tester) async {
+      final server = ManageServer(modules: videoAlone, providers: keySet);
+      await openSources(tester, server);
+
+      await tap(tester, tile('media.fetch_details'));
+
+      expect(server.changes, ['POST /api/v1/video/metadata/scan']);
+      expect(
+        find.text(english.text('media.fetch_details_started')),
+        findsOneWidget,
+      );
+      // Ends the timer that asks how the pass goes.
+      server.videoPass = const {'current': null, 'last': null};
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the language shows by its own name, and another is sent', (
+      tester,
+    ) async {
+      final server = ManageServer(modules: videoAlone, providers: keySet);
+      await openSources(tester, server);
+      final language = tile('media.details_language');
+      expect(
+        find.descendant(of: language, matching: find.textContaining('English')),
+        findsWidgets,
+      );
+
+      await tap(tester, language);
+      await tap(tester, find.text('English'));
+      expect(server.changes, isEmpty, reason: 'it is the language already');
+
+      await tap(tester, language);
+      await tap(tester, find.text('Deutsch'));
+      expect(server.changes, [
+        'PUT /api/v1/video/metadata/settings {"language":"de"}',
+      ]);
+      expect(
+        find.descendant(of: language, matching: find.textContaining('Deutsch')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the titles without details: a tap finds one its entry, and it '
+        'leaves the list', (tester) async {
+      final server = ManageServer(
+        modules: videoAlone,
+        providers: keySet,
+        unmatchedVideos: [
+          {
+            'kind': 'movie',
+            'id': 2,
+            'title': 'Ronin',
+            'year': 1998,
+            'library_id': 1,
+            'left_alone': false,
+          },
+          {
+            'kind': 'show',
+            'id': 2,
+            'title': 'Home videos',
+            'year': null,
+            'library_id': 2,
+            'left_alone': true,
+          },
+        ],
+        videoCandidates: [
+          {
+            'tmdb_id': 8195,
+            'title': 'Ronin',
+            'original_title': null,
+            'year': 1998,
+            'overview': null,
+            'poster_url': null,
+          },
+        ],
+      );
+      await openSources(tester, server);
+      await tap(tester, tile('media.unmatched'));
+
+      expect(rowSays('Ronin', '1998'), findsOneWidget);
+      expect(
+        rowSays('Home videos', english.text('media.unmatched_left_alone')),
+        findsOneWidget,
+      );
+
+      await tap(tester, row('Ronin'));
+      await tap(tester, find.text('Ronin'));
+      await tap(tester, find.text(english.text('manage.use_metadata')));
+
+      expect(server.changes, [
+        'PUT /api/v1/video/movies/2/metadata_source {"tmdb_id":8195}',
+      ]);
+      expect(row('Ronin'), findsNothing);
+      expect(
+        row('Home videos'),
+        findsOneWidget,
+        reason: 'a show, though it has the same number',
+      );
+    });
+
+    testWidgets('with every title matched, the list says so', (tester) async {
+      await openSources(tester, ManageServer(modules: videoAlone));
+      await tap(tester, tile('media.unmatched'));
+
+      expect(find.text(english.text('media.unmatched_empty')), findsOneWidget);
+    });
+
+    testWidgets('with video off, TMDB is not listed', (tester) async {
+      final server = ManageServer(
+        modules: const {'books': true, 'music': true, 'video': false},
+      );
+      await openSources(tester, server);
+
+      expect(row('TMDB'), findsNothing);
+      expect(
+        server.fake.requests.where(
+          (request) => request.url.path.startsWith('/api/v1/video/'),
         ),
         isEmpty,
       );

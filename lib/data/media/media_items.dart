@@ -66,6 +66,7 @@ class MediaItem {
     this.backdrop,
     this.sortTitle,
     this.fileIds = const [],
+    this.matched = false,
   });
 
   final String id;
@@ -112,6 +113,10 @@ class MediaItem {
   /// An episode's files, by the ids `Playback.sourceId` names them with: one file may hold
   /// several episodes. Empty from a server that doesn't say.
   final List<String> fileIds;
+
+  /// Whether its details come from an online source's entry, which an admin may have forgotten: only
+  /// the book server says so, and to an admin alone.
+  final bool matched;
 
   /// How far the user is, from 0 to 1, while started; null before that and once finished.
   double? get progress {
@@ -242,7 +247,7 @@ class MediaSegment {
 }
 
 /// What someone did for an item.
-enum PersonKind { actor, guestStar, director, writer, producer, other }
+enum PersonKind { actor, guestStar, director, writer, producer, creator, other }
 
 /// Someone in an item's cast or crew.
 @immutable
@@ -374,6 +379,8 @@ class MediaDetails {
     this.reviews = const [],
     this.chapters = const [],
     this.file,
+    this.source,
+    this.imdbId,
   });
 
   /// The item as the server holds it now.
@@ -407,6 +414,13 @@ class MediaDetails {
 
   /// A movie's or an episode's file; null for a show.
   final MediaFile? file;
+
+  /// The online source the details come from, by the book server's name for it, which the page has
+  /// to credit; null from any other server.
+  final String? source;
+
+  /// Its id on IMDb, such as tt0113277.
+  final String? imdbId;
 }
 
 /// Where the player finds a track of a [Playback].

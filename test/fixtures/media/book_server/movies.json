@@ -5,8 +5,11 @@
     "initial": "H",
     "year": 1995,
     "duration_ms": 130005,
+    "rating": null,
     "has_poster": true,
     "has_backdrop": false,
+    "poster_tag": "a379e995ad81da75",
+    "backdrop_tag": null,
     "position_ms": null,
     "watched": false
   },
@@ -16,8 +19,11 @@
     "initial": "R",
     "year": 1998,
     "duration_ms": 130000,
+    "rating": null,
     "has_poster": false,
     "has_backdrop": false,
+    "poster_tag": null,
+    "backdrop_tag": null,
     "position_ms": null,
     "watched": false
   }

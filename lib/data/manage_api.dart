@@ -651,7 +651,7 @@ class ManageApi {
 
   /// Sets [key] as the key the online source [provider] answers with, in place of any before; the
   /// server keeps it sealed and never answers it. Refused with `invalid_provider_key` for one that
-  /// isn't 1 to 200 printable ASCII characters once trimmed, and `not_found` for a source that
+  /// isn't 1 to 1000 printable ASCII characters once trimmed, and `not_found` for a source that
   /// takes no key.
   Future<void> setProviderKey(
     String sessionToken,

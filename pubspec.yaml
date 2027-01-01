@@ -110,6 +110,7 @@ flutter:
   assets:
     - assets/translations/en.json
     - assets/licences/
+    - assets/logos/tmdb.png
     - assets/photos/heic_check.heic
 
   # An image asset can refer to one or more resolution-specific "variants", see

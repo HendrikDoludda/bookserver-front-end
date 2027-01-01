@@ -4,7 +4,9 @@
     "id": 1,
     "title": "Lost",
     "has_poster": true,
-    "has_backdrop": false
+    "has_backdrop": false,
+    "poster_tag": "a379e995ad81da75",
+    "backdrop_tag": null
   },
   "season_id": 1,
   "season_number": 1,
@@ -12,7 +14,9 @@
   "aired_on": null,
   "title": null,
   "duration_ms": 130021,
+  "rating": null,
   "has_still": false,
+  "still_tag": null,
   "file_ids": [
     5
   ],

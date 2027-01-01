@@ -14,6 +14,7 @@ class AccountServer {
   var username = 'alice';
   var email = 'alice@example.com';
   var password = 'correct horse battery';
+  var role = 'member';
 
   /// Whether the server sends mail: without it an email change applies at once.
   var mailOn = true;
@@ -41,7 +42,7 @@ class AccountServer {
         'username': username,
         'email': email,
         'email_verified': true,
-        'role': 'member',
+        'role': role,
         'created_at': 1700000000,
         'last_login': null,
       }),

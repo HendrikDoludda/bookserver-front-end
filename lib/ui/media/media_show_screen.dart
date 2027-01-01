@@ -14,6 +14,7 @@ import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
+import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/notice.dart';
@@ -206,14 +207,16 @@ class _MediaShowScreenState extends State<MediaShowScreen>
   @override
   Widget build(BuildContext context) {
     final place = widget.place;
+    final show = _details?.item ?? widget.show;
     return SidebarScaffold(
-      title: widget.show.title,
+      title: show.title,
       actions: [
         IconButton(
           icon: const Icon(Icons.refresh),
           tooltip: context.t('home.reload'),
           onPressed: _loading ? null : _reload,
         ),
+        ?onlineDetailsButton(context, place, show, onChanged: _reload),
         place.userMenu(),
       ],
       sidebar: place.sidebar(),
@@ -272,6 +275,10 @@ class _MediaShowScreenState extends State<MediaShowScreen>
     final years = details?.status == ShowStatus.running
         ? releaseYears(context, show.year, null)
         : releaseYears(context, show.year, details?.endYear);
+    final creators = [
+      for (final person in details?.people ?? const <MediaPerson>[])
+        if (person.kind == PersonKind.creator) person.name,
+    ];
     return DetailHeader(
       picture: MediaCover(
         mediaServers: place.mediaServers,
@@ -293,6 +300,8 @@ class _MediaShowScreenState extends State<MediaShowScreen>
             (null, null) => null,
           },
           credits: [
+            if (creators.isNotEmpty)
+              context.t('media.created_by', {'names': creators.join(', ')}),
             if (details != null && details.studios.isNotEmpty)
               details.studios.join(', '),
           ],
@@ -398,8 +407,8 @@ class _MediaShowScreenState extends State<MediaShowScreen>
                 onTap: () => _openEpisode(episodes[index]),
                 onLongPress: () => offerMediaMenu(
                   rowContext,
-                  widget.place.mediaServers,
-                  widget.place.record.id,
+                  this.context,
+                  widget.place,
                   episodes[index],
                   onChanged: _reload,
                 ),

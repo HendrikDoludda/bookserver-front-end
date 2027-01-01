@@ -16,20 +16,25 @@ void main() {
   final licence = Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/');
 
   /// The credit to [provider] on its own, its links opened into [opened].
-  Future<void> credit(WidgetTester tester, String provider, List<Uri> opened) =>
-      pumpScreen(
-        tester,
-        catalog: english,
-        screen: Scaffold(
-          body: SourceCredit(
-            provider: provider,
-            openLink: (link) async {
-              opened.add(link);
-              return true;
-            },
-          ),
-        ),
-      );
+  Future<void> credit(
+    WidgetTester tester,
+    String provider,
+    List<Uri> opened, {
+    String? imdbId,
+  }) => pumpScreen(
+    tester,
+    catalog: english,
+    screen: Scaffold(
+      body: SourceCredit(
+        provider: provider,
+        imdbId: imdbId,
+        openLink: (link) async {
+          opened.add(link);
+          return true;
+        },
+      ),
+    ),
+  );
 
   String detailsFrom(String name) =>
       english.text('browse.details_from', {'provider': name});
@@ -61,6 +66,33 @@ void main() {
 
         expect(opened, [licence], reason: provider);
       }
+    },
+  );
+
+  testWidgets(
+    "TMDB's credit has its logo, its notice and the title's page on IMDb",
+    (tester) async {
+      final opened = <Uri>[];
+      await credit(tester, 'tmdb', opened, imdbId: 'tt0113277');
+
+      expect(find.text(english.text('browse.tmdb_notice')), findsOneWidget);
+      expect(
+        english.text('browse.tmdb_notice'),
+        'This application uses TMDB and the TMDB APIs but is not endorsed, '
+        'certified, or otherwise approved by TMDB.',
+        reason: 'its terms prescribe the words',
+      );
+      expect(
+        find.image(const AssetImage('assets/logos/tmdb.png')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(detailsFrom('TMDB')));
+      await tester.tap(find.text(english.text('media.imdb_page')));
+
+      expect(opened, [
+        Uri.parse('https://www.themoviedb.org'),
+        Uri.parse('https://www.imdb.com/title/tt0113277/'),
+      ]);
     },
   );
 
@@ -99,6 +131,7 @@ void main() {
       'mangaupdates',
       'metron',
       'openlibrary',
+      'tmdb',
       'wikidata',
     ]) {
       expect(

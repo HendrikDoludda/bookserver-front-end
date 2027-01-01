@@ -120,6 +120,7 @@ class CastGrid extends StatelessWidget {
         PersonKind.director => context.t('media.job_director'),
         PersonKind.writer => context.t('media.job_writer'),
         PersonKind.producer => context.t('media.job_producer'),
+        PersonKind.creator => context.t('media.job_creator'),
         PersonKind.actor ||
         PersonKind.guestStar ||
         PersonKind.other => person.role,

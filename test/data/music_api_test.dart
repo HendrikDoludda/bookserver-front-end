@@ -4,6 +4,7 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart' show SortDirection;
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/music_api.dart';
+import 'package:bookserver/data/online_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -488,7 +489,7 @@ void main() {
       final progress = started.running!;
       expect(
         (
-          progress.albums,
+          progress.all,
           progress.matched,
           progress.unmatched,
           progress.failed,
@@ -499,7 +500,7 @@ void main() {
       expect(started.last, isNull);
       expect(ended.running, isNull);
       expect(ended.last?.done, 4);
-      expect(ended.outcome, AlbumPassOutcome.providerUnavailable);
+      expect(ended.outcome, OnlinePassOutcome.providerUnavailable);
       expectRequest(server.requests[0], 'POST', '/api/v1/music/metadata/scan');
       expectRequest(
         server.requests[1],

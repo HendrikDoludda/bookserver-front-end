@@ -34,7 +34,8 @@ import 'screens.dart';
 /// scan status is [scanStatus];
 /// asking for a scan while one runs or waits is refused, else it waits, as the server's would.
 /// Music's bulk pass over the albums stands as [albumPass]; starting one while one runs, or
-/// without a contact, is refused, else it runs. The online sources answer 404 while books is off.
+/// without a contact, is refused, else it runs. Video's pass stands as [videoPass], and is refused
+/// without TMDB's key. An online source is listed while its module is on.
 class ManageServer {
   ManageServer({
     List<Map<String, Object?>> libraries = const [],
@@ -64,8 +65,13 @@ class ManageServer {
     },
     Map<String, Object?>? scanStatus,
     Map<String, Object?>? albumPass,
+    Map<String, Object?>? videoPass,
+    List<Map<String, Object?>> unmatchedVideos = const [],
+    this.videoCandidates = const [],
   }) : scanStatus = scanStatus ?? scanStatusJson(),
        albumPass = albumPass ?? const {'current': null, 'last': null},
+       videoPass = videoPass ?? const {'current': null, 'last': null},
+       unmatchedVideos = [...unmatchedVideos],
        modules = {...modules},
        libraryAccess = {...libraryAccess},
        users = [
@@ -182,6 +188,19 @@ class ManageServer {
 
   /// What `GET /api/v1/music/metadata/scan/status` answers; a test changes it as a pass moves on.
   Map<String, Object?> albumPass;
+
+  /// What `GET /api/v1/video/metadata/scan/status` answers, as [albumPass].
+  Map<String, Object?> videoPass;
+
+  /// The titles without an entry of TMDB, as `GET /api/v1/video/metadata/unmatched` sends them;
+  /// choosing an entry for one takes it out.
+  final List<Map<String, Object?>> unmatchedVideos;
+
+  /// What TMDB finds for any of them.
+  final List<Map<String, Object?>> videoCandidates;
+
+  /// The language of the movies' and shows' details; setting another changes it.
+  var videoLanguage = 'en';
 
   /// Answers a request before the lists do, when it gives an answer: a refusal, say.
   http.Response? Function(http.Request request)? refuse;
@@ -327,9 +346,31 @@ class ManageServer {
         request.url.queryParameters['query'],
         request.url.queryParameters['provider'],
       ),
-      ('GET', ['metadata', 'providers']) when modules['books'] != true =>
-        notFound(),
-      ('GET', ['metadata', 'providers']) => jsonAnswer(providers),
+      ('GET', ['metadata', 'providers']) => jsonAnswer([
+        for (final one in providers)
+          if (modules[one['name'] == 'tmdb' ? 'video' : 'books'] == true) one,
+      ]),
+      ('GET', ['video', 'metadata', 'scan', 'status']) => jsonAnswer(videoPass),
+      ('POST', ['video', 'metadata', 'scan']) => _startVideoPass(),
+      ('GET', ['video', 'metadata', 'settings']) => jsonAnswer({
+        'language': videoLanguage,
+      }),
+      ('PUT', ['video', 'metadata', 'settings']) => jsonAnswer({
+        'language': videoLanguage = body['language']! as String,
+      }),
+      ('GET', ['video', 'metadata', 'unmatched']) => jsonAnswer(
+        unmatchedVideos,
+      ),
+      ('GET', ['video', _, _, 'metadata', 'candidates']) => jsonAnswer({
+        'query': request.url.queryParameters['query'] ?? 'its own title',
+        'candidates': videoCandidates,
+      }),
+      ('PUT', ['video', final kind, final id, 'metadata_source']) => () {
+        unmatchedVideos.removeWhere(
+          (one) => '${one['kind']}s' == kind && '${one['id']}' == id,
+        );
+        return jsonAnswer(const <String, Object?>{});
+      }(),
       ('GET', ['music', 'metadata', 'scan', 'status']) => jsonAnswer(albumPass),
       ('POST', ['music', 'metadata', 'scan']) => _startAlbumPass(),
       ('PUT', ['metadata', 'providers', final name, 'key']) => _setKey(
@@ -496,6 +537,26 @@ class ManageServer {
       },
     };
     return jsonAnswer(albumPass, 202);
+  }
+
+  http.Response _startVideoPass() {
+    if (_keyed('tmdb')?['key_set'] != true) {
+      return jsonAnswer({'error': 'provider_key_missing'}, 409);
+    }
+    if (videoPass['current'] != null) {
+      return jsonAnswer({'error': 'metadata_scan_in_progress'}, 409);
+    }
+    videoPass = {
+      ...videoPass,
+      'current': {
+        'started_at': 1_766_400_000,
+        'titles': 3,
+        'matched': 0,
+        'unmatched': 0,
+        'failed': 0,
+      },
+    };
+    return jsonAnswer(videoPass, 202);
   }
 
   http.Response _requestScan(Object scope) {
@@ -995,6 +1056,12 @@ const defaultProviders = [
     'name': 'wikidata',
     'library_types': ['books', 'comics', 'manga'],
     'needs_key': false,
+    'key_set': false,
+  },
+  {
+    'name': 'tmdb',
+    'library_types': ['movies', 'shows'],
+    'needs_key': true,
     'key_set': false,
   },
 ];

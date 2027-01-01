@@ -1063,6 +1063,26 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a library of movies has no source to pick, though one serves its type',
+    (tester) async {
+      final server = ManageServer(
+        libraries: [libraryJson(1, 'Films', type: 'movies')],
+      );
+      await openLibraries(tester, server);
+      await tester.tap(find.text('Films'));
+      await tester.pumpAndSettle();
+
+      expect(field('manage.description'), findsOneWidget);
+      expect(
+        server.providers.any((one) => one['name'] == 'tmdb'),
+        isTrue,
+        reason: 'the server offers it',
+      );
+      expect(sourcePicker(), findsNothing);
+    },
+  );
+
   testWidgets('a server from before the choice has no source to pick', (
     tester,
   ) async {

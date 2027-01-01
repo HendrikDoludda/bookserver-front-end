@@ -6,6 +6,7 @@ import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/manage/video_candidates_screen.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
@@ -38,11 +39,15 @@ void main() {
   late RoomServer rooms;
   late FakeServer server;
   late List<FakeVideoEngine> engines;
+
+  /// Why a search at TMDB is refused; null while it isn't.
+  String? refusal;
   setUp(() {
     PaintingBinding.instance.imageCache.clear();
     video = VideoServer();
     rooms = RoomServer();
     engines = [];
+    refusal = null;
     VideoPlayerScreen.engineForTests = () {
       final engine = FakeVideoEngine();
       engines.add(engine);
@@ -62,16 +67,19 @@ void main() {
     WidgetTester tester, {
     List<MediaServerRecord> records = const [],
     PreferencesController? preferences,
+    String role = 'member',
   }) async {
     tester.view.physicalSize = const Size(1200, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final account = AccountServer();
+    final account = AccountServer()..role = role;
     server = FakeServer(
       (request) async =>
           rooms.answer(request) ??
           account.answer(request) ??
-          video.answer(request) ??
+          (refusal != null && request.url.path.endsWith('/metadata/candidates')
+              ? jsonAnswer({'error': refusal}, 409)
+              : video.answer(request)) ??
           (request.url.path == '/api/v1/server'
               ? serverInfoAnswer()
               : notFound()),
@@ -240,7 +248,7 @@ void main() {
       isA<MediaImage>().having(
         (image) => image.path,
         'path',
-        '/api/v1/video/movies/1/poster',
+        '/api/v1/video/movies/1/poster?v=a379e995ad81da75',
       ),
     );
 
@@ -253,31 +261,219 @@ void main() {
     expect(asked('/api/v1/video/libraries/2/shows'), 1);
   });
 
-  testWidgets('a library offers no order by rating and no genre, and lists by the date added while the '
-      'device keeps the rating for another server', (tester) async {
+  testWidgets('a library offers its genres and the order by rating', (
+    tester,
+  ) async {
     final preferences = PreferencesController(store: MemoryPreferencesStore());
     await preferences.setMediaOrder(MediaOrder.rating);
     await preferences.setMediaDescending(true);
     await openHome(tester, preferences: preferences);
     await tap(tester, cardNamed('Films'));
 
-    final listed = server.requests.lastWhere(
-      (request) => request.url.path == '/api/v1/video/libraries/1/movies',
-    );
-    expect(listed.url.queryParameters, {'sort': 'added', 'direction': 'desc'});
+    Map<String, String> listed() => server.requests
+        .lastWhere(
+          (request) => request.url.path == '/api/v1/video/libraries/1/movies',
+        )
+        .url
+        .queryParameters;
+    expect(listed(), {'sort': 'rating', 'direction': 'desc'});
 
     await tap(tester, find.byIcon(Icons.tune).first);
-    expect(text('browse.sort_added'), findsOneWidget);
-    expect(text('media.sort_rating'), findsNothing);
-    expect(text('media.genre'), findsNothing);
+    expect(text('media.sort_rating'), findsOneWidget);
+    await tap(tester, find.text('Krimi'));
+    expect(listed(), {'sort': 'rating', 'direction': 'desc', 'genre': '80'});
 
     await tap(tester, text('media.show_unwatched'));
-    expect(server.requests.last.url.queryParameters['watched'], 'false');
-    expect(
-      preferences.preferences.mediaOrder,
-      MediaOrder.rating,
-      reason: 'a filter leaves the order kept for the other server',
+    expect(listed()['watched'], 'false');
+    expect(listed()['genre'], '80');
+  });
+
+  String credit() => english.text('browse.details_from', {'provider': 'TMDB'});
+
+  testWidgets(
+    "a matched movie's page shows what TMDB says of it, and says so",
+    (tester) async {
+      video.match('movies/1');
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, cardNamed('Heat'));
+
+      expect(find.text('Ein Meisterdieb und ein Polizist.'), findsOneWidget);
+      expect(find.text('A Los Angeles crime saga.'), findsOneWidget);
+      expect(find.text('Krimi'), findsOneWidget);
+      expect(text('media.rating_audience', {'score': '7.9'}), findsOneWidget);
+      expect(
+        text('media.directed_by', {'names': 'Michael Mann'}),
+        findsOneWidget,
+      );
+      expect(find.text(credit()), findsOneWidget);
+      expect(text('browse.tmdb_notice'), findsOneWidget);
+      expect(text('media.imdb_page'), findsOneWidget);
+      expect(
+        find.image(const AssetImage('assets/logos/tmdb.png')),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(
+        cardNamed('Al Pacino'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        tester.widget<CoverCard>(cardNamed('Al Pacino')).detail,
+        'Vincent Hanna',
+      );
+      expect(asked('/api/v1/video/people/1158/portrait'), 1);
+    },
+  );
+
+  testWidgets('a movie without details credits no one', (tester) async {
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tap(tester, cardNamed('Heat'));
+
+    expect(find.byType(MediaItemScreen), findsOneWidget);
+    expect(find.text(credit()), findsNothing);
+    expect(text('browse.tmdb_notice'), findsNothing);
+  });
+
+  testWidgets(
+    "a matched show's page names its creator, its years and its seasons",
+    (tester) async {
+      video.match('shows/1');
+      await openHome(tester);
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+
+      expect(find.text('Ein Flugzeug stürzt ab.'), findsOneWidget);
+      expect(
+        text('media.created_by', {'names': 'J.J. Abrams'}),
+        findsOneWidget,
+      );
+      expect(find.text('ABC'), findsOneWidget);
+      expect(find.textContaining('2010'), findsOneWidget);
+      expect(find.text('Die Insel'), findsWidgets);
+      expect(find.text(credit()), findsOneWidget);
+
+      await tap(tester, text('media.cast'));
+      expect(
+        tester.widget<CoverCard>(cardNamed('J.J. Abrams')).detail,
+        english.text('media.job_creator'),
+      );
+    },
+  );
+
+  group('an admin', () {
+    const heat = {
+      'tmdb_id': 949,
+      'title': 'Heat – Der Coup',
+      'original_title': 'Heat',
+      'year': 1995,
+      'overview': 'Ein Meisterdieb.',
+      'poster_url': null,
+    };
+
+    testWidgets(
+      'finds the details of a movie from its card, and forgets them on '
+      'its page',
+      (tester) async {
+        video.candidates = [heat];
+        await openHome(tester, role: 'admin');
+        await tap(tester, cardNamed('Films'));
+
+        await tester.longPress(cardNamed('Heat'));
+        await tester.pumpAndSettle();
+        expect(text('media.mark_watched'), findsOneWidget);
+        expect(
+          text('media.forget_details'),
+          findsNothing,
+          reason: 'there are none yet',
+        );
+        await tap(tester, text('media.find_details'));
+
+        expect(find.byType(VideoCandidatesScreen), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Heat'), findsOneWidget);
+        expect(find.text('1995'), findsOneWidget);
+        expect(find.text('Ein Meisterdieb.'), findsOneWidget);
+
+        await tap(tester, find.text('Heat – Der Coup'));
+        await tap(tester, text('manage.cancel'));
+        expect(video.changes, isEmpty, reason: 'it asks first');
+
+        await tap(tester, find.text('Heat – Der Coup'));
+        await tap(tester, text('manage.use_metadata'));
+        expect(video.changes, ['PUT movies/1 {"tmdb_id":949}']);
+        expect(find.byType(VideoCandidatesScreen), findsNothing);
+        expect(text('media.details_following'), findsOneWidget);
+        expect(
+          asked('/api/v1/video/libraries/1/movies'),
+          2,
+          reason: 'the list shows what changed',
+        );
+
+        await tap(tester, cardNamed('Heat'));
+        await tap(tester, button('player.more'));
+        await tap(tester, text('media.forget_details'));
+        expect(
+          text('media.forget_details_question', {'title': 'Heat'}),
+          findsOneWidget,
+        );
+        await tap(tester, text('media.forget_details_confirm'));
+
+        expect(video.changes.last, 'DELETE movies/1');
+        expect(
+          find.text(credit()),
+          findsNothing,
+          reason: 'the page loads again',
+        );
+      },
     );
+
+    testWidgets('searches by other words, and is told what fails', (
+      tester,
+    ) async {
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      await tap(tester, button('player.more'));
+      await tap(tester, text('media.find_details'));
+      expect(text('manage.metadata_empty'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Lost 2004');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(server.requests.last.url.queryParameters, {'query': 'Lost 2004'});
+
+      refusal = 'provider_key_missing';
+      await tap(tester, button('media.entry_search'));
+      expect(text('errors.provider_key_missing'), findsOneWidget);
+      expect(text('manage.metadata_empty'), findsNothing);
+    });
+
+    testWidgets('has no such choice for an episode', (tester) async {
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      await tester.longPress(find.text('1. Pilot'));
+      await tester.pumpAndSettle();
+
+      expect(text('media.mark_watched'), findsOneWidget);
+      expect(text('media.find_details'), findsNothing);
+    });
+  });
+
+  testWidgets('a member is offered nothing about the details', (tester) async {
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tester.longPress(cardNamed('Heat'));
+    await tester.pumpAndSettle();
+    expect(text('media.mark_watched'), findsOneWidget);
+    expect(text('media.find_details'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+
+    await tap(tester, cardNamed('Heat'));
+    expect(button('player.more'), findsNothing);
   });
 
   testWidgets(

@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "movie",
+    "id": 1,
+    "title": "Heat",
+    "year": 1995,
+    "library_id": 1,
+    "left_alone": false
+  },
+  {
+    "kind": "movie",
+    "id": 2,
+    "title": "Ronin",
+    "year": 1998,
+    "library_id": 1,
+    "left_alone": false
+  },
+  {
+    "kind": "show",
+    "id": 1,
+    "title": "Lost",
+    "year": 2004,
+    "library_id": 2,
+    "left_alone": false
+  }
+]

@@ -1,26 +1,30 @@
-import 'dart:async';
-
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/session_controller.dart';
+import 'package:bookserver/data/video_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
-import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/manage/library_form_screen.dart';
 import 'package:bookserver/ui/manage/metadata_contact_screen.dart';
+import 'package:bookserver/ui/manage/online_pass_tiles.dart';
 import 'package:bookserver/ui/manage/provider_key_screen.dart';
+import 'package:bookserver/ui/manage/video_details_tiles.dart';
 import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The contact the sources that ask for one are told, opening the screen that sets it; then every
-/// online source the server looks series up through, with the library types it serves — while
-/// books is on. One that answers only with the admin's own key says whether one is set, and opens
-/// the screen that sets or removes it. While music is on, MusicBrainz last: how its bulk pass over
-/// the albums goes, and starting one.
+/// The server's name for the source of movies and shows.
+const _tmdb = 'tmdb';
+
+/// The contact the sources that ask for one are told, opening the screen that sets it, while books
+/// or music is on; then every online source of the modules that are on, with the library types it
+/// serves. One that answers only with the admin's own key says whether one is set, and opens the
+/// screen that sets or removes it. MusicBrainz and TMDB come last, each with how its pass over the
+/// albums or the movies and shows goes, and starting one; TMDB also with its language and the
+/// titles it has no entry for.
 class OnlineSourcesScreen extends StatefulWidget {
   const OnlineSourcesScreen({
     super.key,
@@ -41,8 +45,9 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
 
   Future<List<_Row>> _load() async {
     final modules = ModulesScope.read(context);
+    final books = modules.isOn('books');
     final music = modules.isOn('music');
-    final sources = modules.isOn('books')
+    final sources = books || modules.isOn('video')
         ? await widget.session.authorized(
             (api, token) => ManageApi(api).metadataProviders(token),
           )
@@ -51,9 +56,12 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
       return const [];
     }
     return [
-      ?await _loadContact(),
-      for (final source in sources) _SourceRow(source),
+      if (books || music) ?await _loadContact(),
+      for (final source in sources)
+        if (source.name != _tmdb) _SourceRow(source),
       if (music) const _MusicBrainzRow(),
+      for (final source in sources)
+        if (source.name == _tmdb) _TmdbRow(source),
     ];
   }
 
@@ -100,7 +108,11 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
         ),
       );
 
-  Widget _sourceTile(BuildContext context, MetadataProvider source) => ListTile(
+  Widget _sourceTile(
+    BuildContext context,
+    MetadataProvider source, {
+    List<String> more = const [],
+  }) => ListTile(
     leading: Icon(source.needsKey ? Icons.key : Icons.travel_explore),
     title: Text(sourceName(context, source.name)),
     subtitle: Text(
@@ -114,6 +126,7 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
           }),
         if (source.needsKey)
           context.t(source.keySet ? 'manage.key_set' : 'manage.key_missing'),
+        ...more,
       ].join('\n'),
     ),
     trailing: source.needsKey ? const Icon(Icons.chevron_right) : null,
@@ -126,6 +139,41 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
             ),
           )
         : null,
+  );
+
+  Widget _musicBrainzTiles() => OnlinePassTiles(
+    texts: OnlinePassTexts.albums,
+    load: () => widget.session.authorized(
+      (api, token) => MusicApi(api).albumPassStatus(token),
+    ),
+    start: () => widget.session.authorized(
+      (api, token) => MusicApi(api).startAlbumPass(token),
+    ),
+    source: (context, statusLines) => ListTile(
+      leading: const Icon(Icons.album),
+      title: Text(sourceName(context, 'musicbrainz')),
+      subtitle: Text(
+        [
+          context.t('manage.source_types', {
+            'types': context.t(typeTextKey(LibraryType.music)),
+          }),
+          ...statusLines,
+        ].join('\n'),
+      ),
+    ),
+  );
+
+  Widget _tmdbTiles(MetadataProvider source) => OnlinePassTiles(
+    texts: OnlinePassTexts.videos,
+    canRun: source.keySet,
+    load: () => widget.session.authorized(
+      (api, token) => VideoApi(api).passStatus(token),
+    ),
+    start: () => widget.session.authorized(
+      (api, token) => VideoApi(api).startPass(token),
+    ),
+    source: (context, statusLines) =>
+        _sourceTile(context, source, more: statusLines),
   );
 
   @override
@@ -145,9 +193,14 @@ class _OnlineSourcesScreenState extends State<OnlineSourcesScreen> {
                 const Divider(),
               ],
               _SourceRow(:final source) => [_sourceTile(context, source)],
-              _MusicBrainzRow() => [
+              _MusicBrainzRow() => [const Divider(), _musicBrainzTiles()],
+              _TmdbRow(:final source) => [
                 const Divider(),
-                _AlbumPassTiles(session: widget.session),
+                _tmdbTiles(source),
+                VideoDetailsTiles(
+                  session: widget.session,
+                  onLanguage: () => setState(() => _generation++),
+                ),
               ],
             },
         ],
@@ -178,163 +231,8 @@ final class _MusicBrainzRow extends _Row {
   const _MusicBrainzRow();
 }
 
-/// MusicBrainz, the source of music libraries, with how its bulk pass over the albums goes —
-/// asked again every few seconds while one runs —, then the choice that starts one.
-class _AlbumPassTiles extends StatefulWidget {
-  const _AlbumPassTiles({required this.session});
+final class _TmdbRow extends _Row {
+  const _TmdbRow(this.source);
 
-  final SessionController session;
-
-  @override
-  State<_AlbumPassTiles> createState() => _AlbumPassTilesState();
-}
-
-class _AlbumPassTilesState extends State<_AlbumPassTiles> {
-  // A pass looks up about one album a second.
-  static const _refreshEvery = Duration(seconds: 3);
-
-  AlbumPassStatus? _status;
-  String? _errorKey;
-  var _starting = false;
-  Timer? _refresh;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _refresh?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final status = await widget.session.authorized(
-        (api, token) => MusicApi(api).albumPassStatus(token),
-      );
-      _show(status);
-    } on Exception catch (error) {
-      if (mounted) {
-        setState(
-          () => _errorKey = errorTextKey(error, CatalogScope.of(context)),
-        );
-      }
-    }
-  }
-
-  void _show(AlbumPassStatus status) {
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _status = status;
-      _errorKey = null;
-    });
-    _refresh?.cancel();
-    if (status.running != null) {
-      _refresh = Timer(_refreshEvery, _load);
-    }
-  }
-
-  Future<void> _start() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final catalog = CatalogScope.of(context);
-    setState(() => _starting = true);
-    try {
-      final status = await widget.session.authorized(
-        (api, token) => MusicApi(api).startAlbumPass(token),
-      );
-      _show(status);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(catalog.text('music.fetch_details_started'))),
-        );
-    } on Exception catch (error) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(catalog.text(errorTextKey(error, catalog)))),
-        );
-    } finally {
-      if (mounted) {
-        setState(() => _starting = false);
-      }
-    }
-  }
-
-  String _counts(BuildContext context, AlbumPassProgress progress) =>
-      context.t('music.pass_counts', {
-        'matched': context.number(progress.matched),
-        'unmatched': context.number(progress.unmatched),
-        'failed': context.number(progress.failed),
-      });
-
-  /// How the pass goes: the running one's progress, else how the last ended.
-  List<String> _statusLines(BuildContext context) {
-    if (_errorKey case final errorKey?) {
-      return [context.t(errorKey)];
-    }
-    final status = _status;
-    if (status == null) {
-      return const [];
-    }
-    if (status.running case final running?) {
-      return [
-        context.t('music.pass_progress', {
-          'done': context.number(running.done),
-          'albums': context.number(running.albums),
-        }),
-        _counts(context, running),
-      ];
-    }
-    if (status.last case final last?) {
-      return [
-        if (switch (status.outcome) {
-              AlbumPassOutcome.completed => 'music.pass_completed',
-              AlbumPassOutcome.providerUnavailable =>
-                'music.pass_provider_unavailable',
-              AlbumPassOutcome.failed => 'music.pass_failed',
-              null => null,
-            }
-            case final key?)
-          context.t(key),
-        _counts(context, last),
-      ];
-    }
-    return [context.t('music.pass_idle')];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final status = _status;
-    final canStart = status != null && status.running == null && !_starting;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.album),
-          title: Text(sourceName(context, 'musicbrainz')),
-          subtitle: Text(
-            [
-              context.t('manage.source_types', {
-                'types': context.t(typeTextKey(LibraryType.music)),
-              }),
-              ..._statusLines(context),
-            ].join('\n'),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.travel_explore),
-          title: Text(context.t('music.fetch_details')),
-          subtitle: Text(context.t('music.fetch_details_help')),
-          enabled: canStart,
-          onTap: canStart ? _start : null,
-        ),
-      ],
-    );
-  }
+  final MetadataProvider source;
 }

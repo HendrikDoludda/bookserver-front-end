@@ -1,6 +1,7 @@
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/detail_header.dart';
+import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,7 +57,8 @@ String? ratingsText(BuildContext context, List<MediaRating> ratings) {
 
 /// What is known about a movie, a show or an episode, under its title in its page's header:
 /// [line], its ratings, [actions] — Play and the like, or why the details didn't load — its
-/// tagline, its overview cut to its first lines until More, its genres, [credits] and [file].
+/// tagline, its overview cut to its first lines until More, its genres, [credits], [file] and the
+/// online source it all comes from.
 class MediaAbout extends StatelessWidget {
   const MediaAbout({
     super.key,
@@ -123,6 +125,8 @@ class MediaAbout extends StatelessWidget {
               ),
             for (final credit in credits) Text(credit),
             if (file != null) Text(file, style: subdued),
+            if (details?.source case final source?)
+              SourceCredit(provider: source, imdbId: details?.imdbId),
           ],
         ),
       ),

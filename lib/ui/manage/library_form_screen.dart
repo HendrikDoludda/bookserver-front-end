@@ -156,10 +156,12 @@ class _LibraryFormScreenState extends State<LibraryFormScreen> {
   /// online passes.
   bool get _readByBooks => _type.module == 'books';
 
-  /// The online sources a library of [_type] may use, its default first.
+  /// The online sources a library of [_type] may use, its default first; none for one books
+  /// doesn't read, which takes no choice.
   List<MetadataProvider> get _sourcesOfType => [
-    for (final source in _sources)
-      if (source.libraryTypes.contains(_type)) source,
+    if (_readByBooks)
+      for (final source in _sources)
+        if (source.libraryTypes.contains(_type)) source,
   ];
 
   /// Picks the cover among the ticked series: saving adds them before it sets the cover.

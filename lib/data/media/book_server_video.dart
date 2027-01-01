@@ -29,7 +29,7 @@ class BookServerVideo implements MediaServer {
   bool get converts => false;
 
   @override
-  bool get hasRatings => false;
+  bool get hasRatings => true;
 
   @override
   Future<List<MediaLibrary>> libraries() =>
@@ -62,9 +62,9 @@ class BookServerVideo implements MediaServer {
         api.items(token, int.parse(library.id), library.kind, listing: listing),
   );
 
-  /// None: a file states no genre.
   @override
-  Future<List<MediaGenre>> genres(MediaLibrary library) async => const [];
+  Future<List<MediaGenre>> genres(MediaLibrary library) =>
+      _ask((api, token) => api.genres(token, int.parse(library.id)));
 
   @override
   Future<List<MediaCollection>> collections(MediaLibrary library) async =>
@@ -102,9 +102,28 @@ class BookServerVideo implements MediaServer {
   Future<MediaDetails> details(MediaItem item) async {
     final found = await _ask((api, token) => api.details(token, item.id));
     final file = _preferred(found.files);
+    final about = found.about;
     return MediaDetails(
       item: found.item,
+      summary: about?.overview,
+      tagline: about?.tagline,
+      genres: about?.genres ?? const [],
+      studios: about?.studios ?? const [],
+      contentRating: about?.contentRating,
+      ratings: [
+        if (found.rating case final score?)
+          MediaRating(
+            kind: RatingKind.audience,
+            score: score,
+            source: RatingSource.tmdb,
+          ),
+      ],
       premiered: found.premiered,
+      endYear: about?.endedOn?.year,
+      status: about?.status,
+      people: about?.people ?? const [],
+      source: about?.source,
+      imdbId: about?.imdbId,
       chapters: file?.chapters ?? const [],
       file: file == null ? null : _describe(file),
     );

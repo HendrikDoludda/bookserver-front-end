@@ -8,7 +8,8 @@ import 'media_fixtures.dart';
 
 /// Stands in for the book server's own video with the answers recorded from it: the movies Heat, in
 /// 4K and in 1080p, and Ronin, and the show Lost, whose second file holds its episodes 2 and 3. The
-/// user stopped Heat at 1:10 and goes on with episode 2.
+/// user stopped Heat at 1:10 and goes on with episode 2. None has details from TMDB until [match]
+/// — or an admin's choice of one of [candidates] — gives Heat and Lost theirs.
 class VideoServer {
   /// Each answer by its path; a test may put another in its place, or null for a 404.
   late final answers = <String, Object?>{
@@ -17,6 +18,7 @@ class VideoServer {
       {'id': 2, 'name': 'Series', 'library_type': 'shows'},
     ],
     '$_video/continue_watching': _recorded('continue_watching'),
+    '$_video/libraries/1/genres': _recorded('genres'),
     '$_video/libraries/1/movies': _recorded('movies'),
     '$_video/libraries/2/shows': _recorded('shows'),
     '$_video/movies/1': {
@@ -37,7 +39,32 @@ class VideoServer {
   /// Every progress sent, as `<the item's path> <the body>`.
   final progress = <String>[];
 
+  /// Every entry chosen or forgotten, as `<method> <the item's path> <the body>`.
+  final changes = <String>[];
+
+  /// What TMDB finds for a movie or a show, whatever it is searched for.
+  var candidates = <Object?>[];
+
   static const _video = '/api/v1/video';
+
+  /// Gives [item], `movies/1` or `shows/1`, its details as TMDB has them, and its list entry the
+  /// mark an admin sees.
+  void match(String item) {
+    final (name, list) = item == 'movies/1'
+        ? ('movie', '$_video/libraries/1/movies')
+        : ('show', '$_video/libraries/2/shows');
+    answers['$_video/$item'] = _recorded('${name}_matched');
+    answers[list] = [
+      for (final entry in answers[list]! as List<Object?>)
+        {
+          ...entry! as Map<String, Object?>,
+          if ((entry as Map<String, Object?>)['id'] == 1) 'matched': 'auto',
+        },
+    ];
+    if (name == 'show') {
+      answers['$_video/shows/1/seasons'] = _recorded('seasons_matched');
+    }
+  }
 
   static Object? _recorded(String name) => mediaFixture('book_server', name);
 
@@ -69,8 +96,30 @@ class VideoServer {
       return jsonAnswer(_recorded('progress'));
     }
     if (path.startsWith('$_video/') &&
-        (path.endsWith('/poster') || path.endsWith('/backdrop'))) {
+        (path.endsWith('/poster') ||
+            path.endsWith('/backdrop') ||
+            path.endsWith('/portrait'))) {
       return http.Response.bytes(onePixelPng, 200);
+    }
+    if (path.endsWith('/metadata/candidates')) {
+      return jsonAnswer({
+        'query': request.url.queryParameters['query'] ?? 'Heat',
+        'candidates': candidates,
+      });
+    }
+    if (path.endsWith('/metadata_source')) {
+      final item = path
+          .substring('$_video/'.length)
+          .replaceFirst('/metadata_source', '');
+      changes.add('${request.method} $item ${request.body}'.trim());
+      if (request.method == 'PUT') {
+        match(item);
+      } else {
+        answers['$_video/$item'] = _recorded(
+          item.startsWith('movies') ? 'movie' : 'show',
+        );
+      }
+      return jsonAnswer(answers['$_video/$item']);
     }
     return switch (answers[path]) {
       null => null,

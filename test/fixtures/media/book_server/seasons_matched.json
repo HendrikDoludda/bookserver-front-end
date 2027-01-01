@@ -1,0 +1,36 @@
+[
+  {
+    "id": 2,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false,
+      "poster_tag": "a379e995ad81da75",
+      "backdrop_tag": null
+    },
+    "number": 0,
+    "title": null,
+    "has_poster": false,
+    "poster_tag": null,
+    "episode_count": 1,
+    "watched_count": 0
+  },
+  {
+    "id": 1,
+    "show": {
+      "id": 1,
+      "title": "Lost",
+      "has_poster": true,
+      "has_backdrop": false,
+      "poster_tag": "a379e995ad81da75",
+      "backdrop_tag": null
+    },
+    "number": 1,
+    "title": "Die Insel",
+    "has_poster": true,
+    "poster_tag": "seasonseasonseas",
+    "episode_count": 4,
+    "watched_count": 3
+  }
+]

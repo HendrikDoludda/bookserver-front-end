@@ -1,6 +1,7 @@
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/browse_api.dart' show SortDirection;
 import 'package:bookserver/data/music_items.dart';
+import 'package:bookserver/data/online_pass.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// An artist as a track or an album names them.
@@ -152,52 +153,6 @@ class ReleaseCandidates {
 
   final String query;
   final List<ReleaseCandidate> candidates;
-}
-
-/// How a bulk pass over the albums ended; null for an end this app doesn't know.
-enum AlbumPassOutcome {
-  completed('completed'),
-
-  /// MusicBrainz failed five lookups in a row.
-  providerUnavailable('provider_unavailable'),
-  failed('failed');
-
-  const AlbumPassOutcome(this.serverName);
-
-  final String serverName;
-}
-
-/// How far a bulk pass got: of [albums], how many took a release, found none or several, or
-/// couldn't be looked up.
-class AlbumPassProgress {
-  const AlbumPassProgress({
-    required this.albums,
-    required this.matched,
-    required this.unmatched,
-    required this.failed,
-  });
-
-  final int albums;
-  final int matched;
-  final int unmatched;
-  final int failed;
-
-  int get done => matched + unmatched + failed;
-}
-
-/// The bulk pass that runs, and the last that ended, since the server started.
-class AlbumPassStatus {
-  const AlbumPassStatus({
-    required this.running,
-    required this.last,
-    this.outcome,
-  });
-
-  final AlbumPassProgress? running;
-  final AlbumPassProgress? last;
-
-  /// How [last] ended.
-  final AlbumPassOutcome? outcome;
 }
 
 /// A track, its artists in their order.
@@ -505,54 +460,24 @@ class MusicApi {
   /// Starts looking up every album never matched, in the background, and answers the pass's
   /// status. Refused with `metadata_contact_missing` without a contact, and
   /// `metadata_scan_in_progress` while a pass runs.
-  Future<AlbumPassStatus> startAlbumPass(String sessionToken) async =>
-      _passStatus(
+  Future<OnlinePassStatus> startAlbumPass(String sessionToken) async =>
+      OnlinePassStatus.fromJson(
         await _client.postJson(
           '/api/v1/music/metadata/scan',
           bearer: sessionToken,
         ),
+        counted: 'albums',
       );
 
   /// The bulk pass that runs, and the last that ended.
-  Future<AlbumPassStatus> albumPassStatus(String sessionToken) async =>
-      _passStatus(
+  Future<OnlinePassStatus> albumPassStatus(String sessionToken) async =>
+      OnlinePassStatus.fromJson(
         await _client.getJson(
           '/api/v1/music/metadata/scan/status',
           bearer: sessionToken,
         ),
+        counted: 'albums',
       );
-
-  static AlbumPassStatus _passStatus(Object? json) => switch (json) {
-    {'current': final Object? current, 'last': final Object? last} =>
-      AlbumPassStatus(
-        running: current == null ? null : _passProgress(current),
-        last: last == null ? null : _passProgress(last),
-        outcome: switch (last) {
-          {'outcome': final String outcome} =>
-            AlbumPassOutcome.values
-                .where((one) => one.serverName == outcome)
-                .firstOrNull,
-          _ => null,
-        },
-      ),
-    _ => throw const FormatException('Not a bulk pass\'s status.'),
-  };
-
-  static AlbumPassProgress _passProgress(Object? json) => switch (json) {
-    {
-      'albums': final int albums,
-      'matched': final int matched,
-      'unmatched': final int unmatched,
-      'failed': final int failed,
-    } =>
-      AlbumPassProgress(
-        albums: albums,
-        matched: matched,
-        unmatched: unmatched,
-        failed: failed,
-      ),
-    _ => throw const FormatException('Not a bulk pass\'s progress.'),
-  };
 
   static ReleaseCandidate _candidate(Object? json) => switch (json) {
     {

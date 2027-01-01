@@ -4,8 +4,11 @@
     "title": "Lost",
     "initial": "L",
     "year": 2004,
+    "rating": null,
     "has_poster": true,
     "has_backdrop": false,
+    "poster_tag": "a379e995ad81da75",
+    "backdrop_tag": null,
     "episode_count": 5,
     "watched_count": 3
   }

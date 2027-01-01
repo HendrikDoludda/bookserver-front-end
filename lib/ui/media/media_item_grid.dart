@@ -70,8 +70,8 @@ Widget mediaPageCard(
     },
     onLongPress: () => offerMediaMenu(
       cardContext,
-      place.mediaServers,
-      place.record.id,
+      pageContext,
+      place,
       item,
       onChanged: onChanged,
     ),

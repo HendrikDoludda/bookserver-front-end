@@ -1,0 +1,44 @@
+{
+  "id": 1,
+  "title": "Lost",
+  "initial": "L",
+  "year": 2004,
+  "rating": 7.95,
+  "has_poster": true,
+  "has_backdrop": false,
+  "poster_tag": "a379e995ad81da75",
+  "backdrop_tag": null,
+  "episode_count": 5,
+  "watched_count": 3,
+  "matched": "admin",
+  "details": {
+    "source": "tmdb",
+    "tmdb_id": 4607,
+    "imdb_id": "tt0411008",
+    "original_title": "Lost",
+    "overview": "Ein Flugzeug stürzt ab.",
+    "tagline": null,
+    "content_rating": null,
+    "released_on": "2004-09-22",
+    "ended_on": "2010-05-23",
+    "status": "ended",
+    "studios": [
+      "ABC"
+    ],
+    "genres": [
+      {
+        "id": 18,
+        "name": "Drama"
+      }
+    ],
+    "people": [
+      {
+        "id": 15344,
+        "name": "J.J. Abrams",
+        "kind": "creator",
+        "role": null,
+        "portrait_tag": null
+      }
+    ]
+  }
+}
