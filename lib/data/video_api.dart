@@ -85,6 +85,7 @@ class VideoDetails {
     this.rating,
     this.scores,
     this.about,
+    this.collections = const [],
   });
 
   final MediaItem item;
@@ -101,6 +102,25 @@ class VideoDetails {
 
   /// Null while it is matched to no entry of an online source.
   final VideoAbout? about;
+
+  /// Those it is in, by name; none for an episode.
+  final List<MediaCollection> collections;
+}
+
+/// A collection an admin may put a movie or a show in.
+@immutable
+class CollectionChoice {
+  const CollectionChoice({
+    required this.id,
+    required this.name,
+    required this.contains,
+  });
+
+  final int id;
+  final String name;
+
+  /// Whether the movie or the show is in it.
+  final bool contains;
 }
 
 /// What the online source [source] says of a movie, a show or an episode.
@@ -437,15 +457,8 @@ class VideoApi {
   );
 
   /// The movies and shows on the user's plan to watch, the last added first.
-  Future<List<MediaItem>> planned(String sessionToken) => _list(
-    '$_root/planned',
-    sessionToken,
-    (entry) => switch (entry) {
-      {'kind': 'movie'} => movieFrom(entry),
-      {'kind': 'show'} => showFrom(entry),
-      _ => throw const FormatException('Neither a movie nor a show.'),
-    },
-  );
+  Future<List<MediaItem>> planned(String sessionToken) =>
+      _list('$_root/planned', sessionToken, _movieOrShow);
 
   /// Puts the movie or the show [itemId] on the user's plan to watch, or takes it off; either is
   /// fine when it already is. The server takes it off by itself once the user watched it.
@@ -461,6 +474,90 @@ class VideoApi {
       await _client.deleteJson(path, bearer: sessionToken);
     }
   }
+
+  /// The collections of a library, by name.
+  Future<List<MediaCollection>> collections(
+    String sessionToken,
+    int libraryId,
+  ) async => _collections(
+    await _client.getJson(
+      '$_root/libraries/$libraryId/collections',
+      bearer: sessionToken,
+    ),
+  );
+
+  /// The movies and shows of the collection [id], by release.
+  Future<List<MediaItem>> collectionItems(String sessionToken, int id) async {
+    final json = await _client.getJson(
+      '$_root/collections/$id',
+      bearer: sessionToken,
+    );
+    return switch (json) {
+      {'titles': final List<Object?> titles} => [
+        for (final title in titles) _movieOrShow(title),
+      ],
+      _ => throw const FormatException('Not a collection.'),
+    };
+  }
+
+  /// For admins: the collections the movie or the show [itemId] can be put in, by name.
+  Future<List<CollectionChoice>> collectionChoices(
+    String sessionToken,
+    String itemId,
+  ) async {
+    final json = await _client.getJson(
+      '${_pathOf(itemId)}/collections',
+      bearer: sessionToken,
+    );
+    return switch (json) {
+      final List<Object?> choices => [
+        for (final choice in choices) _collectionChoice(choice),
+      ],
+      _ => throw const FormatException('Not a list of collections.'),
+    };
+  }
+
+  /// For admins: makes the collection [name] in the library of [itemId], with [itemId] in it.
+  /// Refused with `invalid_name`, as [renameCollection] is.
+  Future<CollectionChoice> createCollection(
+    String sessionToken,
+    String itemId,
+    String name,
+  ) async => _collectionChoice(
+    await _client.postJson(
+      '${_pathOf(itemId)}/collections',
+      body: {'name': name},
+      bearer: sessionToken,
+    ),
+  );
+
+  /// For admins: puts the movie or the show [itemId] in the collection [id], or takes it out;
+  /// either is fine when it already is.
+  Future<void> setInCollection(
+    String sessionToken,
+    String itemId,
+    int id, {
+    required bool contains,
+  }) async {
+    final path = '${_pathOf(itemId)}/collections/$id';
+    if (contains) {
+      await _client.putJson(path, bearer: sessionToken);
+    } else {
+      await _client.deleteJson(path, bearer: sessionToken);
+    }
+  }
+
+  /// For admins: a collection made by hand is called [name] from now on.
+  Future<void> renameCollection(String sessionToken, int id, String name) =>
+      _client.patchJson(
+        '$_root/collections/$id',
+        body: {'name': name},
+        bearer: sessionToken,
+      );
+
+  /// For admins: deletes a collection made by hand; its movies and shows stay.
+  Future<void> deleteCollection(String sessionToken, int id) =>
+      _client.deleteJson('$_root/collections/$id', bearer: sessionToken);
 
   /// The person [personId] with the movies and shows they are in.
   Future<VideoPerson> person(String sessionToken, int personId) async =>
@@ -791,6 +888,47 @@ MediaItem showFrom(Object? json) => switch (json) {
   _ => throw const FormatException('Not a show.'),
 };
 
+/// An entry of a list that holds both, by its `kind`.
+MediaItem _movieOrShow(Object? json) => switch (json) {
+  {'kind': 'movie'} => movieFrom(json),
+  {'kind': 'show'} => showFrom(json),
+  _ => throw const FormatException('Neither a movie nor a show.'),
+};
+
+List<MediaCollection> _collections(Object? json) => switch (json) {
+  final List<Object?> collections => [
+    for (final collection in collections)
+      switch (collection) {
+        {
+          'id': final int id,
+          'name': final String name,
+          'by_hand': final bool byHand,
+          'title_count': final int count,
+          'poster_tag': final String? poster,
+        } =>
+          MediaCollection(
+            id: '$id',
+            title: name,
+            count: count,
+            image: _picture('collections/$id/poster', poster),
+            byHand: byHand,
+          ),
+        _ => throw const FormatException('Not a collection.'),
+      },
+  ],
+  _ => throw const FormatException('Not a list of collections.'),
+};
+
+CollectionChoice _collectionChoice(Object? json) => switch (json) {
+  {
+    'id': final int id,
+    'name': final String name,
+    'contains': final bool contains,
+  } =>
+    CollectionChoice(id: id, name: name, contains: contains),
+  _ => throw const FormatException('Not a collection to choose.'),
+};
+
 MediaItem seasonFrom(Object? json) => switch (json) {
   {
     'id': final int id,
@@ -943,6 +1081,10 @@ VideoDetails _details(String itemId, Object? json) => VideoDetails(
     {'details': final Map<String, Object?> details} => _about(details),
     _ => null,
   },
+  collections: switch (json) {
+    {'collections': final Object collections} => _collections(collections),
+    _ => const [],
+  },
 );
 
 DateTime? _day(String? day) =>
@@ -1029,25 +1171,21 @@ MediaPerson _personNamed(Object? json) => switch (json) {
 };
 
 PersonTitle _personTitle(Object? json) => switch (json) {
-  {
-    'kind': final String kind && ('movie' || 'show'),
-    'credits': final List<Object?> credits,
-  } =>
-    PersonTitle(
-      item: kind == 'movie' ? movieFrom(json) : showFrom(json),
-      parts: [
-        for (final credit in credits)
-          switch (credit) {
-            {'kind': final String kind, 'role': final String? role} =>
-              MediaPerson(
-                name: '',
-                kind: PersonKind.values.asNameMap()[kind] ?? PersonKind.other,
-                role: role,
-              ),
-            _ => throw const FormatException('Not a credit.'),
-          },
-      ],
-    ),
+  {'credits': final List<Object?> credits} => PersonTitle(
+    item: _movieOrShow(json),
+    parts: [
+      for (final credit in credits)
+        switch (credit) {
+          {'kind': final String kind, 'role': final String? role} =>
+            MediaPerson(
+              name: '',
+              kind: PersonKind.values.asNameMap()[kind] ?? PersonKind.other,
+              role: role,
+            ),
+          _ => throw const FormatException('Not a credit.'),
+        },
+    ],
+  ),
   _ => throw const FormatException("Not a person's title."),
 };
 

@@ -1,5 +1,4 @@
 import 'package:bookserver/data/media/media_items.dart';
-import 'package:bookserver/data/media/media_server.dart';
 import 'package:bookserver/data/video_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/error_text.dart';
@@ -18,10 +17,7 @@ List<PopupMenuEntry<VoidCallback>> onlineDetailsChoices(
   MediaItem item, {
   required VoidCallback onChanged,
 }) => [
-  if (place.account.isAdmin &&
-      place.record is BookServerEntry &&
-      (item.kind == MediaItemKind.movie ||
-          item.kind == MediaItemKind.show)) ...[
+  if (place.manages(item)) ...[
     PopupMenuItem(
       value: () => _find(context, place, item, onChanged),
       child: Text(context.t('media.find_details')),
@@ -33,28 +29,6 @@ List<PopupMenuEntry<VoidCallback>> onlineDetailsChoices(
       ),
   ],
 ];
-
-/// [onlineDetailsChoices] as a button for the top bar of the item's page; null without any.
-Widget? onlineDetailsButton(
-  BuildContext context,
-  MediaPlace place,
-  MediaItem item, {
-  required VoidCallback onChanged,
-}) {
-  final choices = onlineDetailsChoices(
-    context,
-    place,
-    item,
-    onChanged: onChanged,
-  );
-  return choices.isEmpty
-      ? null
-      : PopupMenuButton<VoidCallback>(
-          tooltip: context.t('player.more'),
-          itemBuilder: (_) => choices,
-          onSelected: (choice) => choice(),
-        );
-}
 
 Future<void> _find(
   BuildContext context,

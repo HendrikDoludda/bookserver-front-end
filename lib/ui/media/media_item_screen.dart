@@ -12,10 +12,11 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/media/media_cast_reviews.dart';
+import 'package:bookserver/ui/media/media_collections_screen.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_names.dart';
-import 'package:bookserver/ui/media/media_online_details.dart';
+import 'package:bookserver/ui/media/media_menu.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
@@ -200,7 +201,7 @@ class _MediaItemScreenState extends State<MediaItemScreen>
           onPressed: _loading ? null : _reload,
         ),
         PlanButton(place: place, item: item, onChanged: _reload),
-        ?onlineDetailsButton(context, place, item, onChanged: _reload),
+        ?mediaAdminButton(context, place, item, onChanged: _reload),
         place.userMenu(),
       ],
       sidebar: place.sidebar(),
@@ -301,6 +302,11 @@ class _MediaItemScreenState extends State<MediaItemScreen>
             if (writers.isNotEmpty)
               context.t('media.written_by', {'names': writers.join(', ')}),
           ],
+          collections: CollectionLinks(
+            place: widget.place,
+            collections: details?.collections ?? const [],
+            onClosed: _reloadShown,
+          ),
           file: switch (details?.file) {
             final file? => fileText(file),
             null => null,

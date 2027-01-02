@@ -93,8 +93,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
         widget.record.id,
         (server) => server.collections(widget.library),
       );
-      if (mounted && collections.isNotEmpty) {
-        setState(() => _hasCollections = true);
+      if (mounted) {
+        setState(() => _hasCollections = collections.isNotEmpty);
       }
     } on Exception {
       // The library lists its items without them; only the Collections button stays away.
@@ -193,6 +193,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   void _changed() {
     if (mounted) {
       _reloads.value++;
+      // An admin may have made the first one, or deleted the last.
+      if (widget.record is BookServerEntry) {
+        unawaited(_findCollections());
+      }
     }
   }
 

@@ -22,8 +22,7 @@ class MediaLibrary {
   final String? image;
 }
 
-/// A group of a library's movies or shows that the server keeps, in an order of its own: Plex's
-/// collections.
+/// A group of a library's movies or shows that the server keeps, in an order of its own.
 @immutable
 class MediaCollection {
   const MediaCollection({
@@ -31,6 +30,7 @@ class MediaCollection {
     required this.title,
     this.count,
     this.image,
+    this.byHand = false,
   });
 
   final String id;
@@ -41,6 +41,9 @@ class MediaCollection {
 
   /// Its poster: a path on the media server, which `MediaServer.image` loads.
   final String? image;
+
+  /// Whether an admin of the book server made it, and may rename and delete it here.
+  final bool byHand;
 }
 
 /// What a media item is.
@@ -405,6 +408,7 @@ class MediaDetails {
     this.source,
     this.entryId,
     this.imdbId,
+    this.collections = const [],
   });
 
   /// The item as the server holds it now.
@@ -452,6 +456,9 @@ class MediaDetails {
 
   /// Its id on IMDb, such as tt0113277.
   final String? imdbId;
+
+  /// The collections a movie or a show is in, where the server says it.
+  final List<MediaCollection> collections;
 }
 
 /// Where the player finds a track of a [Playback].

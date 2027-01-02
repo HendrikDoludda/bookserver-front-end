@@ -7,6 +7,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/manage/video_candidates_screen.dart';
+import 'package:bookserver/ui/media/media_collections_screen.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
@@ -902,6 +903,189 @@ void main() {
 
       expect(text('media.mark_watched'), findsOneWidget);
       expect(text('media.find_details'), findsNothing);
+    });
+  });
+
+  group('collections', () {
+    Finder chip(String name) => find.widgetWithText(ActionChip, name);
+    Finder tile(String name) => find.widgetWithText(CheckboxListTile, name);
+
+    StubCollection oceans() => StubCollection(
+      "Ocean's",
+      byHand: false,
+      items: ['movies/2', 'movies/1'],
+    );
+
+    Future<void> openMenu(WidgetTester tester, String card) async {
+      await tester.longPress(cardNamed(card));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("open from a library's top bar, a film series' titles in its "
+        'order, without a menu to change it', (tester) async {
+      video.collections[3] = oceans();
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, button('media.collections'));
+
+      expect(cards(tester), [
+        ("Ocean's", english.plural('media.collection_count', 2)),
+      ]);
+      await tap(tester, cardNamed("Ocean's"));
+      expect([for (final (name, _) in cards(tester)) name], ['Ronin', 'Heat']);
+      expect(button('player.more'), findsNothing);
+    });
+
+    testWidgets('a library without any has no button', (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      expect(button('media.collections'), findsNothing);
+    });
+
+    testWidgets("link from a title's page, which has none without", (
+      tester,
+    ) async {
+      video.collections[3] = oceans();
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, cardNamed('Heat'));
+      await tap(tester, chip("Ocean's"));
+      expect(find.byType(MediaCollectionScreen), findsOneWidget);
+      await tap(tester, cardNamed('Ronin'));
+      for (var page = 0; page < 3; page++) {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      expect(find.byType(ActionChip), findsNothing);
+    });
+
+    testWidgets('an admin makes one from a title, puts others in and takes '
+        'them out', (tester) async {
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Films'));
+      await openMenu(tester, 'Heat');
+      await tap(tester, text('media.collections_choose'));
+      expect(find.byType(CheckboxListTile), findsNothing);
+
+      await tap(tester, text('media.collection_new'));
+      await tester.enterText(find.byType(TextField), ' Heists ');
+      await tester.pump();
+      await tap(tester, text('manage.save'));
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isTrue);
+      await tap(tester, text('media.collections_done'));
+      expect(
+        button('media.collections'),
+        findsOneWidget,
+        reason: 'the library has its first',
+      );
+
+      await openMenu(tester, 'Ronin');
+      await tap(tester, text('media.collections_choose'));
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isFalse);
+      await tap(tester, tile('Heists'));
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isTrue);
+      await tap(tester, tile('Heists'));
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isFalse);
+      expect(video.changes, [
+        'POST movies/1/collections {"name":"Heists"}',
+        'PUT movies/2/collections/1',
+        'DELETE movies/2/collections/1',
+      ]);
+    });
+
+    testWidgets("an admin changes them on a title's page too, which shows it", (
+      tester,
+    ) async {
+      video.collections[1] = StubCollection('Islands', library: 2);
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      expect(chip('Islands'), findsNothing);
+      await tap(tester, button('player.more'));
+      await tap(tester, text('media.collections_choose'));
+      await tap(tester, tile('Islands'));
+      await tap(tester, text('media.collections_done'));
+      expect(chip('Islands'), findsOneWidget);
+    });
+
+    testWidgets('a change the server refuses says so and stays undone', (
+      tester,
+    ) async {
+      video
+        ..collections[1] = StubCollection('Heists')
+        ..refusesCollections = true;
+      await openHome(tester, role: 'admin');
+      await tap(tester, cardNamed('Films'));
+      await openMenu(tester, 'Heat');
+      await tap(tester, text('media.collections_choose'));
+      await tap(tester, tile('Heists'));
+      expect(text('errors.internal_error'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isFalse);
+
+      video.refusesCollections = false;
+      await tap(tester, tile('Heists'));
+      expect(text('errors.internal_error'), findsNothing);
+      expect(tester.widget<CheckboxListTile>(tile('Heists')).value, isTrue);
+    });
+
+    testWidgets(
+      'an admin renames one made by hand, and deletes it once asked',
+      (tester) async {
+        video.collections[1] = StubCollection('Heists', items: ['movies/1']);
+        await openHome(tester, role: 'admin');
+        await tap(tester, cardNamed('Films'));
+        await tap(tester, button('media.collections'));
+        await tap(tester, cardNamed('Heists'));
+
+        await tap(tester, button('player.more'));
+        await tap(tester, text('media.collection_rename'));
+        await tester.enterText(find.byType(TextField), 'Cops');
+        await tester.pump();
+        await tap(tester, text('manage.save'));
+        expect(find.widgetWithText(AppBar, 'Cops'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(cardNamed('Cops'), findsOneWidget);
+
+        await tap(tester, cardNamed('Cops'));
+        await tap(tester, button('player.more'));
+        await tap(tester, text('media.collection_delete'));
+        expect(
+          text('media.collection_delete_question', {'name': 'Cops'}),
+          findsOneWidget,
+        );
+        await tap(tester, text('manage.cancel'));
+        expect(video.collections, hasLength(1));
+        await tap(tester, button('player.more'));
+        await tap(tester, text('media.collection_delete'));
+        await tap(tester, text('manage.delete'));
+        expect(video.collections, isEmpty);
+        expect(text('media.collections_empty'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(button('media.collections'), findsNothing);
+      },
+    );
+
+    testWidgets('a member sees one made by hand and changes nothing', (
+      tester,
+    ) async {
+      video.collections[1] = StubCollection('Heists', items: ['movies/1']);
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await openMenu(tester, 'Heat');
+      expect(text('media.mark_watched'), findsOneWidget);
+      expect(text('media.collections_choose'), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await tap(tester, button('media.collections'));
+      await tap(tester, cardNamed('Heists'));
+      expect(cardNamed('Heat'), findsOneWidget);
+      expect(button('player.more'), findsNothing);
     });
   });
 

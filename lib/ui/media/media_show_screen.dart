@@ -10,11 +10,12 @@ import 'package:bookserver/ui/error_text.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/media/media_about.dart';
 import 'package:bookserver/ui/media/media_cast_reviews.dart';
+import 'package:bookserver/ui/media/media_collections_screen.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
-import 'package:bookserver/ui/media/media_online_details.dart';
+
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
@@ -226,7 +227,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
           onPressed: _loading ? null : _reload,
         ),
         PlanButton(place: place, item: show, onChanged: _reload),
-        ?onlineDetailsButton(context, place, show, onChanged: _reload),
+        ?mediaAdminButton(context, place, show, onChanged: _reload),
         place.userMenu(),
       ],
       sidebar: place.sidebar(),
@@ -324,6 +325,11 @@ class _MediaShowScreenState extends State<MediaShowScreen>
             if (details != null && details.studios.isNotEmpty)
               details.studios.join(', '),
           ],
+          collections: CollectionLinks(
+            place: place,
+            collections: details?.collections ?? const [],
+            onClosed: _reloadShown,
+          ),
         ),
       ],
       heading: sectionHeading(context),

@@ -73,12 +73,13 @@ class BookServerVideo implements MediaServer {
       _ask((api, token) => api.genres(token, int.parse(library.id)));
 
   @override
-  Future<List<MediaCollection>> collections(MediaLibrary library) async =>
-      const [];
+  Future<List<MediaCollection>> collections(MediaLibrary library) =>
+      _ask((api, token) => api.collections(token, int.parse(library.id)));
 
   @override
-  Future<List<MediaItem>> collectionItems(MediaCollection collection) async =>
-      const [];
+  Future<List<MediaItem>> collectionItems(MediaCollection collection) => _ask(
+    (api, token) => api.collectionItems(token, int.parse(collection.id)),
+  );
 
   @override
   Future<List<MediaItem>> seasons(MediaItem show) =>
@@ -132,6 +133,7 @@ class BookServerVideo implements MediaServer {
       source: about?.source,
       entryId: about?.entryId,
       imdbId: about?.imdbId,
+      collections: found.collections,
       chapters: file?.chapters ?? const [],
       file: file == null ? null : _describe(file),
     );

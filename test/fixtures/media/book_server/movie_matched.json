@@ -16,6 +16,7 @@
   "my_score": null,
   "average_score": null,
   "score_count": 0,
+  "collections": [],
   "details": {
     "source": "tmdb",
     "entry_id": 949,

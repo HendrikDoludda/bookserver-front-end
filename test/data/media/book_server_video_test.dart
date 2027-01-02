@@ -379,10 +379,9 @@ void main() {
       expect((done.played, done.resumeAt), (true, null));
     });
 
-    test('has no collections, but ratings and scores', () async {
+    test('has ratings and scores', () async {
       final (video, server) = await videoOn({});
 
-      expect(await video.collections(films), isEmpty);
       expect(video.hasRatings, isTrue);
       expect(video.hasScores, isTrue);
       expect(server.requests, isEmpty);
@@ -492,6 +491,77 @@ void main() {
         [for (final person in details.about!.people) person.id],
         [638, 638, 1158],
       );
+    });
+
+    const collection = {
+      'id': 3,
+      'name': "Ocean's",
+      'by_hand': false,
+      'title_count': 2,
+      'poster_tag': 'abc',
+    };
+
+    test(
+      'of collections: a library\'s, a title\'s, and the titles of one',
+      () async {
+        final movies = (recorded('movies')! as List<Object?>)
+            .cast<Map<String, Object?>>();
+        final shows = (recorded('shows')! as List<Object?>)
+            .cast<Map<String, Object?>>();
+        final (video, _) = await videoOn({
+          '/api/v1/video/libraries/1/collections': [
+            collection,
+            {...collection, 'id': 4, 'by_hand': true, 'poster_tag': null},
+          ],
+          '/api/v1/video/collections/3': {
+            ...collection,
+            'titles': [
+              {'kind': 'movie', ...movies.first},
+              {'kind': 'show', ...shows.first},
+            ],
+          },
+          '/api/v1/video/movies/1': {
+            ...mediaFixtureMap('book_server', 'movie'),
+            'collections': [collection],
+          },
+        });
+
+        final [oceans, mine] = await video.collections(films);
+        expect(
+          (oceans.id, oceans.title, oceans.count, oceans.byHand),
+          ('3', "Ocean's", 2, false),
+        );
+        expect(oceans.image, '/api/v1/video/collections/3/poster?v=abc');
+        expect((mine.byHand, mine.image), (true, null));
+        expect(
+          [for (final item in await video.collectionItems(oceans)) item.kind],
+          [MediaItemKind.movie, MediaItemKind.show],
+        );
+        final details = await video.details(heat);
+        expect(details.collections.single.title, "Ocean's");
+      },
+    );
+
+    test('of collections in another shape is a FormatException', () async {
+      for (final answer in <Object?>[
+        {'collections': <Object?>[]},
+        [
+          {...collection, 'by_hand': null},
+        ],
+      ]) {
+        final (video, _) = await videoOn({
+          '/api/v1/video/libraries/1/collections': answer,
+          '/api/v1/video/collections/3': answer,
+        });
+        await expectLater(
+          video.collections(films),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          video.collectionItems(const MediaCollection(id: '3', title: '')),
+          throwsA(isA<FormatException>()),
+        );
+      }
     });
 
     test('of a show: no file', () async {

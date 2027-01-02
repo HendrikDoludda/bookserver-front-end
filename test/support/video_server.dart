@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
@@ -26,11 +27,42 @@ Map<String, Object?> playbackAnswer({
   'drawn_subtitle_track_id': drawn,
 };
 
+/// A collection of [VideoServer]'s: one made by hand in [library], or a film series of TMDB's.
+class StubCollection {
+  StubCollection(
+    this.name, {
+    this.byHand = true,
+    this.library = 1,
+    List<String> items = const [],
+  }) : items = [...items];
+
+  String name;
+  final bool byHand;
+  final int library;
+
+  /// Its movies and shows, such as `movies/1`, in its order.
+  final List<String> items;
+
+  Map<String, Object?> entry(int id) => {
+    'id': id,
+    'name': name,
+    'by_hand': byHand,
+    'title_count': items.length,
+    'poster_tag': items.isEmpty ? null : 'c$id',
+  };
+}
+
 /// Stands in for the book server's own video with the answers recorded from it: the movies Heat, in
 /// 4K and in 1080p, and Ronin, and the show Lost, whose second file holds its episodes 2 and 3. The
 /// user stopped Heat at 1:10 and goes on with episode 2. None has details from a source until [match]
 /// — or an admin's choice of one of [candidates] — gives Heat and Lost theirs.
 class VideoServer {
+  /// Its collections by id, without any until a test puts one here or an admin makes one.
+  final collections = <int, StubCollection>{};
+
+  /// Whether a change to a collection is refused.
+  var refusesCollections = false;
+
   /// Each answer by its path; a test may put another in its place, or null for a 404.
   late final answers = <String, Object?>{
     '/api/v1/libraries': [
@@ -167,9 +199,108 @@ class VideoServer {
     };
   }
 
+  static final _ofLibrary = RegExp(r'^libraries/(\d+)/collections$');
+  static final _ofItem = RegExp(r'^((?:movies|shows)/\d+)/collections$');
+  static final _itemIn = RegExp(r'^((?:movies|shows)/\d+)/collections/(\d+)$');
+  static final _collection = RegExp(r'^collections/(\d+)$');
+
+  /// The answer to a request about collections; null for any other.
+  http.Response? _collectionAnswer(http.Request request, String path) {
+    if (_ofLibrary.firstMatch(path)?.group(1) case final library?) {
+      return jsonAnswer([
+        for (final MapEntry(key: id, value: one) in collections.entries)
+          if ('${one.library}' == library) one.entry(id),
+      ]);
+    }
+    if (request.method != 'GET') {
+      if (path.contains('collections')) {
+        changes.add('${request.method} $path ${request.body}'.trim());
+      }
+      if (refusesCollections && path.contains('collections')) {
+        return jsonAnswer({'error': 'internal_error'}, 500);
+      }
+    }
+    String nameSent() =>
+        (jsonDecode(request.body) as Map<String, Object?>)['name']! as String;
+    if (_ofItem.firstMatch(path)?.group(1) case final item?) {
+      Map<String, Object?> choice(int id, StubCollection one) => {
+        'id': id,
+        'name': one.name,
+        'contains': one.items.contains(item),
+      };
+      final library = item.startsWith('movies') ? 1 : 2;
+      if (request.method == 'POST') {
+        final id = collections.keys.fold(0, math.max) + 1;
+        final made = StubCollection(
+          nameSent(),
+          library: library,
+          items: [item],
+        );
+        collections[id] = made;
+        return jsonAnswer(choice(id, made), 201);
+      }
+      return jsonAnswer([
+        for (final MapEntry(key: id, value: one) in collections.entries)
+          if (one.byHand && one.library == library) choice(id, one),
+      ]);
+    }
+    if (_itemIn.firstMatch(path) case final match?) {
+      final items = collections[int.parse(match.group(2)!)]!.items
+        ..remove(match.group(1));
+      if (request.method == 'PUT') {
+        items.add(match.group(1)!);
+      }
+      return http.Response('', 204);
+    }
+    if (_collection.firstMatch(path)?.group(1) case final found?) {
+      final id = int.parse(found);
+      final one = collections[id];
+      if (one == null) {
+        return jsonAnswer({'error': 'not_found'}, 404);
+      }
+      switch (request.method) {
+        case 'PATCH':
+          one.name = nameSent();
+          return http.Response('', 204);
+        case 'DELETE':
+          collections.remove(id);
+          return http.Response('', 204);
+      }
+      return jsonAnswer({
+        ...one.entry(id),
+        'titles': [
+          for (final item in one.items)
+            {
+              'kind': item.startsWith('movies') ? 'movie' : 'show',
+              ..._entry(item),
+            },
+        ],
+      });
+    }
+    return null;
+  }
+
+  /// The entry of [item] in its library's list.
+  Map<String, Object?> _entry(String item) {
+    final [kind, id] = item.split('/');
+    final list = answers['$_video/libraries/${kind == 'movies' ? 1 : 2}/$kind'];
+    return (list! as List<Object?>).cast<Map<String, Object?>>().firstWhere(
+      (entry) => '${entry['id']}' == id,
+    );
+  }
+
   /// Its answer to [request], or null for one it has none for.
   http.Response? answer(http.Request request) {
     final path = request.url.path;
+    if (path.startsWith('$_video/')) {
+      final found = _collectionAnswer(
+        request,
+        path.substring('$_video/'.length),
+      );
+      if (found != null) {
+        return found;
+      }
+    }
     if (request.method == 'PATCH' && path.startsWith('$_video/')) {
       final item = path
           .substring('$_video/'.length)
@@ -274,6 +405,14 @@ class VideoServer {
     }
     return switch (answers[path]) {
       null => null,
+      {'collections': _} && final Map<String, Object?> own => jsonAnswer({
+        ...own,
+        'collections': [
+          for (final MapEntry(key: id, value: one) in collections.entries)
+            if (one.items.contains(path.substring('$_video/'.length)))
+              one.entry(id),
+        ],
+      }),
       final answer => jsonAnswer(answer),
     };
   }

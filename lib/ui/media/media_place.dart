@@ -55,6 +55,13 @@ class MediaPlace {
         : MediaLibraryKind.movies,
   );
 
+  /// Whether the user decides what belongs to [item], such as its online details: an admin, for a
+  /// movie or a show of the book server's own.
+  bool manages(MediaItem item) =>
+      account.isAdmin &&
+      record is BookServerEntry &&
+      (item.kind == MediaItemKind.movie || item.kind == MediaItemKind.show);
+
   UserMenu userMenu() => UserMenu(
     session: session,
     catalogs: catalogs,
