@@ -41,23 +41,27 @@ class MediaItemGrid extends StatelessWidget {
 }
 
 /// The card of a movie, a show or an episode on the page [pageContext] is of: a tap opens the
-/// item's own page, a long press offers marking it, and its button plays it. [onChanged] runs as
+/// item's own page, a long press offers marking it, and its button plays it. Under its title stands
+/// [detail], else its year or an episode's place in its show. [onChanged] runs as
 /// [MediaItemGrid]'s does.
 Widget mediaPageCard(
   BuildContext pageContext,
   MediaPlace place,
   MediaItem item, {
   required VoidCallback onChanged,
+  String? detail,
 }) => Builder(
   // The menu needs the card's own context, and the player one that outlives the card.
   builder: (cardContext) => MediaItemCard(
     mediaServers: place.mediaServers,
     recordId: place.record.id,
     item: item,
-    detail: item.kind == MediaItemKind.episode
-        ? episodeName(cardContext, item)
-        // A year is a name, not an amount: no digit grouping.
-        : item.year?.toString(),
+    detail:
+        detail ??
+        (item.kind == MediaItemKind.episode
+            ? episodeName(cardContext, item)
+            // A year is a name, not an amount: no digit grouping.
+            : item.year?.toString()),
     onTap: () async {
       await Navigator.of(pageContext).push(
         MaterialPageRoute<void>(

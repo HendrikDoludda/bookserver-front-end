@@ -62,6 +62,13 @@ class _MediaItemScreenState extends State<MediaItemScreen>
     _load();
   }
 
+  /// Loads the item again once a page opened from here closed: what the user changed there shows.
+  void _reloadShown() {
+    if (mounted) {
+      _reload();
+    }
+  }
+
   void _reload() {
     setState(() => _loading = true);
     _load();
@@ -210,9 +217,9 @@ class _MediaItemScreenState extends State<MediaItemScreen>
                 padding: padding.copyWith(top: Spacing.small),
                 sliver: switch (section) {
                   MediaSection.cast => CastGrid(
-                    mediaServers: place.mediaServers,
-                    recordId: place.record.id,
+                    place: place,
                     people: _details?.people ?? const [],
+                    onClosed: _reloadShown,
                   ),
                   MediaSection.reviews => ReviewList(
                     reviews: _details?.reviews ?? const [],

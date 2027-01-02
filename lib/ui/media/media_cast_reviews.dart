@@ -1,8 +1,9 @@
 import 'package:bookserver/data/media/media_items.dart';
-import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/media/media_image.dart';
+import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/person_screen.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:flutter/foundation.dart';
@@ -80,51 +81,63 @@ mixin MediaSectionTabs<T extends StatefulWidget> on State<T>, TickerProvider {
   }
 }
 
-/// [people] as portraits in a cover grid, each with their name and the character they play, or
-/// their job.
+/// What [person] did for an item: the character they play, or their job; null where it isn't named.
+String? personPart(BuildContext context, MediaPerson person) =>
+    switch (person.kind) {
+      PersonKind.director => context.t('media.job_director'),
+      PersonKind.writer => context.t('media.job_writer'),
+      PersonKind.producer => context.t('media.job_producer'),
+      PersonKind.creator => context.t('media.job_creator'),
+      PersonKind.actor ||
+      PersonKind.guestStar ||
+      PersonKind.other => person.role,
+    };
+
+/// [people] as portraits in a cover grid, each with their name and their part. One the book server
+/// numbers opens their page, and [onClosed] runs once that closes; any other is nothing to tap.
 class CastGrid extends StatelessWidget {
   const CastGrid({
     super.key,
-    required this.mediaServers,
-    required this.recordId,
+    required this.place,
     required this.people,
+    required this.onClosed,
   });
 
-  final MediaServersController mediaServers;
-  final String recordId;
+  final MediaPlace place;
   final List<MediaPerson> people;
+  final VoidCallback onClosed;
 
   @override
   Widget build(BuildContext context) => SliverCoverGrid(
     itemCount: people.length,
     withDetail: true,
-    itemBuilder: (context, index) {
+    itemBuilder: (_, index) {
       final person = people[index];
+      final id = person.id;
       return CoverCard(
         cover: MediaCover(
-          mediaServers: mediaServers,
-          recordId: recordId,
+          mediaServers: place.mediaServers,
+          recordId: place.record.id,
           path: person.image,
           icon: Icons.person,
         ),
         name: person.name,
-        detail: _part(context, person),
-        onTap: null,
-        button: false,
+        detail: personPart(context, person),
+        onTap: id == null ? null : () => _open(context, id, person),
+        button: id != null,
       );
     },
   );
 
-  static String? _part(BuildContext context, MediaPerson person) =>
-      switch (person.kind) {
-        PersonKind.director => context.t('media.job_director'),
-        PersonKind.writer => context.t('media.job_writer'),
-        PersonKind.producer => context.t('media.job_producer'),
-        PersonKind.creator => context.t('media.job_creator'),
-        PersonKind.actor ||
-        PersonKind.guestStar ||
-        PersonKind.other => person.role,
-      };
+  Future<void> _open(BuildContext context, int id, MediaPerson person) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PersonScreen(place: place, personId: id, person: person),
+      ),
+    );
+    onClosed();
+  }
 }
 
 /// A critic's review: who wrote it and where, whether Rotten Tomatoes counts it fresh, its text,

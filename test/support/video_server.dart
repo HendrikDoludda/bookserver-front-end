@@ -54,6 +54,26 @@ class VideoServer {
     for (final number in [2, 3, 4])
       '$_video/episodes/$number': _episode(number),
     '$_video/search': _recorded('search'),
+    '$_video/people/1158': _recorded('person'),
+    '$_video/people/7': {
+      'id': 7,
+      'name': 'Al Pacino',
+      'portrait_tag': null,
+      'titles': [
+        {
+          'kind': 'show',
+          ..._recorded('show')! as Map<String, Object?>,
+          'credits': [
+            {'kind': 'creator', 'role': null},
+            {'kind': 'writer', 'role': null},
+            {'kind': 'actor', 'role': null},
+          ],
+        },
+      ],
+      'same_name': [
+        {'id': 1158, 'name': 'Al Pacino', 'portrait_tag': 'portraitportrait'},
+      ],
+    },
   };
 
   /// What another user scored every movie and show; null while nobody did.

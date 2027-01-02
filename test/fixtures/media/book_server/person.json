@@ -1,0 +1,58 @@
+{
+  "id": 1158,
+  "name": "Al Pacino",
+  "portrait_tag": "portraitportrait",
+  "titles": [
+    {
+      "kind": "movie",
+      "id": 2,
+      "title": "Ronin",
+      "initial": "R",
+      "year": 1998,
+      "duration_ms": 130000,
+      "rating": null,
+      "has_poster": false,
+      "has_backdrop": false,
+      "poster_tag": null,
+      "backdrop_tag": null,
+      "planned": false,
+      "position_ms": null,
+      "watched": false,
+      "credits": [
+        {
+          "kind": "actor",
+          "role": null
+        }
+      ]
+    },
+    {
+      "kind": "movie",
+      "id": 1,
+      "title": "Heat",
+      "initial": "H",
+      "year": 1995,
+      "duration_ms": 130005,
+      "rating": null,
+      "has_poster": true,
+      "has_backdrop": false,
+      "poster_tag": "a379e995ad81da75",
+      "backdrop_tag": null,
+      "planned": false,
+      "position_ms": null,
+      "watched": false,
+      "credits": [
+        {
+          "kind": "actor",
+          "role": "Vincent Hanna"
+        }
+      ]
+    }
+  ],
+  "same_name": [
+    {
+      "id": 7,
+      "name": "Al Pacino",
+      "portrait_tag": null
+    }
+  ]
+}

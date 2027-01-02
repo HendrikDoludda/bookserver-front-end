@@ -303,6 +303,33 @@ class VideoSearchResults {
   bool get isEmpty => movies.isEmpty && shows.isEmpty && episodes.isEmpty;
 }
 
+/// A movie or a show someone is credited in, with every part they have in it.
+@immutable
+class PersonTitle {
+  const PersonTitle({required this.item, required this.parts});
+
+  final MediaItem item;
+  final List<MediaPerson> parts;
+}
+
+/// Someone credited in the book server's movies and shows.
+@immutable
+class VideoPerson {
+  const VideoPerson({
+    required this.person,
+    required this.titles,
+    this.sameName = const [],
+  });
+
+  final MediaPerson person;
+
+  /// The newest first.
+  final List<PersonTitle> titles;
+
+  /// The others of the same name: perhaps the same person, whom another source numbers apart.
+  final List<MediaPerson> sameName;
+}
+
 /// The path of video file [fileId] on the server.
 String videoFilePath(int fileId) => '$_root/files/$fileId/file';
 
@@ -434,6 +461,12 @@ class VideoApi {
       await _client.deleteJson(path, bearer: sessionToken);
     }
   }
+
+  /// The person [personId] with the movies and shows they are in.
+  Future<VideoPerson> person(String sessionToken, int personId) async =>
+      _personPage(
+        await _client.getJson('$_root/people/$personId', bearer: sessionToken),
+      );
 
   /// What [query]'s words find. Refused with `invalid_request` for a query of no or more than 200
   /// characters once trimmed.
@@ -963,12 +996,59 @@ MediaPerson _person(Object? json) => switch (json) {
     'portrait_tag': final String? portrait,
   } =>
     MediaPerson(
+      id: id,
       name: name,
       kind: PersonKind.values.asNameMap()[kind] ?? PersonKind.other,
       role: role,
       image: _picture('people/$id/portrait', portrait),
     ),
   _ => throw const FormatException('Not a person.'),
+};
+
+VideoPerson _personPage(Object? json) => switch (json) {
+  {
+    'titles': final List<Object?> titles,
+    'same_name': final List<Object?> sameName,
+  } =>
+    VideoPerson(
+      person: _personNamed(json),
+      titles: [for (final title in titles) _personTitle(title)],
+      sameName: [for (final one in sameName) _personNamed(one)],
+    ),
+  _ => throw const FormatException("Not a person's page."),
+};
+
+/// Someone apart from any one title, where they have no part.
+MediaPerson _personNamed(Object? json) => switch (json) {
+  final Map<String, Object?> named => _person({
+    ...named,
+    'kind': PersonKind.other.name,
+    'role': null,
+  }),
+  _ => throw const FormatException('Not a person.'),
+};
+
+PersonTitle _personTitle(Object? json) => switch (json) {
+  {
+    'kind': final String kind && ('movie' || 'show'),
+    'credits': final List<Object?> credits,
+  } =>
+    PersonTitle(
+      item: kind == 'movie' ? movieFrom(json) : showFrom(json),
+      parts: [
+        for (final credit in credits)
+          switch (credit) {
+            {'kind': final String kind, 'role': final String? role} =>
+              MediaPerson(
+                name: '',
+                kind: PersonKind.values.asNameMap()[kind] ?? PersonKind.other,
+                role: role,
+              ),
+            _ => throw const FormatException('Not a credit.'),
+          },
+      ],
+    ),
+  _ => throw const FormatException("Not a person's title."),
 };
 
 VideoCandidate _candidate(Object? json) => switch (json) {

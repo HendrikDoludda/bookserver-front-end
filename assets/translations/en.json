@@ -782,6 +782,8 @@
     "pass_progress": "Looking up movies and shows: {done} of {titles}",
     "pass_provider_unavailable": "The last fetch stopped: an online source didn't answer five times in a row. Try again later.",
     "password": "Password",
+    "person_same_name": "Possibly the same person",
+    "person_titles": "Movies and shows",
     "plan_add": "Add to Plan to watch",
     "plan_not_saved": "Plan to watch couldn't be changed.",
     "plan_remove": "Remove from Plan to watch",

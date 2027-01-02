@@ -271,12 +271,16 @@ enum PersonKind { actor, guestStar, director, writer, producer, creator, other }
 @immutable
 class MediaPerson {
   const MediaPerson({
+    this.id,
     required this.name,
     required this.kind,
     this.role,
     this.image,
   });
 
+  /// The book server's number for them, which their page is asked for with; null from any other
+  /// server.
+  final int? id;
   final String name;
   final PersonKind kind;
 

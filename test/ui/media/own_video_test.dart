@@ -12,10 +12,12 @@ import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/media/person_screen.dart';
 import 'package:bookserver/ui/media/planned_media_screen.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/scores.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -512,6 +514,117 @@ void main() {
       await tap(tester, find.text('1. Pilot'));
       expect(find.byType(MediaItemScreen), findsOneWidget);
       expect(button('media.plan_add'), findsNothing);
+    },
+  );
+
+  /// Opens Heat's page and scrolls to Al Pacino in its cast.
+  Future<void> openCast(WidgetTester tester) async {
+    video.match('movies/1');
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tap(tester, cardNamed('Heat'));
+    await tester.scrollUntilVisible(
+      cardNamed('Al Pacino'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// The cards shown, each as its name and the line under it.
+  List<(String, String?)> cards(WidgetTester tester) => [
+    for (final card in tester.widgetList<CoverCard>(find.byType(CoverCard)))
+      (card.name, card.detail),
+  ];
+
+  testWidgets("a portrait in the cast opens the person's page: their titles with their part, each "
+      'opening its own, and who has the same name', (tester) async {
+    await openCast(tester);
+
+    await tap(tester, cardNamed('Al Pacino'));
+
+    expect(find.byType(PersonScreen), findsOneWidget);
+    expect(text('media.person_titles'), findsOneWidget);
+    expect(text('media.person_same_name'), findsOneWidget);
+    expect(cards(tester), [
+      ('Ronin', '1998'),
+      ('Heat', 'Vincent Hanna'),
+      ('Al Pacino', null),
+    ], reason: 'the year where no part is named');
+
+    await tester.ensureVisible(cardNamed('Al Pacino'));
+    await tap(tester, cardNamed('Al Pacino'));
+    expect(asked('/api/v1/video/people/7'), 1);
+    expect(cards(tester), [
+      (
+        'Lost',
+        '${english.text('media.job_creator')}, ${english.text('media.job_writer')}',
+      ),
+      ('Al Pacino', null),
+    ]);
+
+    await tap(tester, cardNamed('Lost'));
+    expect(find.byType(MediaShowScreen), findsOneWidget);
+    for (var page = 0; page < 3; page++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(PersonScreen), findsNothing);
+    expect(find.byType(MediaItemScreen), findsOneWidget);
+  });
+
+  testWidgets('a portrait opens by keyboard too', (tester) async {
+    await openCast(tester);
+
+    final card = find.descendant(
+      of: cardNamed('Al Pacino'),
+      matching: find.byType(InkWell),
+    );
+    Focus.of(
+      tester.element(
+        find.descendant(of: card, matching: find.byType(MouseRegion)).first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PersonScreen), findsOneWidget);
+  });
+
+  testWidgets('a person nobody shares a name with has no such heading', (
+    tester,
+  ) async {
+    final person =
+        video.answers['/api/v1/video/people/1158']! as Map<String, Object?>;
+    video.answers['/api/v1/video/people/1158'] = {
+      ...person,
+      'same_name': <Object?>[],
+    };
+    await openCast(tester);
+    await tap(tester, cardNamed('Al Pacino'));
+
+    expect(cardNamed('Heat'), findsOneWidget);
+    expect(text('media.person_same_name'), findsNothing);
+  });
+
+  testWidgets(
+    "a person's page that fails keeps their name, says why and loads on Reload",
+    (tester) async {
+      final person = video.answers['/api/v1/video/people/1158'];
+      video.answers['/api/v1/video/people/1158'] = null;
+      await openCast(tester);
+      await tap(tester, cardNamed('Al Pacino'));
+
+      expect(find.byType(PersonScreen), findsOneWidget);
+      expect(find.text('Al Pacino'), findsWidgets);
+      expect(text('errors.not_found'), findsOneWidget);
+      expect(text('media.person_titles'), findsNothing);
+
+      video.answers['/api/v1/video/people/1158'] = person;
+      await tap(tester, text('home.reload'));
+      expect(text('errors.not_found'), findsNothing);
+      expect(cardNamed('Heat'), findsOneWidget);
     },
   );
 

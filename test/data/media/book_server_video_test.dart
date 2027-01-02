@@ -460,6 +460,40 @@ void main() {
       },
     );
 
+    test("of a person: their titles with their parts, and who has their name; a cast's carry their "
+        'number', () async {
+      final answers = {
+        '/api/v1/video/people/1158': recorded('person'),
+        '/api/v1/video/movies/1': recorded('movie_matched'),
+      };
+      final session = await signedInSession(
+        bookServer((request) async => jsonAnswer(answers[request.url.path])),
+      );
+
+      final found = await session.authorized(
+        (api, token) => VideoApi(api).person(token, 1158),
+      );
+
+      expect((found.person.id, found.person.name), (1158, 'Al Pacino'));
+      expect(
+        found.person.image,
+        '/api/v1/video/people/1158/portrait?v=portraitportrait',
+      );
+      expect(
+        [for (final one in found.titles) (one.item.id, one.parts.single.role)],
+        [('movies/2', null), ('movies/1', 'Vincent Hanna')],
+      );
+      expect([for (final one in found.sameName) one.id], [7]);
+      expect(found.sameName.single.image, isNull);
+      final details = await session.authorized(
+        (api, token) => VideoApi(api).details(token, 'movies/1'),
+      );
+      expect(
+        [for (final person in details.about!.people) person.id],
+        [638, 638, 1158],
+      );
+    });
+
     test('of a show: no file', () async {
       final (video, _) = await videoOn({
         '/api/v1/video/shows/1': recorded('show'),

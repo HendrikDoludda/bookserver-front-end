@@ -67,6 +67,13 @@ class _MediaShowScreenState extends State<MediaShowScreen>
   Future<T> _ask<T>(Future<T> Function(MediaServer server) call) =>
       widget.place.mediaServers.ask(widget.place.record.id, call);
 
+  /// Loads the show again once a page opened from here closed: what the user changed there shows.
+  void _reloadShown() {
+    if (mounted) {
+      _reload();
+    }
+  }
+
   void _reload() {
     setState(() => _loading = true);
     _load();
@@ -257,9 +264,9 @@ class _MediaShowScreenState extends State<MediaShowScreen>
               seasons,
             ),
             (MediaSection.cast, _) => CastGrid(
-              mediaServers: widget.place.mediaServers,
-              recordId: widget.place.record.id,
+              place: widget.place,
               people: _details?.people ?? const [],
+              onClosed: _reloadShown,
             ),
             (MediaSection.reviews, _) => ReviewList(
               reviews: _details?.reviews ?? const [],
