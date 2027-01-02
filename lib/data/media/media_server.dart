@@ -208,8 +208,8 @@ abstract interface class MediaServer {
     MediaListing listing = const MediaListing(),
   });
 
-  /// The genres of a library's movies or shows, by name.
-  Future<List<MediaGenre>> genres(MediaLibrary library);
+  /// What [items] can filter a library's movies or shows by, the genres by name.
+  Future<MediaFilterValues> filterValues(MediaLibrary library);
 
   /// The collections of a library's movies or of its shows, in the server's order; none from
   /// Jellyfin and Emby, whose collections the app doesn't list.

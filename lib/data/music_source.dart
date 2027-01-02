@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:bookserver/data/browse_api.dart' show SortDirection;
-import 'package:bookserver/data/music_api.dart' show AlbumOrder, ArtistOrder;
+import 'package:bookserver/data/music_api.dart'
+    show AlbumOrder, ArtistOrder, MusicFilterValues;
 import 'package:bookserver/data/music_items.dart';
 import 'package:http/http.dart' as http;
 
@@ -43,5 +44,28 @@ abstract interface class MusicSource {
     String method, {
     String? range,
     Future<void>? abort,
+  });
+}
+
+/// A source that can keep its lists to a genre, and its albums to a decade by its first year.
+abstract interface class MusicFilterSource implements MusicSource {
+  /// What library [libraryKey]'s lists can be filtered by.
+  Future<MusicFilterValues> filtersOf(String libraryKey);
+
+  @override
+  Future<List<Artist>> artists(
+    String libraryKey, {
+    required ArtistOrder order,
+    required SortDirection direction,
+    String? genre,
+  });
+
+  @override
+  Future<List<Album>> albums(
+    String libraryKey, {
+    required AlbumOrder order,
+    required SortDirection direction,
+    String? genre,
+    int? decade,
   });
 }

@@ -31,6 +31,7 @@ import '../../support/downloads_server.dart';
 import '../../support/fake_audio_engine.dart';
 import '../../support/fake_music_source.dart';
 import '../../support/fake_server.dart';
+import '../../support/filters.dart';
 import '../../support/images.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/music_server.dart';
@@ -142,7 +143,10 @@ void main() {
 
       await openLibrary(tester);
 
-      expect(requested(music), ['/api/v1/music/libraries/2/artists']);
+      expect(requested(music), [
+        '/api/v1/music/libraries/2/filters',
+        '/api/v1/music/libraries/2/artists',
+      ]);
       expect(cardNamed('Björk'), findsOneWidget);
       expect(
         find.descendant(
@@ -177,13 +181,11 @@ void main() {
       await start(tester, music);
       await openLibrary(tester);
 
-      await tapAndSettle(
+      await chooseFilter(
         tester,
-        find.byTooltip(english.text('browse.sort_by')),
+        english.text('browse.sort_by'),
+        english.text('music.sort_albums'),
       );
-      await tapAndSettle(tester, find.text(english.text('music.sort_albums')));
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
 
       expect(
         requested(music).last,
@@ -195,6 +197,100 @@ void main() {
         tester.getTopLeft(cardNamed('Air')).dx,
         lessThan(tester.getTopLeft(cardNamed('Björk')).dx),
         reason: "the server's order",
+      );
+    });
+
+    testWidgets('a genre keeps both tabs to it, a decade the albums alone', (
+      tester,
+    ) async {
+      final music = MusicServer()
+        ..genresBy = {
+          'Electronic': {'Björk', 'Air'},
+          'Downtempo': {'Air'},
+        };
+      await start(tester, music);
+      await openLibrary(tester);
+      final (genre, decade) = (
+        english.text('media.genre'),
+        english.text('browse.decade'),
+      );
+      const list = '/api/v1/music/libraries/2';
+      expect(filterChip(decade), findsNothing);
+
+      await chooseFilter(tester, genre, 'Downtempo');
+      expect(requested(music).last, '$list/artists?genre=Downtempo');
+      expect(cardNamed('Air'), findsOneWidget);
+      expect(cardNamed('Björk'), findsNothing);
+
+      await tapAndSettle(tester, find.text(english.text('music.albums')));
+      expect(requested(music).last, '$list/albums?genre=Downtempo');
+      expect(filterLabel(tester, genre), 'Downtempo');
+      expect(cardNamed('Moon Safari'), findsOneWidget);
+      expect(cardNamed('Homogenic'), findsNothing);
+
+      await chooseFilter(tester, decade, '1990s');
+      expect(requested(music).last, '$list/albums?genre=Downtempo&decade=1990');
+
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(Tab, english.text('music.artists')),
+      );
+      expect(
+        requested(music).last,
+        '$list/artists?genre=Downtempo',
+        reason: 'an artist is of no decade',
+      );
+      await tapAndSettle(
+        tester,
+        clearChip(english.text('browse.clear_filters')),
+      );
+      expect(requested(music).last, '$list/artists');
+      expect(cardNamed('Björk'), findsOneWidget);
+    });
+
+    testWidgets('filters that leave no albums say so, with Clear filters', (
+      tester,
+    ) async {
+      final music =
+          MusicServer(
+              albums: [
+                musicAlbumJson(9, 'Homogenic'),
+                musicAlbumJson(8, 'Talkie Walkie', artist: air, year: 2004),
+              ],
+            )
+            ..genresBy = {
+              'Downtempo': {'Air'},
+            };
+      await start(tester, music);
+      await openLibrary(tester);
+      await tapAndSettle(tester, find.text(english.text('music.albums')));
+      await openFilter(tester, english.text('browse.decade'));
+      expect(menuChoices(tester), ['All*', '2000s', '1990s']);
+      await tapAndSettle(tester, menuChoice('1990s'));
+      await chooseFilter(tester, english.text('media.genre'), 'Downtempo');
+
+      expect(
+        find.text(english.text('music.albums_none_match')),
+        findsOneWidget,
+      );
+      await tapAndSettle(
+        tester,
+        find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+      );
+      expect(cardNamed('Homogenic'), findsOneWidget);
+      expect(cardNamed('Talkie Walkie'), findsOneWidget);
+    });
+
+    testWidgets('a genre that leaves no artists says so', (tester) async {
+      final music = MusicServer()..genresBy = {'Polka': {}};
+      await start(tester, music);
+      await openLibrary(tester);
+
+      await chooseFilter(tester, english.text('media.genre'), 'Polka');
+
+      expect(
+        find.text(english.text('music.artists_none_match')),
+        findsOneWidget,
       );
     });
 

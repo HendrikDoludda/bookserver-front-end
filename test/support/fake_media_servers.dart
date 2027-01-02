@@ -56,8 +56,8 @@ class FakeMediaContent {
   /// What Continue watching lists, in order.
   var continueWatching = <MediaItem>[];
 
-  /// Each library's genres, by its id.
-  final genres = <String, List<MediaGenre>>{};
+  /// What each library can be filtered by, by its id.
+  final filterValues = <String, MediaFilterValues>{};
 
   /// Each library's collections, by its id.
   final collections = <String, List<MediaCollection>>{};
@@ -153,9 +153,11 @@ class _FakeMediaServer implements MediaServer {
   );
 
   @override
-  Future<List<MediaGenre>> genres(MediaLibrary library) => _answer(
-    'genres ${library.id}',
-    () => _content.genres[library.id] ?? const [],
+  Future<MediaFilterValues> filterValues(MediaLibrary library) => _answer(
+    'filters ${library.id}',
+    () =>
+        _content.filterValues[library.id] ??
+        const MediaFilterValues(genres: []),
   );
 
   @override

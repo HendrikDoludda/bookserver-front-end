@@ -500,7 +500,7 @@ void main() {
             (_) async => jsonAnswer(mediaFixture(server, 'genres')),
           );
 
-          final genres = await media.genres(
+          final values = await media.filterValues(
             const MediaLibrary(
               id: 'lib-3',
               name: 'Classics',
@@ -517,10 +517,20 @@ void main() {
                 : {'parentId': 'lib-3', 'userId': 'user-a'},
           );
           expect(
-            [for (final genre in genres) genre.name],
+            [for (final genre in values.genres) genre.name],
             ['Horror', 'Science Fiction'],
           );
-          expect(genres.map((genre) => genre.id).toSet(), hasLength(2));
+          expect(values.genres.map((genre) => genre.id).toSet(), hasLength(2));
+          expect(
+            [
+              ...values.decades,
+              ...values.resolutions,
+              ...values.audioLanguages,
+              if (values.hdr) 'HDR',
+            ],
+            isEmpty,
+            reason: 'it lists by none of these',
+          );
         },
       );
 

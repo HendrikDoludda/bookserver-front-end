@@ -2,7 +2,12 @@ import 'dart:typed_data';
 
 import 'package:bookserver/data/photo_items.dart';
 import 'package:bookserver/data/photos_api.dart'
-    show PhotoAlbumContents, PhotoDetails, PhotoMonths;
+    show
+        PhotoAlbumContents,
+        PhotoDetails,
+        PhotoFilterValues,
+        PhotoFilters,
+        PhotoMonths;
 
 /// A server the photo screens read from. What it answers — an album, a photo — is only good for
 /// asking the same source again. One that has more to show implements [PhotoTimelineSource] or
@@ -33,15 +38,22 @@ abstract interface class PhotoSource {
 
 /// A source that lists a whole library by the time its photos were taken.
 abstract interface class PhotoTimelineSource implements PhotoSource {
-  /// Library [libraryKey]'s photos counted, by month.
-  Future<PhotoMonths> monthsOf(String libraryKey);
+  /// What library [libraryKey]'s photos can be filtered by.
+  Future<PhotoFilterValues> filtersOf(String libraryKey);
+
+  /// Library [libraryKey]'s photos that [filters] keep, counted by month.
+  Future<PhotoMonths> monthsOf(
+    String libraryKey, {
+    PhotoFilters filters = PhotoFilters.none,
+  });
 
   /// [limit] of library [libraryKey]'s photos, newest first, from the one at [offset] in the list
-  /// that [monthsOf] counts.
+  /// that [monthsOf] counts with the same [filters].
   Future<List<SourcePhoto>> photosOf(
     String libraryKey, {
     required int offset,
     required int limit,
+    PhotoFilters filters = PhotoFilters.none,
   });
 }
 

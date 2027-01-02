@@ -137,7 +137,26 @@ class MusicServer {
   final List<Map<String, Object?>> releases;
   final Future<http.Response?> Function(http.Request request)? answer;
 
+  /// The library's genres, each with the artists whose albums are of it; none until a test sets
+  /// some.
+  Map<String, Set<String>> genresBy = {};
+
   late final server = bookServer(_answer);
+
+  /// Those of [list] whose artist, read by [nameOf], is of the genre [request] asks for.
+  List<Map<String, Object?>> _ofGenre(
+    List<Map<String, Object?>> list,
+    http.Request request,
+    String Function(Map<String, Object?> entry) nameOf,
+  ) {
+    final genre = request.url.queryParameters['genre'];
+    return genre == null
+        ? list
+        : [
+            for (final entry in list)
+              if (genresBy[genre]?.contains(nameOf(entry)) ?? false) entry,
+          ];
+  }
 
   Map<String, Object?> _track(int id) =>
       [for (final album in tracks.values) ...album]
@@ -192,11 +211,35 @@ class MusicServer {
         {'id': 2, 'name': 'Records', 'library_type': 'music'},
       ]),
       ('GET', '/api/v1/music/libraries/2/artists') => jsonAnswer(
-        request.url.queryParameters['sort'] == 'albums'
-            ? artists.reversed.toList()
-            : artists,
+        _ofGenre(
+          request.url.queryParameters['sort'] == 'albums'
+              ? artists.reversed.toList()
+              : artists,
+          request,
+          (artist) => artist['name']! as String,
+        ),
       ),
-      ('GET', '/api/v1/music/libraries/2/albums') => jsonAnswer(albums),
+      ('GET', '/api/v1/music/libraries/2/albums') => jsonAnswer([
+        for (final album in _ofGenre(
+          albums,
+          request,
+          (album) => (album['artist'] as Map?)?['name'] as String? ?? '',
+        ))
+          if (switch (request.url.queryParameters['decade']) {
+            final decade? =>
+              album['year'] != null &&
+                  (album['year']! as int) ~/ 10 * 10 == int.parse(decade),
+            null => true,
+          })
+            album,
+      ]),
+      ('GET', '/api/v1/music/libraries/2/filters') => jsonAnswer({
+        'genres': [...genresBy.keys],
+        'decades': {
+          for (final album in albums)
+            if (album['year'] case final int year) year ~/ 10 * 10,
+        }.toList()..sort((a, b) => b.compareTo(a)),
+      }),
       ('GET', _) when artistAlbums != null => jsonAnswer([
         for (final album in albums)
           if ((album['artist'] as Map?)?['id'] == int.parse(artistAlbums[1]!))

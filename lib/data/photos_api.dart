@@ -41,6 +41,29 @@ class PhotoDetails {
   final bool hasLocation;
 }
 
+/// What a library's timeline can keep to: its photos' cameras by name, and their years, the newest
+/// first.
+class PhotoFilterValues {
+  const PhotoFilterValues({required this.cameras, required this.years});
+
+  final List<String> cameras;
+  final List<int> years;
+}
+
+/// Which of a library's photos its timeline keeps to: every one, or those of a [camera], of a
+/// [year], or of both.
+class PhotoFilters {
+  const PhotoFilters({this.camera, this.year});
+
+  static const none = PhotoFilters();
+
+  final String? camera;
+  final int? year;
+
+  /// Whether a filter is on.
+  bool get any => camera != null || year != null;
+}
+
 /// A month, its first day at midnight UTC, and how many of a library's photos it holds.
 class PhotoMonth {
   const PhotoMonth({required this.month, required this.count});
@@ -143,15 +166,40 @@ class PhotosApi {
     };
   }
 
-  /// Library [libraryId]'s photos counted, by month; without [heic], its HEIC photos count only
-  /// into [PhotoMonths.photoCount].
+  /// What library [libraryId]'s photos can be filtered by.
+  Future<PhotoFilterValues> filtersOf(
+    int libraryId,
+    String sessionToken,
+  ) async {
+    final json = await _client.getJson(
+      _path('libraries/$libraryId/filters', const {}),
+      bearer: sessionToken,
+    );
+    if (json
+        case {
+          'cameras': final List<Object?> cameras,
+          'years': final List<Object?> years,
+        }
+        when cameras.every((one) => one is String) &&
+            years.every((one) => one is int)) {
+      return PhotoFilterValues(cameras: cameras.cast(), years: years.cast());
+    }
+    throw const FormatException("Not a photo library's filters.");
+  }
+
+  /// Library [libraryId]'s photos that [filters] keep, counted by month; without [heic], its HEIC
+  /// photos count only into [PhotoMonths.photoCount].
   Future<PhotoMonths> monthsOf(
     int libraryId,
     String sessionToken, {
     required bool heic,
+    PhotoFilters filters = PhotoFilters.none,
   }) async {
     final json = await _client.getJson(
-      _path('libraries/$libraryId/months', {if (!heic) 'heic': 'false'}),
+      _path('libraries/$libraryId/months', {
+        if (!heic) 'heic': 'false',
+        ..._named(filters),
+      }),
       bearer: sessionToken,
     );
     return switch (json) {
@@ -170,20 +218,27 @@ class PhotosApi {
   }
 
   /// [limit] of library [libraryId]'s photos, newest first, from the one at [offset] in the list
-  /// that [monthsOf] counts with the same [heic].
+  /// that [monthsOf] counts with the same [heic] and [filters].
   Future<List<Photo>> photosOf(
     int libraryId,
     String sessionToken, {
     required bool heic,
     required int offset,
     required int limit,
+    PhotoFilters filters = PhotoFilters.none,
   }) => _photos(
     'libraries/$libraryId/items',
     sessionToken,
     heic: heic,
     offset: offset,
     limit: limit,
+    filters: filters,
   );
+
+  static Map<String, String> _named(PhotoFilters filters) => {
+    'camera': ?filters.camera,
+    'year': ?filters.year?.toString(),
+  };
 
   /// Library [libraryId]'s top albums, by name.
   Future<List<PhotoAlbum>> albumsOf(int libraryId, String sessionToken) async =>
@@ -241,10 +296,12 @@ class PhotosApi {
     required bool heic,
     required int offset,
     required int limit,
+    PhotoFilters filters = PhotoFilters.none,
   }) async {
     final json = await _client.getJson(
       _path(list, {
         if (!heic) 'heic': 'false',
+        ..._named(filters),
         'limit': '$limit',
         'offset': '$offset',
       }),

@@ -217,6 +217,15 @@ class Playlist {
   final int durationMs;
 }
 
+/// What a music library's lists can be filtered by: its albums' genres by name, and their decades,
+/// each by its first year, the newest first.
+class MusicFilterValues {
+  const MusicFilterValues({required this.genres, required this.decades});
+
+  final List<String> genres;
+  final List<int> decades;
+}
+
 /// The order a music library's artists come in.
 enum ArtistOrder {
   name('name', SortDirection.ascending),
@@ -267,35 +276,63 @@ class MusicApi {
   static String trackFilePath(int trackId) =>
       '/api/v1/music/tracks/$trackId/file';
 
-  /// The main artists of library [libraryId]'s albums, in [order], running [direction]'s way —
-  /// without one, the way the order starts.
+  /// What library [libraryId]'s lists can be filtered by.
+  Future<MusicFilterValues> filtersOf(
+    int libraryId,
+    String sessionToken,
+  ) async {
+    final json = await _client.getJson(
+      '/api/v1/music/libraries/$libraryId/filters',
+      bearer: sessionToken,
+    );
+    if (json
+        case {
+          'genres': final List<Object?> genres,
+          'decades': final List<Object?> decades,
+        }
+        when genres.every((one) => one is String) &&
+            decades.every((one) => one is int)) {
+      return MusicFilterValues(genres: genres.cast(), decades: decades.cast());
+    }
+    throw const FormatException("Not a music library's filters.");
+  }
+
+  /// The main artists of library [libraryId]'s albums — of those of [genre] alone when one is
+  /// given — in [order], running [direction]'s way — without one, the way the order starts.
   Future<List<MusicArtist>> artistsOf(
     int libraryId,
     String sessionToken, {
     ArtistOrder order = ArtistOrder.name,
     SortDirection? direction,
+    String? genre,
   }) => _list(
     _withQuery('/api/v1/music/libraries/$libraryId/artists', {
       if (order != ArtistOrder.name) 'sort': order.serverName,
       if (direction != null && direction != order.start)
         'direction': direction.serverName,
+      'genre': ?genre,
     }),
     sessionToken,
     artistFrom,
   );
 
-  /// Library [libraryId]'s albums, in [order], running [direction]'s way — without one, the way the
+  /// Library [libraryId]'s albums — of [genre] and of the ten years from [decade] on alone when
+  /// given — in [order], running [direction]'s way — without one, the way the
   /// order starts.
   Future<List<MusicAlbum>> albumsOf(
     int libraryId,
     String sessionToken, {
     AlbumOrder order = AlbumOrder.title,
     SortDirection? direction,
+    String? genre,
+    int? decade,
   }) => _list(
     _withQuery('/api/v1/music/libraries/$libraryId/albums', {
       if (order != AlbumOrder.title) 'sort': order.serverName,
       if (direction != null && direction != order.start)
         'direction': direction.serverName,
+      'genre': ?genre,
+      'decade': ?decade?.toString(),
     }),
     sessionToken,
     albumFrom,

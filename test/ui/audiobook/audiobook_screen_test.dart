@@ -85,6 +85,11 @@ void main() {
     FakeServer? server,
     PreferencesController? preferences,
   }) async {
+    if (tester.view.physicalSize == const Size(2400, 1800)) {
+      // In the default window the book's card lies under the lower edge.
+      tester.view.physicalSize = const Size(2400, 2250);
+      addTearDown(tester.view.reset);
+    }
     final served = server ?? audioServer();
     await pumpApp(
       tester,

@@ -26,6 +26,7 @@ class ListScreen<T> extends StatefulWidget {
     this.reloadOn,
     this.failureBuilder,
     this.bottom,
+    this.above,
   });
 
   final String title;
@@ -73,6 +74,10 @@ class ListScreen<T> extends StatefulWidget {
 
   /// What the app bar shows under its title, such as the tabs of a screen of several lists.
   final PreferredSizeWidget? bottom;
+
+  /// What stays above the list whether it loads, fails or is empty, such as the filters that may
+  /// have left it empty.
+  final Widget? above;
 
   @override
   State<ListScreen<T>> createState() => _ListScreenState<T>();
@@ -151,15 +156,23 @@ class _ListScreenState<T> extends State<ListScreen<T>> {
     ],
     sidebar: widget.sidebar,
     bottom: widget.bottom,
-    body: Stack(
-      fit: StackFit.expand,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _content(context),
-        if (_loading)
-          const Align(
-            alignment: Alignment.topCenter,
-            child: LinearProgressIndicator(),
+        ?widget.above,
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _content(context),
+              if (_loading)
+                const Align(
+                  alignment: Alignment.topCenter,
+                  child: LinearProgressIndicator(),
+                ),
+            ],
           ),
+        ),
       ],
     ),
   );

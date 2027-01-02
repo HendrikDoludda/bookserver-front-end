@@ -16,12 +16,12 @@ import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/download_badge.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/search_screen.dart';
 import 'package:bookserver/ui/series_menu.dart';
-import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,6 +65,18 @@ class _SeriesScreenState extends State<SeriesScreen> {
   late PreferencesController _preferences;
   var _filters = SeriesFilters.none;
 
+  /// The library's tags and authors.
+  late final _choices =
+      FilterValues<({List<String> tags, List<String> authors})>(
+        () => widget.session.authorized((api, token) async {
+          final browse = BrowseApi(api);
+          return (
+            tags: await browse.libraryTags(widget.library.id, token),
+            authors: await browse.libraryAuthors(widget.library.id, token),
+          );
+        }),
+      );
+
   /// Jumps to a series from the A–Z bar.
   final _grid = CoverGridController();
 
@@ -81,6 +93,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
   @override
   void dispose() {
     _reloads.dispose();
+    _choices.dispose();
     _grid.dispose();
     super.dispose();
   }
@@ -134,18 +147,49 @@ class _SeriesScreenState extends State<SeriesScreen> {
     _reloads.value++;
   }
 
-  void _showOptions() => showSeriesOptions(
-    context,
-    session: widget.session,
-    libraryId: widget.library.id,
-    libraryType: widget.library.type,
-    order: _preferences.preferences.seriesOrder,
-    direction: _preferences.preferences.seriesDirection,
-    filters: _filters,
-    onOrder: _order,
-    onDirection: _direct,
-    onFilters: _filter,
-  );
+  Widget _filterBar(BuildContext context) {
+    final preferences = _preferences.preferences;
+    final choices = _choices.values;
+    return FilterBar(
+      onClear: _filters.any ? () => _filter(SeriesFilters.none) : null,
+      children: [
+        OrderChoice<SeriesOrder>(
+          values: SeriesOrder.values,
+          labelOf: (order) => context.t(switch (order) {
+            SeriesOrder.name => 'browse.sort_name',
+            SeriesOrder.added => 'browse.sort_added',
+            SeriesOrder.year => 'browse.sort_year',
+            SeriesOrder.books => booksHeadingKey(widget.library.type),
+            SeriesOrder.score => 'browse.sort_score',
+            SeriesOrder.myScore => 'browse.sort_my_score',
+            SeriesOrder.modified => 'browse.sort_modified',
+          }),
+          order: preferences.seriesOrder,
+          direction: preferences.seriesDirection,
+          onOrder: _order,
+          onDirection: _direct,
+        ),
+        ReadChoice(
+          chosen: _filters.read,
+          onChosen: (read) => _filter(_filters.withRead(read)),
+        ),
+        FilterChoice<String>(
+          name: context.t('browse.tag'),
+          values: choices?.tags ?? const [],
+          labelOf: (tag) => tag,
+          chosen: _filters.tag,
+          onChosen: (tag) => _filter(_filters.withTag(tag)),
+        ),
+        FilterChoice<String>(
+          name: context.t('browse.author'),
+          values: choices?.authors ?? const [],
+          labelOf: (author) => author,
+          chosen: _filters.author,
+          onChosen: (author) => _filter(_filters.withAuthor(author)),
+        ),
+      ],
+    );
+  }
 
   Future<void> _open(Series series) async {
     await Navigator.of(context).push(
@@ -191,14 +235,26 @@ class _SeriesScreenState extends State<SeriesScreen> {
       reloadOn: _reloads,
       // Reads the order and the filters when it runs: a change reloads before this screen builds
       // again.
-      load: () => session.authorized(
-        (api, sessionToken) => BrowseApi(api).seriesOf(
-          widget.library.id,
-          sessionToken,
-          order: _preferences.preferences.seriesOrder,
-          direction: _preferences.preferences.seriesDirection,
-          filters: _filters,
-        ),
+      load: () {
+        final preferences = _preferences.preferences;
+        final (order, direction) = (
+          preferences.seriesOrder,
+          preferences.seriesDirection,
+        );
+        _choices.listLoads((order, direction, _filters));
+        return session.authorized(
+          (api, sessionToken) => BrowseApi(api).seriesOf(
+            widget.library.id,
+            sessionToken,
+            order: order,
+            direction: direction,
+            filters: _filters,
+          ),
+        );
+      },
+      above: ListenableBuilder(
+        listenable: _choices,
+        builder: (context, _) => _filterBar(context),
       ),
       actions: [
         IconButton(
@@ -218,7 +274,6 @@ class _SeriesScreenState extends State<SeriesScreen> {
             ),
           ),
         ),
-        SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
           session: session,
           catalogs: widget.catalogs,

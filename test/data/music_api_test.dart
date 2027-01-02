@@ -137,6 +137,45 @@ void main() {
     );
   });
 
+  test('sends a genre with both lists and a decade with the albums', () async {
+    final server = answering(<Object?>[]);
+    final api = apiFor(server);
+
+    await api.artistsOf(5, 'session-1', genre: 'R&B');
+    await api.albumsOf(
+      5,
+      'session-1',
+      order: AlbumOrder.year,
+      genre: 'R&B',
+      decade: 1990,
+    );
+
+    expect(
+      [for (final r in server.requests) r.url.queryParameters],
+      [
+        {'genre': 'R&B'},
+        {'sort': 'year', 'genre': 'R&B', 'decade': '1990'},
+      ],
+    );
+  });
+
+  test("reads a library's genres and decades", () async {
+    final server = answering({
+      'genres': ['Electronic', 'R&B'],
+      'decades': [2000, 1990],
+    });
+
+    final filters = await apiFor(server).filtersOf(5, 'session-1');
+
+    expect(filters.genres, ['Electronic', 'R&B']);
+    expect(filters.decades, [2000, 1990]);
+    expectRequest(
+      server.requests.single,
+      'GET',
+      '/api/v1/music/libraries/5/filters',
+    );
+  });
+
   test(
     "lists a library's albums: one main artist, or various, or none",
     () async {
@@ -530,6 +569,21 @@ void main() {
   test('refuses an answer of another shape', () async {
     final cases = <(Object?, Future<Object?> Function(MusicApi api))>[
       ({'id': 1}, (api) => api.artistsOf(5, 'session-1')),
+      ({'genres': <Object?>[]}, (api) => api.filtersOf(5, 'session-1')),
+      (
+        {
+          'genres': [3],
+          'decades': <Object?>[],
+        },
+        (api) => api.filtersOf(5, 'session-1'),
+      ),
+      (
+        {
+          'genres': <Object?>[],
+          'decades': ['1990'],
+        },
+        (api) => api.filtersOf(5, 'session-1'),
+      ),
       (
         [
           {'id': 3, 'name': 'X', 'initial': 'X'},

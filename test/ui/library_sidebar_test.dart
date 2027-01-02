@@ -137,6 +137,7 @@ void main() {
       expect(find.widgetWithText(AppBar, 'Manga'), findsOneWidget);
       expect(requestedPaths(server), [
         '/api/v1/libraries',
+        '/api/v1/libraries/1/tags',
         '/api/v1/libraries/1/series',
       ]);
     },
@@ -188,7 +189,9 @@ void main() {
         requestedPaths(server),
         [
           '/api/v1/libraries',
+          '/api/v1/libraries/1/tags',
           '/api/v1/libraries/1/series',
+          '/api/v1/libraries/2/tags',
           '/api/v1/libraries/2/series',
         ],
         reason: 'the libraries come from the grid, not a request of their own',
@@ -217,7 +220,9 @@ void main() {
 
       expect(requestedPaths(server), [
         '/api/v1/libraries',
+        '/api/v1/libraries/1/tags',
         '/api/v1/libraries/1/series',
+        '/api/v1/libraries/2/tags',
         '/api/v1/libraries/2/series',
         '/api/v1/libraries',
       ]);
@@ -239,6 +244,7 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Manga'), findsOneWidget);
     expect(requestedPaths(server), [
       '/api/v1/libraries',
+      '/api/v1/libraries/1/tags',
       '/api/v1/libraries/1/series',
     ]);
   });
@@ -385,6 +391,7 @@ void main() {
       expect(tester.widget<ListTile>(entry('Comics')).selected, isFalse);
       expect(requestedPaths(server), [
         '/api/v1/libraries',
+        '/api/v1/libraries/1/tags',
         '/api/v1/libraries/1/series',
         '/api/v1/books/started',
       ], reason: 'the libraries come along from the grid');
@@ -461,6 +468,7 @@ void main() {
       expect(tester.widget<ListTile>(entry('Manga')).selected, isFalse);
       expect(requestedPaths(server), [
         '/api/v1/libraries',
+        '/api/v1/libraries/1/tags',
         '/api/v1/libraries/1/series',
         '/api/v1/series/planned',
       ]);
@@ -491,6 +499,7 @@ void main() {
       expect(tester.widget<ListTile>(entry('Manga')).selected, isFalse);
       expect(requestedPaths(server), [
         '/api/v1/libraries',
+        '/api/v1/libraries/1/tags',
         '/api/v1/libraries/1/series',
       ]);
 

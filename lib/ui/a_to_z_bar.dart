@@ -123,6 +123,12 @@ String letterOf(String name) {
       : '#';
 }
 
+/// [text] in capitals, each accented Latin letter as its plain one, to compare names by.
+String plainCapitals(String text) => [
+  for (final letter in text.toUpperCase().characters)
+    _plainLetters[letter] ?? letter,
+].join();
+
 /// Each letter's first index among [names], as [letterOf] files them.
 Map<String, int> firstIndexOf(Iterable<String> names) {
   final firstIndex = <String, int>{};

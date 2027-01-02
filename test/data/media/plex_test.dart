@@ -745,19 +745,30 @@ void main() {
               : null,
         );
 
-        final genres = await PlexServer(_record(), fake.client, _app).genres(
-          const MediaLibrary(
-            id: '3',
-            name: 'Classics',
-            kind: MediaLibraryKind.movies,
-          ),
-        );
+        final values = await PlexServer(_record(), fake.client, _app)
+            .filterValues(
+              const MediaLibrary(
+                id: '3',
+                name: 'Classics',
+                kind: MediaLibraryKind.movies,
+              ),
+            );
 
         _expectSignedIn(fake.requests.last);
         expect(fake.requests.last.url.path, '/library/sections/3/genre');
         expect(
-          [for (final genre in genres) (genre.id, genre.name)],
+          [for (final genre in values.genres) (genre.id, genre.name)],
           [('9', 'Horror'), ('11', 'Science Fiction'), ('10', 'Thriller')],
+        );
+        expect(
+          [
+            ...values.decades,
+            ...values.resolutions,
+            ...values.audioLanguages,
+            if (values.hdr) 'HDR',
+          ],
+          isEmpty,
+          reason: 'it lists by none of these',
         );
       },
     );

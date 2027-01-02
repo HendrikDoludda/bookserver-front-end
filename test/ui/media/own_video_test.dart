@@ -27,6 +27,7 @@ import '../../support/account_server.dart';
 import '../../support/fake_media_servers.dart';
 import '../../support/fake_server.dart';
 import '../../support/fake_video_engine.dart';
+import '../../support/filters.dart';
 import '../../support/memory_media_server_store.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/room_server.dart';
@@ -369,6 +370,14 @@ void main() {
     expect(asked('/api/v1/video/libraries/2/shows'), 1);
   });
 
+  /// What [list], such as `1/movies`, was last asked for.
+  Map<String, String> listed(String list) => server.requests
+      .lastWhere(
+        (request) => request.url.path == '/api/v1/video/libraries/$list',
+      )
+      .url
+      .queryParameters;
+
   testWidgets('a library offers its genres and the order by rating', (
     tester,
   ) async {
@@ -378,23 +387,94 @@ void main() {
     await openHome(tester, preferences: preferences);
     await tap(tester, cardNamed('Films'));
 
-    Map<String, String> listed() => server.requests
-        .lastWhere(
-          (request) => request.url.path == '/api/v1/video/libraries/1/movies',
-        )
-        .url
-        .queryParameters;
-    expect(listed(), {'sort': 'rating', 'direction': 'desc'});
+    expect(listed('1/movies'), {'sort': 'rating', 'direction': 'desc'});
 
-    await tap(tester, find.byIcon(Icons.tune).first);
-    expect(text('media.sort_rating'), findsOneWidget);
-    await tap(tester, find.text('Krimi'));
-    expect(listed(), {'sort': 'rating', 'direction': 'desc', 'genre': '80'});
+    expect(
+      filterLabel(tester, english.text('browse.sort_by')),
+      english.text('media.sort_rating'),
+    );
+    await chooseFilter(tester, english.text('media.genre'), 'Krimi');
+    expect(listed('1/movies'), {
+      'sort': 'rating',
+      'direction': 'desc',
+      'genre': '80',
+    });
 
-    await tap(tester, text('media.show_unwatched'));
-    expect(listed()['watched'], 'false');
-    expect(listed()['genre'], '80');
+    await chooseFilter(
+      tester,
+      english.text('browse.progress'),
+      english.text('media.show_unwatched'),
+    );
+    expect(listed('1/movies')['watched'], 'false');
+    expect(listed('1/movies')['genre'], '80');
   });
+
+  testWidgets(
+    'a library filters by decade, resolution, HDR and audio language, each only from what it has',
+    (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      final (decade, resolution, hdr, language) = (
+        english.text('browse.decade'),
+        english.text('media.resolution'),
+        english.text('media.hdr'),
+        english.text('media.audio_language'),
+      );
+
+      await openFilter(tester, decade);
+      expect(menuChoices(tester), ['All*', '1990s']);
+      await tap(tester, menuChoice('1990s'));
+      await openFilter(tester, resolution);
+      expect(menuChoices(tester), ['All*', '4K', '1080p']);
+      await tap(tester, menuChoice('4K'));
+      await openFilter(tester, hdr);
+      expect(menuChoices(tester), ['All*', 'With HDR', 'Without HDR']);
+      await tap(tester, menuChoice('Without HDR'));
+      await openFilter(tester, language);
+      expect(menuChoices(tester), [
+        'All*',
+        'Deutsch',
+        'English',
+      ], reason: 'by name, not by code');
+      await tap(tester, menuChoice('Deutsch'));
+
+      expect(listed('1/movies'), {
+        'sort': 'title',
+        'direction': 'asc',
+        'decade': '1990',
+        'resolution': '4k',
+        'hdr': 'false',
+        'audio_language': 'de',
+      });
+      expect(
+        [
+          for (final chip in [decade, resolution, hdr, language])
+            filterLabel(tester, chip),
+        ],
+        ['1990s', '4K', 'Without HDR', 'Deutsch'],
+      );
+
+      await chooseFilter(tester, hdr, 'With HDR');
+      expect(listed('1/movies')['hdr'], 'true');
+      await chooseFilter(tester, hdr, 'All');
+      expect(listed('1/movies'), isNot(contains('hdr')));
+      expect(listed('1/movies')['resolution'], '4k');
+    },
+  );
+
+  testWidgets(
+    'a show library without years, genres or HDR offers none of them',
+    (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed('Series'));
+
+      for (final key in ['browse.decade', 'media.genre', 'media.hdr']) {
+        expect(filterChip(english.text(key)), findsNothing, reason: key);
+      }
+      await chooseFilter(tester, english.text('media.resolution'), '1080p');
+      expect(listed('2/shows')['resolution'], '1080p');
+    },
+  );
 
   String mine(int score) =>
       english.text('browse.my_score', {'score': '$score'});
@@ -471,8 +551,11 @@ void main() {
     await openHome(tester, preferences: preferences);
     await tap(tester, cardNamed('Films'));
 
-    await tap(tester, find.byIcon(Icons.tune).first);
-    await tap(tester, text('browse.sort_my_score'));
+    await chooseFilter(
+      tester,
+      english.text('browse.sort_by'),
+      english.text('browse.sort_my_score'),
+    );
 
     expect(
       server.requests

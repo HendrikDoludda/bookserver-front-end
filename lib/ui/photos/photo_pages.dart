@@ -115,6 +115,20 @@ abstract class PhotoPages<H extends Object> extends ChangeNotifier {
   /// Loads the head, then the photos wanted last.
   Future<void> load() => _load(quiet: false);
 
+  /// Loads another list in this one's place, such as one filtered: nothing of this one shows while
+  /// it loads.
+  Future<void> startOver() {
+    _head = null;
+    _error = null;
+    _wanted = null;
+    _mismatched = null;
+    _before = const {};
+    _pages.clear();
+    _asked.clear();
+    _failed.clear();
+    return load();
+  }
+
   /// [quiet], a failure leaves everything as it is.
   Future<void> _load({required bool quiet}) async {
     final generation = ++_generation;

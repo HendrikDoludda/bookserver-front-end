@@ -46,7 +46,8 @@ class ServedAlbum {
 /// A server whose only libraries are the photo library "Trips" (id 4) and the book library "Manga"
 /// (id 1). [months] maps each of its months, as "2026-07" and newest first, to how many photos it
 /// holds; every photo was taken on its month's 5th and has a thumbnail. [heicCount] more are HEICs,
-/// listed nowhere: the server counts them alone. [albums] are its top albums. [answer] answers first, where it answers.
+/// listed nowhere: the server counts them alone. Each month is of one camera where [cameras] names
+/// it. [albums] are its top albums. [answer] answers first, where it answers.
 class PhotoServer {
   PhotoServer(
     this.months, {
@@ -54,6 +55,7 @@ class PhotoServer {
     this.camera = 'Apple iPhone 15',
     this.firstId = 1,
     this.albums = const [],
+    this.cameras = const {},
     this.answer,
   });
 
@@ -66,6 +68,9 @@ class PhotoServer {
   /// The newest photo's id, each older one's one higher: lower, photos were added at the front.
   int firstId;
   List<ServedAlbum> albums;
+
+  /// The camera of each month's photos.
+  Map<String, String> cameras;
   Future<http.Response?> Function(http.Request request)? answer;
 
   late final server = bookServer(_answer);
@@ -95,6 +100,13 @@ class PhotoServer {
     if (await answer?.call(request) case final early?) {
       return early;
     }
+    final query = request.url.queryParameters;
+    final months = {
+      for (final MapEntry(:key, :value) in this.months.entries)
+        if ((query['year'] == null || key.startsWith('${query['year']}-')) &&
+            (query['camera'] == null || cameras[key] == query['camera']))
+          key: value,
+    };
     final listed = months.values.fold(0, (sum, count) => sum + count);
     final path = request.url.path;
     if (path.endsWith('/thumbnail') || path.endsWith('/file')) {
@@ -162,6 +174,15 @@ class PhotoServer {
         {'id': 1, 'name': 'Manga', 'series_count': 3},
         {'id': 4, 'name': 'Trips', 'library_type': 'photos'},
       ]),
+      '/api/v1/photos/libraries/4/filters' => jsonAnswer({
+        'cameras': {...cameras.values}.toList()..sort(),
+        'years': [
+          ...{
+            for (final month in this.months.keys)
+              int.parse(month.split('-').first),
+          },
+        ],
+      }),
       '/api/v1/photos/libraries/4/months' => jsonAnswer({
         'photo_count': listed + heicCount,
         'listed_count': listed,

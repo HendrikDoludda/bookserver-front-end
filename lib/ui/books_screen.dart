@@ -19,6 +19,7 @@ import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/detail_header.dart';
 import 'package:bookserver/ui/download_badge.dart';
 import 'package:bookserver/ui/error_text.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/library_sidebar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/book_menu.dart';
@@ -28,7 +29,6 @@ import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
 import 'package:bookserver/ui/scores.dart';
-import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
 import 'package:material_ui/material_ui.dart';
@@ -151,15 +151,31 @@ class _BooksScreenState extends State<BooksScreen>
     _reloads.value++;
   }
 
-  void _showOptions() => showBookOptions(
-    context,
-    order: _preferences.preferences.bookOrder,
-    direction: _preferences.preferences.bookDirection,
-    read: _readFilter,
-    onOrder: _order,
-    onDirection: _direct,
-    onRead: _filter,
-  );
+  Widget _filterBar(BuildContext context) {
+    final preferences = _preferences.preferences;
+    return FilterBar(
+      margin: false,
+      onClear: _readFilter == ReadFilter.all
+          ? null
+          : () => _filter(ReadFilter.all),
+      children: [
+        OrderChoice<BookOrder>(
+          values: BookOrder.values,
+          labelOf: (order) => context.t(switch (order) {
+            BookOrder.readingOrder => 'browse.sort_reading_order',
+            BookOrder.title => 'browse.sort_title',
+            BookOrder.added => 'browse.sort_added',
+            BookOrder.modified => 'browse.sort_modified',
+          }),
+          order: preferences.bookOrder,
+          direction: preferences.bookDirection,
+          onOrder: _order,
+          onDirection: _direct,
+        ),
+        ReadChoice(chosen: _readFilter, onChosen: _filter),
+      ],
+    );
+  }
 
   void _reload() {
     if (mounted) {
@@ -387,7 +403,7 @@ class _BooksScreenState extends State<BooksScreen>
     final heading = context.t(booksHeadingKey(widget.library.type));
     final tabbed = _tabbed;
     final onCheckpoints = tabbed && _tabs.index == 1;
-    final header = SeriesHeader(
+    final details = SeriesHeader(
       session: session,
       series: _details ?? widget.series,
       heading: heading,
@@ -422,6 +438,11 @@ class _BooksScreenState extends State<BooksScreen>
         null => null,
       },
     );
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Spacing.small,
+      children: [details, if (!onCheckpoints) _filterBar(context)],
+    );
     return ListScreen<Book>(
       title: widget.series.name,
       emptyKey: filtered ? 'browse.books_none_match' : 'browse.books_empty',
@@ -448,7 +469,6 @@ class _BooksScreenState extends State<BooksScreen>
             ),
             onPressed: _planned == null || _planning ? null : _changePlan,
           ),
-        SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         UserMenu(
           session: session,
           catalogs: widget.catalogs,

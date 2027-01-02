@@ -6,7 +6,6 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
 import 'package:bookserver/ui/scores.dart';
-import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
@@ -26,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/account_server.dart';
 import '../../support/fake_media_servers.dart';
 import '../../support/fake_server.dart';
+import '../../support/filters.dart';
 import '../../support/fake_video_engine.dart';
 import '../../support/memory_media_server_store.dart';
 import '../../support/memory_preferences_store.dart';
@@ -647,74 +647,74 @@ void main() {
   });
 
   testWidgets(
-    "a library's sheet orders by the server — a new order from its end, kept on the device — "
+    "a library's bar orders by the server — a new order from its end, kept on the device — "
     "and filters by watched and by the library's genres while the screen is open",
     (tester) async {
       final preferences = PreferencesController(
         store: MemoryPreferencesStore(),
       );
-      adapters.contentOf('a').genres['movies'] = const [
-        MediaGenre(id: 'g-drama', name: 'Drama'),
-        MediaGenre(id: 'g-sf', name: 'Science Fiction'),
-      ];
+      final (sortBy, progress, genre) = (
+        english.text('browse.sort_by'),
+        english.text('browse.progress'),
+        english.text('media.genre'),
+      );
+      adapters.contentOf('a').filterValues['movies'] = const MediaFilterValues(
+        genres: [
+          MediaGenre(id: 'g-drama', name: 'Drama'),
+          MediaGenre(id: 'g-sf', name: 'Science Fiction'),
+        ],
+      );
       await start(tester, preferences: preferences);
       await tapAndSettle(tester, cardNamed('Movies'));
       expect(itemsAsked().last, 'a items movies');
+      expect(adapters.calls, contains('a filters movies'));
+      for (final key in [
+        'browse.decade',
+        'media.resolution',
+        'media.hdr',
+        'media.audio_language',
+      ]) {
+        expect(
+          filterChip(english.text(key)),
+          findsNothing,
+          reason: 'only the book server lists by $key',
+        );
+      }
 
-      await tapAndSettle(
-        tester,
-        find.byTooltip(english.text('browse.sort_and_filter')),
-      );
-      expect(adapters.calls, contains('a genres movies'));
-      await tapAndSettle(
-        tester,
-        find.widgetWithText(ChoiceChip, english.text('browse.sort_year')),
-      );
+      await chooseFilter(tester, sortBy, english.text('browse.sort_year'));
       expect(itemsAsked().last, 'a items movies order=year descending');
       expect(preferences.preferences.mediaOrder, MediaOrder.year);
       expect(preferences.preferences.mediaDescending, isTrue);
 
-      await tapAndSettle(tester, text('browse.sort_ascending'));
+      await chooseFilter(tester, sortBy, english.text('browse.sort_ascending'));
       expect(itemsAsked().last, 'a items movies order=year');
 
-      await tapAndSettle(
+      await chooseFilter(
         tester,
-        find.widgetWithText(ChoiceChip, english.text('media.show_unwatched')),
+        progress,
+        english.text('media.show_unwatched'),
       );
       expect(itemsAsked().last, 'a items movies order=year unwatched');
-      await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Drama'));
+      await chooseFilter(tester, genre, 'Drama');
       expect(
         itemsAsked().last,
         'a items movies order=year unwatched genre=g-drama',
       );
-      expect(
-        tester
-            .widget<Badge>(
-              find.descendant(
-                of: find.byType(SortAndFilterButton),
-                matching: find.byType(Badge),
-              ),
-            )
-            .isLabelVisible,
-        isTrue,
-        reason: 'a dot while a filter is on',
-      );
+      expect(filterLabel(tester, genre), 'Drama');
 
-      await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Drama'));
-      expect(
-        itemsAsked().last,
-        'a items movies order=year unwatched',
-        reason: 'chosen again, it goes',
-      );
-      await tapAndSettle(tester, text('browse.clear_filters'));
+      await chooseFilter(tester, genre, english.text('browse.show_all'));
+      expect(itemsAsked().last, 'a items movies order=year unwatched');
+      final clear = clearChip(english.text('browse.clear_filters'));
+      await tester.ensureVisible(clear);
+      await tapAndSettle(tester, clear);
       expect(itemsAsked().last, 'a items movies order=year');
 
-      await tapAndSettle(
-        tester,
-        find.widgetWithText(ChoiceChip, english.text('media.show_watched')),
+      await chooseFilter(tester, progress, english.text('media.show_watched'));
+      expect(
+        adapters.calls.where((call) => call == 'a filters movies'),
+        hasLength(1),
+        reason: 'another order or filter finds the genres already here',
       );
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tapAndSettle(tester, cardNamed('Movies'));
@@ -727,43 +727,38 @@ void main() {
   );
 
   testWidgets(
-    "a show library's sheet offers Latest episode, which a movie library neither offers nor sorts "
+    "a show library's bar offers Latest episode, which a movie library neither offers nor sorts "
     'by: it lists by Recently added meanwhile and leaves the choice to the show libraries',
     (tester) async {
       final preferences = PreferencesController(
         store: MemoryPreferencesStore(),
       );
-      Finder chip(String key) =>
-          find.widgetWithText(ChoiceChip, english.text(key));
-      Future<void> openSheet() => tapAndSettle(
-        tester,
-        find.byTooltip(english.text('browse.sort_and_filter')),
-      );
+      final sortBy = english.text('browse.sort_by');
+      final latest = english.text('media.sort_latest_episode');
       Future<void> leave() async {
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
       }
 
       await start(tester, preferences: preferences);
       await tapAndSettle(tester, cardNamed('Shows'));
-      await openSheet();
-      await tester.ensureVisible(chip('media.sort_latest_episode'));
-      await tapAndSettle(tester, chip('media.sort_latest_episode'));
+      await chooseFilter(tester, sortBy, latest);
       expect(itemsAsked().last, 'a items shows order=latestEpisode descending');
       expect(preferences.preferences.mediaOrder, MediaOrder.latestEpisode);
       await leave();
 
       await tapAndSettle(tester, cardNamed('Movies'));
       expect(itemsAsked().last, 'a items movies order=added descending');
-      await openSheet();
-      expect(chip('media.sort_latest_episode'), findsNothing);
-      expect(
-        tester.widget<ChoiceChip>(chip('browse.sort_added')).selected,
-        isTrue,
+      expect(filterLabel(tester, sortBy), english.text('browse.sort_added'));
+      await openFilter(tester, sortBy);
+      expect(menuChoice(latest), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await chooseFilter(
+        tester,
+        english.text('browse.progress'),
+        english.text('media.show_unwatched'),
       );
-      await tapAndSettle(tester, chip('media.show_unwatched'));
       expect(
         itemsAsked().last,
         'a items movies order=added descending unwatched',
@@ -788,14 +783,8 @@ void main() {
 
     await tapAndSettle(tester, cardNamed('Movies'));
     expect(itemsAsked().last, startsWith('a items movies order=added'));
-    await tapAndSettle(
-      tester,
-      find.byTooltip(english.text('browse.sort_and_filter')),
-    );
-    expect(
-      find.widgetWithText(ChoiceChip, english.text('browse.sort_my_score')),
-      findsNothing,
-    );
+    await openFilter(tester, english.text('browse.sort_by'));
+    expect(menuChoice(english.text('browse.sort_my_score')), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
@@ -840,16 +829,11 @@ void main() {
     );
 
     adapters.contentOf('a').items['movies'] = [arrival];
-    await tapAndSettle(
+    await chooseFilter(
       tester,
-      find.byTooltip(english.text('browse.sort_and_filter')),
+      english.text('browse.progress'),
+      english.text('media.show_unwatched'),
     );
-    await tapAndSettle(
-      tester,
-      find.widgetWithText(ChoiceChip, english.text('media.show_unwatched')),
-    );
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
 
     expect(itemsAsked().last, contains('unwatched'));
     expect(count(tester), english.plural('media.movie_count', 1));
@@ -862,36 +846,28 @@ void main() {
     expect(count(tester), '1 show', reason: 'one show, in the singular');
   });
 
-  testWidgets("filters that leave a library empty say so, with Clear filters; genres that don't load say "
-      'why with Reload', (tester) async {
+  testWidgets("filters that leave a library empty say so, with Clear filters; genres that don't load stay "
+      'away until the next reload', (tester) async {
+    final genre = english.text('media.genre');
+    adapters.contentOf('a')
+      ..failures['filters movies'] = const ConnectionException('refused')
+      ..filterValues['movies'] = const MediaFilterValues(
+        genres: [MediaGenre(id: 'g-drama', name: 'Drama')],
+      );
     await start(tester);
     await tapAndSettle(tester, cardNamed('Movies'));
-    adapters.contentOf('a')
-      ..items['movies'] = []
-      ..failure = const ConnectionException('refused');
-    await tapAndSettle(
-      tester,
-      find.byTooltip(english.text('browse.sort_and_filter')),
-    );
-    expect(text('media.genres_not_loaded'), findsOneWidget);
+    expect(cardNamed('Arrival'), findsOneWidget);
+    expect(filterChip(genre), findsNothing);
 
-    adapters.contentOf('a').failure = null;
-    await tapAndSettle(
-      tester,
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: text('browse.reload'),
-      ),
-    );
-    expect(text('media.genres_not_loaded'), findsNothing);
-    await tapAndSettle(
-      tester,
-      find.widgetWithText(ChoiceChip, english.text('media.show_watched')),
-    );
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
+    adapters.contentOf('a').failures.clear();
+    await tapAndSettle(tester, find.byTooltip(english.text('home.reload')));
+    expect(filterChip(genre), findsOneWidget);
 
+    adapters.contentOf('a').items['movies'] = [];
+    await chooseFilter(tester, genre, 'Drama');
     expect(text('media.library_none_match'), findsOneWidget);
+    expect(filterLabel(tester, genre), 'Drama');
+
     adapters.contentOf('a').items['movies'] = [arrival, brick];
     await tapAndSettle(
       tester,
@@ -925,16 +901,10 @@ void main() {
     expect(bar.firstIndex, {'A': 0, 'B': 1, 'M': 2, '#': 3});
     expect(bar.reversed, isFalse);
 
-    await tapAndSettle(
-      tester,
-      find.byTooltip(english.text('browse.sort_and_filter')),
-    );
-    await tapAndSettle(tester, text('browse.sort_descending'));
+    final sortBy = english.text('browse.sort_by');
+    await chooseFilter(tester, sortBy, english.text('browse.sort_descending'));
     expect(tester.widget<AToZBar>(find.byType(AToZBar)).reversed, isTrue);
-    await tapAndSettle(
-      tester,
-      find.widgetWithText(ChoiceChip, english.text('media.sort_rating')),
-    );
+    await chooseFilter(tester, sortBy, english.text('media.sort_rating'));
     expect(find.byType(AToZBar), findsNothing);
   });
 

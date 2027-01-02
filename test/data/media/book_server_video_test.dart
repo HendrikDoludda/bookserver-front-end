@@ -257,18 +257,79 @@ void main() {
           ),
           {'sort': 'title', 'direction': 'asc', 'genre': '18'},
         );
+        expect(
+          await asked(
+            films,
+            const MediaListing(
+              decade: 1990,
+              resolution: MediaResolution.qhd,
+              hdr: false,
+              audioLanguage: 'de',
+            ),
+          ),
+          {
+            'sort': 'title',
+            'direction': 'asc',
+            'decade': '1990',
+            'resolution': '1440p',
+            'hdr': 'false',
+            'audio_language': 'de',
+          },
+        );
       },
     );
 
-    test('reads a library’s genres', () async {
+    Map<String, Object?> filters() => {
+      'genres': recorded('genres'),
+      'decades': [2020, 1990],
+      'resolutions': ['8k', '4k', 'sd'],
+      'hdr': true,
+      'audio_languages': ['de', 'en'],
+    };
+
+    test('reads what a library can be filtered by, without a resolution it '
+        "doesn't know", () async {
       final (video, _) = await videoOn({
-        '/api/v1/video/libraries/1/genres': recorded('genres'),
+        '/api/v1/video/libraries/1/filters': filters(),
       });
 
+      final values = await video.filterValues(films);
+
       expect(
-        [for (final one in await video.genres(films)) (one.id, one.name)],
+        [for (final one in values.genres) (one.id, one.name)],
         [('18', 'Drama'), ('80', 'Krimi')],
       );
+      expect(values.decades, [2020, 1990]);
+      expect(values.resolutions, [MediaResolution.uhd, MediaResolution.lower]);
+      expect(values.hdr, isTrue);
+      expect(values.audioLanguages, ['de', 'en']);
+    });
+
+    test('filters of another shape are a FormatException', () async {
+      for (final wrong in <Map<String, Object?>>[
+        filters()..remove('hdr'),
+        {
+          ...filters(),
+          'genres': ['Drama'],
+        },
+        {
+          ...filters(),
+          'decades': ['1990'],
+        },
+        {
+          ...filters(),
+          'audio_languages': [1],
+        },
+      ]) {
+        final (video, _) = await videoOn({
+          '/api/v1/video/libraries/1/filters': wrong,
+        });
+        await expectLater(
+          video.filterValues(films),
+          throwsFormatException,
+          reason: '$wrong',
+        );
+      }
     });
 
     test('a season goes by its own name and poster once it has them', () async {

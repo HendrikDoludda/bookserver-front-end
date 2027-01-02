@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:bookserver/data/photo_items.dart';
 import 'package:bookserver/data/photo_source.dart';
+import 'package:bookserver/data/photos_api.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/photos/loaded_body.dart';
 import 'package:bookserver/ui/photos/photo_album_card.dart';
@@ -17,9 +19,9 @@ import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A photo library: its timeline — its photos under month headings, newest first — and its albums on
-/// two tabs, or its albums alone where [place]'s source keeps no timeline, with the libraries to
-/// switch to beside them. A device that can't display HEIC is told how many photos it is shown.
+/// A photo library: its timeline — its photos under month headings, newest first, through the filters
+/// chosen while the screen is open — and its albums on two tabs, or its albums alone where
+/// [place]'s source keeps no timeline, with the libraries to switch to beside them. A device that can't display HEIC is told how many photos it is shown.
 class PhotoLibraryScreen extends StatefulWidget {
   const PhotoLibraryScreen({
     super.key,
@@ -43,12 +45,26 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
   /// The timeline's photos; null without a timeline.
   late final TimelinePages? _pages = switch (widget.place.source) {
     final PhotoTimelineSource source => TimelinePages(
-      loadMonths: () => source.monthsOf(widget.library.key),
-      loadPhotos: (offset, limit) =>
-          source.photosOf(widget.library.key, offset: offset, limit: limit),
+      loadMonths: () => source.monthsOf(widget.library.key, filters: _filters),
+      loadPhotos: (offset, limit) => source.photosOf(
+        widget.library.key,
+        offset: offset,
+        limit: limit,
+        filters: _filters,
+      ),
     ),
     _ => null,
   };
+
+  /// The cameras and the years of the timeline's photos; null without a timeline.
+  late final FilterValues<PhotoFilterValues>? _choices =
+      switch (widget.place.source) {
+        final PhotoTimelineSource source => FilterValues(
+          () => source.filtersOf(widget.library.key),
+        ),
+        _ => null,
+      };
+  var _filters = PhotoFilters.none;
 
   List<SourceAlbum>? _albums;
   Exception? _albumsError;
@@ -62,13 +78,25 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
   @override
   void initState() {
     super.initState();
-    unawaited(_pages?.load() ?? _loadAlbums());
+    unawaited(_pages == null ? _loadAlbums() : _loadTimeline());
+  }
+
+  Future<void> _loadTimeline() async {
+    _choices?.listLoads(_filters);
+    await _pages?.load();
+  }
+
+  void _filter(PhotoFilters filters) {
+    setState(() => _filters = filters);
+    _choices?.listLoads(filters);
+    unawaited(_pages?.startOver());
   }
 
   @override
   void dispose() {
     _tabs.dispose();
     _pages?.dispose();
+    _choices?.dispose();
     super.dispose();
   }
 
@@ -116,7 +144,7 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
       builder: (context, _) => _screen(
         context,
         loading: _onAlbums ? _albumsLoading : pages.loading,
-        onReload: _onAlbums ? _loadAlbums : pages.load,
+        onReload: _onAlbums ? _loadAlbums : _loadTimeline,
         bottom: TabBar(
           controller: _tabs,
           tabs: [
@@ -129,11 +157,22 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
           index: _tab,
           sizing: StackFit.expand,
           children: [
-            LoadedBody(
-              loading: pages.loading,
-              error: pages.error,
-              onReload: pages.load,
-              child: _timeline(context, pages),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListenableBuilder(
+                  listenable: Listenable.merge([_choices]),
+                  builder: (context, _) => _filterBar(context),
+                ),
+                Expanded(
+                  child: LoadedBody(
+                    loading: pages.loading,
+                    error: pages.error,
+                    onReload: _loadTimeline,
+                    child: _timeline(context, pages),
+                  ),
+                ),
+              ],
             ),
             _albumsBody(context),
           ],
@@ -176,13 +215,49 @@ class _PhotoLibraryScreenState extends State<PhotoLibraryScreen>
     child: _albumGrid(context),
   );
 
+  Widget _filterBar(BuildContext context) {
+    final choices = _choices?.values;
+    if (choices == null) {
+      return const SizedBox.shrink();
+    }
+    return FilterBar(
+      onClear: _filters.any ? () => _filter(PhotoFilters.none) : null,
+      children: [
+        FilterChoice<int>(
+          name: context.t('browse.sort_year'),
+          values: choices.years,
+          labelOf: (year) => '$year',
+          chosen: _filters.year,
+          onChosen: (year) =>
+              _filter(PhotoFilters(camera: _filters.camera, year: year)),
+        ),
+        FilterChoice<String>(
+          name: context.t('photos.camera'),
+          values: choices.cameras,
+          labelOf: (camera) => camera,
+          chosen: _filters.camera,
+          onChosen: (camera) =>
+              _filter(PhotoFilters(camera: camera, year: _filters.year)),
+        ),
+      ],
+    );
+  }
+
   Widget? _timeline(BuildContext context, TimelinePages pages) {
     final months = pages.months;
     if (months == null) {
       return null;
     }
     if (months.photoCount == 0) {
-      return Notice(text: context.t('photos.empty'));
+      return _filters.any
+          ? Notice(
+              text: context.t('photos.none_match'),
+              action: TextButton(
+                onPressed: () => _filter(PhotoFilters.none),
+                child: Text(context.t('browse.clear_filters')),
+              ),
+            )
+          : Notice(text: context.t('photos.empty'));
     }
     return withCountLine(
       photoCountText(context, months.photoCount, months.listedCount),

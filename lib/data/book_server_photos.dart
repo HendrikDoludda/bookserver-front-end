@@ -21,11 +21,19 @@ class BookServerPhotos implements PhotoTimelineSource, PhotoDetailsSource {
   };
 
   @override
-  Future<PhotoMonths> monthsOf(String libraryKey) async {
+  Future<PhotoFilterValues> filtersOf(String libraryKey) => session.authorized(
+    (api, token) => PhotosApi(api).filtersOf(int.parse(libraryKey), token),
+  );
+
+  @override
+  Future<PhotoMonths> monthsOf(
+    String libraryKey, {
+    PhotoFilters filters = PhotoFilters.none,
+  }) async {
     final heic = await HeicSupport.check();
     return session.authorized(
-      (api, token) =>
-          PhotosApi(api).monthsOf(int.parse(libraryKey), token, heic: heic),
+      (api, token) => PhotosApi(api)
+          .monthsOf(int.parse(libraryKey), token, heic: heic, filters: filters),
     );
   }
 
@@ -34,6 +42,7 @@ class BookServerPhotos implements PhotoTimelineSource, PhotoDetailsSource {
     String libraryKey, {
     required int offset,
     required int limit,
+    PhotoFilters filters = PhotoFilters.none,
   }) async {
     final heic = await HeicSupport.check();
     return session.authorized(
@@ -43,6 +52,7 @@ class BookServerPhotos implements PhotoTimelineSource, PhotoDetailsSource {
         heic: heic,
         offset: offset,
         limit: limit,
+        filters: filters,
       ),
     );
   }

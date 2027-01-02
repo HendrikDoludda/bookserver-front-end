@@ -16,12 +16,14 @@ import 'package:bookserver/ui/readers/page_reader.dart';
 import 'package:bookserver/ui/readers/page_turner.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:flutter/gestures.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
+import '../support/filters.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
 
@@ -113,6 +115,14 @@ void main() {
   Finder onCard(String name, Finder finder) =>
       find.descendant(of: cardNamed(name), matching: finder);
 
+  /// Makes a window of the default size tall enough for the cards under a series' header and bar.
+  void showCards(WidgetTester tester) {
+    if (tester.view.physicalSize == const Size(2400, 1800)) {
+      tester.view.physicalSize = const Size(2400, 2250);
+      addTearDown(tester.view.reset);
+    }
+  }
+
   /// Starts the app signed in, on the device's [preferences], opens the library "Manga" and taps
   /// its series "alpha"; the app asks whether the user is an admin when it [followAccount]s.
   Future<void> openAlpha(
@@ -122,6 +132,7 @@ void main() {
     PreferencesController? preferences,
     bool followAccount = false,
   }) async {
+    showCards(tester);
     await pumpApp(
       tester,
       catalog: catalog ?? english,
@@ -1044,15 +1055,13 @@ void main() {
         request.url.queryParameters,
   ];
 
-  /// Opens the sort and filter sheet and taps its chip [label].
-  Future<void> chooseInSheet(WidgetTester tester, String label) async {
-    if (find.byType(BottomSheet).evaluate().isEmpty) {
-      await tester.tap(find.byTooltip(english.text('browse.sort_and_filter')));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.widgetWithText(ChoiceChip, label));
-    await tester.pumpAndSettle();
-  }
+  /// Chooses [key]'s order, or direction, in the bar above the books.
+  Future<void> order(WidgetTester tester, String key) =>
+      chooseFilter(tester, english.text('browse.sort_by'), english.text(key));
+
+  /// Keeps the books to those [key] names.
+  Future<void> show(WidgetTester tester, String key) =>
+      chooseFilter(tester, english.text('browse.progress'), english.text(key));
 
   testWidgets(
     'the books come in the order chosen, which the device keeps, and through the filter chosen',
@@ -1068,8 +1077,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await chooseInSheet(tester, english.text('browse.sort_title'));
-      await chooseInSheet(tester, english.text('browse.show_unfinished'));
+      await order(tester, 'browse.sort_title');
+      await show(tester, 'browse.show_unfinished');
 
       expect(bookQueries(server), [
         <String, String>{},
@@ -1118,7 +1127,7 @@ void main() {
   });
 
   testWidgets(
-    'the toggle turns the order, which the device keeps; a new order starts its own way',
+    'the direction turns the order, which the device keeps; a new order starts its own way',
     (tester) async {
       final store = MemoryPreferencesStore();
       final server = alphaServer(
@@ -1130,25 +1139,20 @@ void main() {
         preferences: PreferencesController(store: store),
       );
       await tester.pumpAndSettle();
-      Set<SortDirection> shown() => tester
-          .widget<SegmentedButton<SortDirection>>(
-            find.byType(SegmentedButton<SortDirection>),
-          )
-          .selected;
-      Future<void> turn(String key) async {
-        await tester.tap(find.text(english.text(key)));
-        await tester.pumpAndSettle();
-      }
+      Finder runs(IconData arrow) => find.descendant(
+        of: filterChip(english.text('browse.sort_by')),
+        matching: find.byIcon(arrow),
+      );
 
-      await chooseInSheet(tester, english.text('browse.sort_reading_order'));
-      expect(shown(), {SortDirection.ascending});
-      await turn('browse.sort_descending');
-      await chooseInSheet(tester, english.text('browse.sort_added'));
-      expect(shown(), {SortDirection.descending});
-      await turn('browse.sort_ascending');
-      await chooseInSheet(tester, english.text('browse.sort_modified'));
-      expect(shown(), {SortDirection.descending});
-      await turn('browse.sort_ascending');
+      expect(runs(Icons.arrow_upward), findsOneWidget);
+      await order(tester, 'browse.sort_descending');
+      expect(runs(Icons.arrow_downward), findsOneWidget);
+      await order(tester, 'browse.sort_added');
+      expect(runs(Icons.arrow_downward), findsOneWidget);
+      await order(tester, 'browse.sort_ascending');
+      await order(tester, 'browse.sort_modified');
+      expect(runs(Icons.arrow_downward), findsOneWidget);
+      await order(tester, 'browse.sort_ascending');
 
       expect(bookQueries(server), [
         <String, String>{},
@@ -1190,9 +1194,7 @@ void main() {
       await openAlpha(tester, server);
       await tester.pumpAndSettle();
 
-      await chooseInSheet(tester, english.text('browse.show_finished'));
-      await tester.tapAt(const Offset(400, 20));
-      await tester.pumpAndSettle();
+      await show(tester, 'browse.show_finished');
 
       expect(
         find.text(english.text('browse.books_none_match')),
@@ -1223,9 +1225,7 @@ void main() {
     await openAlpha(tester, server);
     await tester.pumpAndSettle();
 
-    await chooseInSheet(tester, english.text('browse.show_unfinished'));
-    await tester.tapAt(const Offset(400, 20));
-    await tester.pumpAndSettle();
+    await show(tester, 'browse.show_unfinished');
 
     expect(cardNamed(volume(1)), findsNothing);
     expect(cardNamed(volume(2)), findsOneWidget);
@@ -1367,9 +1367,7 @@ void main() {
       await openAlpha(tester, server);
       await tester.pumpAndSettle();
 
-      await chooseInSheet(tester, english.text('browse.show_finished'));
-      await tester.tapAt(const Offset(400, 20));
-      await tester.pumpAndSettle();
+      await show(tester, 'browse.show_finished');
 
       final notice = find.text(english.text('browse.books_none_match'));
       final description = find.text('His name is Guts.');
@@ -1821,6 +1819,7 @@ void main() {
       FakeServer server,
       Directory root,
     ) async {
+      showCards(tester);
       final downloads = await pumpAppWithDownloads(
         tester,
         catalog: english,
@@ -2078,6 +2077,7 @@ void main() {
     testWidgets("no download before the account's downloads are known", (
       tester,
     ) async {
+      showCards(tester);
       await pumpApp(
         tester,
         catalog: english,
@@ -2093,7 +2093,7 @@ void main() {
 
       expect(
         await menuOf(tester, volume(1)),
-        isNot(contains(english.text('browse.download'))),
+        allOf(isNotEmpty, isNot(contains(english.text('browse.download')))),
         reason: 'the account never answered',
       );
     });
@@ -2429,9 +2429,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(bookQueries(server), [isEmpty], reason: 'unfiltered: one list');
 
-      await chooseInSheet(tester, english.text('browse.show_finished'));
-      await tester.tapAt(const Offset(500, 20));
-      await tester.pumpAndSettle();
+      await show(tester, 'browse.show_finished');
       expect(bookQueries(server).skip(1), [
         {'finished': 'true'},
         isEmpty,
@@ -2452,15 +2450,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await chooseInSheet(tester, english.text('browse.show_finished'));
-      await tester.tapAt(const Offset(500, 20));
-      await tester.pumpAndSettle();
+      await show(tester, 'browse.show_finished');
       final notice = find.text(english.text('browse.books_none_match'));
       expect(notice, findsOneWidget);
       expect(inHeader(find.byType(TabBar)), findsOneWidget);
+      expect(find.byType(FilterBar), findsOneWidget);
 
       await showCheckpoints(tester);
       expect(notice, findsNothing);
+      expect(
+        find.byType(FilterBar),
+        findsNothing,
+        reason: 'it filters the books, not the checkpoints',
+      );
       expect(find.text('Arc 1'), findsOneWidget);
 
       await tester.tap(tab('browse.volumes'));
@@ -2478,9 +2480,7 @@ void main() {
         await openAlpha(tester, server);
         await tester.pumpAndSettle();
 
-        await chooseInSheet(tester, english.text('browse.show_finished'));
-        await tester.tapAt(const Offset(400, 20));
-        await tester.pumpAndSettle();
+        await show(tester, 'browse.show_finished');
 
         expect(bookQueries(server), [
           isEmpty,
@@ -2905,9 +2905,7 @@ void main() {
         await openAlpha(tester, server, followAccount: true);
         await tester.pumpAndSettle();
 
-        await chooseInSheet(tester, english.text('browse.show_finished'));
-        await tester.tapAt(const Offset(400, 20));
-        await tester.pumpAndSettle();
+        await show(tester, 'browse.show_finished');
 
         expect(bookQueries(server), [
           isEmpty,

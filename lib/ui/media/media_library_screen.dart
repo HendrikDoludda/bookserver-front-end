@@ -14,17 +14,18 @@ import 'package:bookserver/i18n/catalog_controller.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/media/media_collections_screen.dart';
 import 'package:bookserver/ui/media/media_item_grid.dart';
+import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
-import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A media server's library: how many movies or shows it lists, then each as a poster with its
-/// year and how far the user watched it — in the device's order, filtered by the sheet the top bar
-/// opens, with the A–Z bar beside them while by name — and the libraries to switch to beside them.
+/// year and how far the user watched it — in the device's order, filtered by the bar above them,
+/// with the A–Z bar beside them while by name — and the libraries to switch to beside them.
 /// A movie opens its details, a show its page; a long press offers marking either watched or
 /// unwatched. While the library has collections, the top bar opens them.
 class MediaLibraryScreen extends StatefulWidget {
@@ -67,8 +68,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   late PreferencesController _preferences;
 
   /// The filters, held while the screen is open; the order is the device's.
-  var _watched = WatchedFilter.all;
-  MediaGenre? _genre;
+  var _filters = const MediaListing();
+
+  late final _choices = FilterValues<MediaFilterValues>(
+    () => widget.mediaServers.ask(
+      widget.record.id,
+      (server) => server.filterValues(widget.library),
+    ),
+  );
 
   /// Jumps to an item from the A–Z bar.
   final _grid = CoverGridController();
@@ -110,6 +117,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   @override
   void dispose() {
     _reloads.dispose();
+    _choices.dispose();
     _grid.dispose();
     super.dispose();
   }
@@ -122,15 +130,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   MediaListing get _listing {
     final preferences = _preferences.preferences;
-    return MediaListing(
+    return _filters.copyWith(
       order: preferences.mediaOrder.forKind(
         widget.library.kind,
         hasRatings: _hasRatings,
         hasScores: _hasScores,
       ),
       descending: preferences.mediaDescending,
-      watched: _watched,
-      genre: _genre,
     );
   }
 
@@ -145,24 +151,104 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     if (listing.descending != _preferences.preferences.mediaDescending) {
       unawaited(_preferences.setMediaDescending(listing.descending));
     }
-    setState(() {
-      _watched = listing.watched;
-      _genre = listing.genre;
-    });
+    setState(() => _filters = listing);
     _reloads.value++;
   }
 
-  void _showOptions() => showMediaOptions(
-    context,
-    kind: widget.library.kind,
-    hasRatings: _hasRatings,
-    hasScores: _hasScores,
-    listing: _listing,
-    loadGenres: () => widget.mediaServers.ask(
-      widget.record.id,
-      (server) => server.genres(widget.library),
-    ),
-    onListing: _list,
+  Widget _filterBar(BuildContext context) {
+    final listing = _listing;
+    final choices = _choices.values;
+    return FilterBar(
+      onClear: listing.filtered ? _clear : null,
+      children: [
+        OrderChoice<MediaOrder>(
+          values: MediaOrder.offeredFor(
+            widget.library.kind,
+            hasRatings: _hasRatings,
+            hasScores: _hasScores,
+          ),
+          labelOf: (order) => context.t(switch (order) {
+            MediaOrder.name => 'browse.sort_name',
+            MediaOrder.year => 'browse.sort_year',
+            MediaOrder.added => 'browse.sort_added',
+            MediaOrder.rating => 'media.sort_rating',
+            MediaOrder.myScore => 'browse.sort_my_score',
+            MediaOrder.latestEpisode => 'media.sort_latest_episode',
+          }),
+          order: listing.order,
+          direction: listing.descending
+              ? SortDirection.descending
+              : SortDirection.ascending,
+          onOrder: (order) => _list(
+            listing.copyWith(order: order, descending: order.startsDescending),
+          ),
+          onDirection: (direction) => _list(
+            listing.copyWith(descending: direction == SortDirection.descending),
+          ),
+        ),
+        FilterChoice<WatchedFilter>(
+          name: context.t('browse.progress'),
+          values: const [WatchedFilter.unwatched, WatchedFilter.watched],
+          labelOf: (watched) => context.t(switch (watched) {
+            WatchedFilter.all => 'browse.show_all',
+            WatchedFilter.unwatched => 'media.show_unwatched',
+            WatchedFilter.watched => 'media.show_watched',
+          }),
+          chosen: listing.watched == WatchedFilter.all ? null : listing.watched,
+          onChosen: (watched) =>
+              _list(listing.copyWith(watched: watched ?? WatchedFilter.all)),
+        ),
+        FilterChoice<MediaGenre>(
+          name: context.t('media.genre'),
+          values: choices?.genres ?? const [],
+          labelOf: (genre) => genre.name,
+          chosen: listing.genre,
+          onChosen: (genre) => _list(listing.copyWith(genre: () => genre)),
+        ),
+        FilterChoice<int>(
+          name: context.t('browse.decade'),
+          values: choices?.decades ?? const [],
+          labelOf: (decade) => decadeName(context, decade),
+          chosen: listing.decade,
+          onChosen: (decade) => _list(listing.copyWith(decade: () => decade)),
+        ),
+        FilterChoice<MediaResolution>(
+          name: context.t('media.resolution'),
+          values: choices?.resolutions ?? const [],
+          labelOf: (resolution) => switch (resolution) {
+            MediaResolution.uhd => '4K',
+            MediaResolution.qhd => '1440p',
+            MediaResolution.fullHd => '1080p',
+            MediaResolution.hd => '720p',
+            MediaResolution.lower => context.t('media.resolution_lower'),
+          },
+          chosen: listing.resolution,
+          onChosen: (resolution) =>
+              _list(listing.copyWith(resolution: () => resolution)),
+        ),
+        FilterChoice<bool>(
+          name: context.t('media.hdr'),
+          values: choices?.hdr ?? false ? const [true, false] : const [],
+          labelOf: (hdr) =>
+              context.t(hdr ? 'media.hdr_with' : 'media.hdr_without'),
+          chosen: listing.hdr,
+          onChosen: (hdr) => _list(listing.copyWith(hdr: () => hdr)),
+        ),
+        FilterChoice<String>(
+          name: context.t('media.audio_language'),
+          values: [...?choices?.audioLanguages]
+            ..sort((a, b) => languageName(a).compareTo(languageName(b))),
+          labelOf: languageName,
+          chosen: listing.audioLanguage,
+          onChosen: (language) =>
+              _list(listing.copyWith(audioLanguage: () => language)),
+        ),
+      ],
+    );
+  }
+
+  void _clear() => _list(
+    MediaListing(order: _listing.order, descending: _listing.descending),
   );
 
   /// [grid], with the A–Z bar beside it while the [items] come by name, either way: each under the
@@ -233,21 +319,24 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       emptyKey: filtered ? 'media.library_none_match' : 'media.library_empty',
       emptyAction: filtered
           ? TextButton(
-              onPressed: () => _list(
-                MediaListing(
-                  order: _listing.order,
-                  descending: _listing.descending,
-                ),
-              ),
+              onPressed: _clear,
               child: Text(context.t('browse.clear_filters')),
             )
           : null,
       reloadKey: 'home.reload',
       reloadOn: _reloads,
       // Reads the listing when it runs: a change reloads before this screen builds again.
-      load: () => mediaServers.ask(
-        record.id,
-        (server) => server.items(widget.library, listing: _listing),
+      load: () {
+        final listing = _listing;
+        _choices.listLoads(listing);
+        return mediaServers.ask(
+          record.id,
+          (server) => server.items(widget.library, listing: listing),
+        );
+      },
+      above: ListenableBuilder(
+        listenable: _choices,
+        builder: (context, _) => _filterBar(context),
       ),
       actions: [
         if (_hasCollections)
@@ -256,7 +345,6 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             tooltip: context.t('media.collections'),
             onPressed: _openCollections,
           ),
-        SortAndFilterButton(filtered: filtered, onPressed: _showOptions),
         place.userMenu(),
       ],
       sidebar: place.sidebar(),

@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 
 /// The book server's music, asked for with [session]; an album kept in [downloads] has its tracks
 /// without the server, and its cover from the device.
-class BookServerMusic implements MusicSource {
+class BookServerMusic implements MusicFilterSource {
   const BookServerMusic(this.session, {this.downloads});
 
   final SessionController session;
@@ -23,16 +23,23 @@ class BookServerMusic implements MusicSource {
   };
 
   @override
+  Future<MusicFilterValues> filtersOf(String libraryKey) => session.authorized(
+    (api, token) => MusicApi(api).filtersOf(int.parse(libraryKey), token),
+  );
+
+  @override
   Future<List<MusicArtist>> artists(
     String libraryKey, {
     required ArtistOrder order,
     required SortDirection direction,
+    String? genre,
   }) => session.authorized(
     (api, token) => MusicApi(api).artistsOf(
       int.parse(libraryKey),
       token,
       order: order,
       direction: direction,
+      genre: genre,
     ),
   );
 
@@ -41,12 +48,16 @@ class BookServerMusic implements MusicSource {
     String libraryKey, {
     required AlbumOrder order,
     required SortDirection direction,
+    String? genre,
+    int? decade,
   }) => session.authorized(
     (api, token) => MusicApi(api).albumsOf(
       int.parse(libraryKey),
       token,
       order: order,
       direction: direction,
+      genre: genre,
+      decade: decade,
     ),
   );
 

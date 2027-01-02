@@ -220,6 +220,53 @@ void main() {
     pages.dispose();
   });
 
+  testWidgets('another list in its place keeps none of its photos, nor an answer still on its '
+      'way', (tester) async {
+    final library = _Library({july: 300, june: 300});
+    final pages = library.pages;
+    await pages.load();
+    pages.want(0, 20);
+    await tester.pump(moment);
+    library.hold = Completer<void>();
+    pages.want(400, 420);
+    await tester.pump(moment);
+    expect(library.offsets, [0, 400]);
+    final late = library.hold!;
+
+    library
+      ..counts = {june: 5}
+      ..hold = null;
+    final loaded = pages.startOver();
+    expect((pages.head, pages.count, pages.photoAt(0)), (null, 0, null));
+    await loaded;
+    expect(library.offsets, [0, 400], reason: 'nothing of it is wanted yet');
+    pages.want(0, 20);
+    late.complete();
+    await tester.pump(moment);
+
+    expect(pages.count, 5);
+    expect(pages.photoAt(4)!.takenAt, june);
+    expect(pages.photoAt(5), isNull);
+    expect(pages.photoAt(400), isNull);
+  });
+
+  testWidgets(
+    "another list that doesn't load says why, and loads on the next try",
+    (tester) async {
+      final library = _Library({july: 3});
+      final pages = library.pages;
+      await pages.load();
+      library.failing = true;
+      await pages.startOver();
+      expect(pages.error, isFormatException);
+      expect(pages.head, isNull);
+
+      library.failing = false;
+      await pages.load();
+      expect((pages.error, pages.count), (null, 3));
+    },
+  );
+
   testWidgets('says nothing once disposed', (tester) async {
     final library = _Library({july: 10})..hold = Completer();
     final pages = library.pages;

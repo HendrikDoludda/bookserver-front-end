@@ -16,12 +16,14 @@ import 'package:bookserver/ui/series_screen.dart';
 import 'package:bookserver/ui/settings_screen.dart';
 import 'package:bookserver/ui/size_text.dart';
 import 'package:flutter/foundation.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/downloads_server.dart';
 import '../support/fake_server.dart';
+import '../support/filters.dart';
 import '../support/manage_server.dart';
 import '../support/memory_preferences_store.dart';
 import '../support/screens.dart';
@@ -139,34 +141,10 @@ void main() {
         request.url.queryParameters,
   ];
 
-  Future<void> openOptions(WidgetTester tester) async {
-    await tester.tap(find.byTooltip(english.text('browse.sort_and_filter')));
-    await tester.pumpAndSettle();
-  }
-
-  /// Taps the sheet's chip [label], scrolled into view first.
-  Future<void> choose(WidgetTester tester, String label) async {
-    final chip = find.widgetWithText(ChoiceChip, label);
-    await tester.ensureVisible(chip);
-    await tester.pumpAndSettle();
-    await tester.tap(chip);
-    await tester.pumpAndSettle();
-  }
-
-  /// Closes the sheet with a tap above it.
-  Future<void> closeOptions(WidgetTester tester) async {
-    await tester.tapAt(const Offset(400, 20));
-    await tester.pumpAndSettle();
-  }
-
-  bool filterDotShows(WidgetTester tester) => tester
-      .widget<Badge>(
-        find.descendant(
-          of: find.byTooltip(english.text('browse.sort_and_filter')),
-          matching: find.byType(Badge),
-        ),
-      )
-      .isLabelVisible;
+  String sortBy() => english.text('browse.sort_by');
+  String progress() => english.text('browse.progress');
+  String tag() => english.text('browse.tag');
+  String author() => english.text('browse.author');
 
   testWidgets("lists the library's series under the library's name", (
     tester,
@@ -180,6 +158,7 @@ void main() {
     expect(find.text('beta'), findsOneWidget);
     expect(requestedPaths(server), [
       '/api/v1/libraries',
+      '/api/v1/libraries/3/tags',
       '/api/v1/libraries/3/series',
     ]);
     final request = server.requests.singleWhere(
@@ -287,9 +266,7 @@ void main() {
       '${english.plural('browse.book_count', 7)}',
     );
 
-    await openOptions(tester);
-    await choose(tester, 'Horror');
-    await closeOptions(tester);
+    await chooseFilter(tester, tag(), 'Horror');
 
     expect(
       tester.widget<CountLine>(find.byType(CountLine)).text,
@@ -363,7 +340,9 @@ void main() {
     expect(find.text('beta'), findsOneWidget);
     expect(requestedPaths(server), [
       '/api/v1/libraries',
+      '/api/v1/libraries/3/tags',
       '/api/v1/libraries/3/series',
+      '/api/v1/libraries/3/tags',
       '/api/v1/libraries/3/series',
     ]);
   });
@@ -423,7 +402,7 @@ void main() {
 
     expect(find.byType(BooksScreen), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'beta'), findsOneWidget);
-    expect(requestedPaths(server).skip(2), [
+    expect(requestedPaths(server).skip(3), [
       '/api/v1/series/5',
       '/api/v1/series/5/books',
       '/api/v1/series/5/checkpoints',
@@ -507,15 +486,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await openOptions(tester);
-      await choose(tester, english.text('browse.sort_added'));
+      await chooseFilter(tester, sortBy(), english.text('browse.sort_added'));
 
       expect(seriesQueries(server), [
         <String, String>{},
         {'sort': 'added'},
       ]);
       expect(store.preferences?.seriesOrder, SeriesOrder.added);
-      expect(filterDotShows(tester), isFalse, reason: 'an order is no filter');
+      expect(
+        clearChip(english.text('browse.clear_filters')),
+        findsNothing,
+        reason: 'an order is no filter',
+      );
     },
   );
 
@@ -554,7 +536,7 @@ void main() {
     ]);
   });
 
-  testWidgets('the sheet offers year, volumes and score; a new order starts its own way, and the toggle '
+  testWidgets('the bar offers year, volumes and score; a new order starts its own way, and the direction '
       'turns it', (tester) async {
     final store = MemoryPreferencesStore();
     final server = filteringServer((_) => series({4: 'alpha'}));
@@ -564,40 +546,54 @@ void main() {
       preferences: PreferencesController(store: store),
     );
     await tester.pumpAndSettle();
-    Set<SortDirection> shown() => tester
-        .widget<SegmentedButton<SortDirection>>(
-          find.byType(SegmentedButton<SortDirection>),
-        )
-        .selected;
-    Future<void> turn(String key) async {
-      final segment = find.text(english.text(key));
-      await tester.ensureVisible(segment);
-      await tester.pumpAndSettle();
-      await tester.tap(segment);
-      await tester.pumpAndSettle();
-    }
-
-    await openOptions(tester);
-    expect(shown(), {SortDirection.ascending});
-    expect(
-      find.widgetWithText(ChoiceChip, english.text('browse.issues')),
-      findsNothing,
+    final (name, ascending, descending) = (
+      english.text('browse.sort_name'),
+      english.text('browse.sort_ascending'),
+      english.text('browse.sort_descending'),
     );
-    await choose(tester, english.text('browse.sort_year'));
-    expect(shown(), {SortDirection.descending});
-    await turn('browse.sort_ascending');
-    await choose(tester, english.text('browse.volumes'));
-    await choose(tester, english.text('browse.sort_score'));
-    await turn('browse.sort_ascending');
-    await choose(tester, english.text('browse.sort_my_score'));
-    expect(shown(), {SortDirection.descending});
-    await turn('browse.sort_ascending');
-    await choose(tester, english.text('browse.sort_modified'));
-    expect(shown(), {SortDirection.descending});
-    await turn('browse.sort_ascending');
-    await choose(tester, english.text('browse.sort_name'));
-    expect(shown(), {SortDirection.ascending});
-    await turn('browse.sort_descending');
+    bool runsUp() =>
+        find
+            .descendant(
+              of: filterChip(sortBy()),
+              matching: find.byIcon(Icons.arrow_upward),
+            )
+            .evaluate()
+            .length ==
+        1;
+
+    expect((filterLabel(tester, sortBy()), runsUp()), (name, true));
+    await openFilter(tester, sortBy());
+    expect(menuChoices(tester), [
+      '$name*',
+      english.text('browse.sort_added'),
+      english.text('browse.sort_year'),
+      english.text('browse.volumes'),
+      english.text('browse.sort_score'),
+      english.text('browse.sort_my_score'),
+      english.text('browse.sort_modified'),
+      '$ascending*',
+      descending,
+    ]);
+    await tester.tap(menuChoice(english.text('browse.sort_year')));
+    await tester.pumpAndSettle();
+    expect(
+      (filterLabel(tester, sortBy()), runsUp()),
+      (english.text('browse.sort_year'), false),
+    );
+    await chooseFilter(tester, sortBy(), ascending);
+    expect(runsUp(), isTrue);
+    await chooseFilter(tester, sortBy(), english.text('browse.volumes'));
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_score'));
+    await chooseFilter(tester, sortBy(), ascending);
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_my_score'));
+    expect(runsUp(), isFalse);
+    await chooseFilter(tester, sortBy(), ascending);
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_modified'));
+    expect(runsUp(), isFalse);
+    await chooseFilter(tester, sortBy(), ascending);
+    await chooseFilter(tester, sortBy(), name);
+    expect(runsUp(), isTrue);
+    await chooseFilter(tester, sortBy(), descending);
 
     expect(seriesQueries(server), [
       <String, String>{},
@@ -615,6 +611,14 @@ void main() {
     ]);
     expect(store.preferences?.seriesOrder, SeriesOrder.name);
     expect(store.preferences?.seriesDirection, SortDirection.descending);
+    expect(
+      find.descendant(
+        of: find.byType(FilterBar),
+        matching: find.byType(ActionChip),
+      ),
+      findsNothing,
+      reason: 'an order is no filter to clear',
+    );
   });
 
   testWidgets("a comics library's order by number of books is Issues", (
@@ -646,20 +650,14 @@ void main() {
     await tester.tap(cardNamed('Comics'));
     await tester.pumpAndSettle();
 
-    await openOptions(tester);
+    await openFilter(tester, sortBy());
 
-    expect(
-      find.widgetWithText(ChoiceChip, english.text('browse.issues')),
-      findsOneWidget,
-    );
-    expect(
-      find.widgetWithText(ChoiceChip, english.text('browse.volumes')),
-      findsNothing,
-    );
+    expect(menuChoice(english.text('browse.issues')), findsOneWidget);
+    expect(menuChoice(english.text('browse.volumes')), findsNothing);
   });
 
   testWidgets(
-    "the sheet offers the library's tags and authors, and each choice filters at once",
+    "the bar offers the library's tags and authors, and each choice filters at once",
     (tester) async {
       final server = filteringServer(
         (query) => query.containsKey('tag')
@@ -670,37 +668,41 @@ void main() {
       );
       await openManga(tester, server);
       await tester.pumpAndSettle();
-      expect(filterDotShows(tester), isFalse);
+      expect(filterLabel(tester, tag()), tag());
+      expect(filterIsOn(tester, tag()), isFalse);
 
-      await openOptions(tester);
-      expect(find.widgetWithText(ChoiceChip, 'Action'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsOneWidget);
-
-      await choose(tester, 'Horror');
+      await openFilter(tester, tag());
+      expect(menuChoices(tester), ['All*', 'Action', 'Horror']);
+      await tester.tap(menuChoice('Horror'));
+      await tester.pumpAndSettle();
       expect(seriesQueries(server).last, {'tag': 'Horror'});
       expect(find.text('alpha'), findsNothing);
+      expect(filterLabel(tester, tag()), 'Horror');
+      expect(filterIsOn(tester, tag()), isTrue);
 
-      await choose(tester, 'Junji Ito');
-      await choose(tester, english.text('browse.show_unfinished'));
+      await chooseFilter(tester, author(), 'Junji Ito');
+      await chooseFilter(
+        tester,
+        progress(),
+        english.text('browse.show_unfinished'),
+      );
       expect(seriesQueries(server).last, {
         'finished': 'false',
         'tag': 'Horror',
         'author': 'Junji Ito',
       });
 
-      await choose(tester, 'Horror');
+      await chooseFilter(tester, tag(), english.text('browse.show_all'));
       expect(seriesQueries(server).last, {
         'finished': 'false',
         'author': 'Junji Ito',
-      }, reason: 'the chosen tag chosen again is no filter');
-
-      await closeOptions(tester);
-      expect(filterDotShows(tester), isTrue);
+      }, reason: 'All takes one filter off');
+      expect(filterLabel(tester, tag()), tag());
     },
   );
 
   testWidgets(
-    'filters that leave no series say so, and Clear filters shows them all again',
+    'filters that leave no series say so under the bar, and Clear filters shows them all again',
     (tester) async {
       final server = filteringServer(
         (query) => query.isEmpty ? series({4: 'alpha'}) : series({}),
@@ -709,14 +711,13 @@ void main() {
       await openManga(tester, server);
       await tester.pumpAndSettle();
 
-      await openOptions(tester);
-      await choose(tester, 'Horror');
-      await closeOptions(tester);
+      await chooseFilter(tester, tag(), 'Horror');
 
       expect(
         find.text(english.text('browse.series_none_match')),
         findsOneWidget,
       );
+      expect(filterLabel(tester, tag()), 'Horror');
       await tester.tap(
         find.widgetWithText(TextButton, english.text('browse.clear_filters')),
       );
@@ -724,11 +725,11 @@ void main() {
 
       expect(find.text('alpha'), findsOneWidget);
       expect(seriesQueries(server).last, isEmpty);
-      expect(filterDotShows(tester), isFalse);
+      expect(filterIsOn(tester, tag()), isFalse);
     },
   );
 
-  testWidgets('the sheet takes every filter off at once, and keeps the order', (
+  testWidgets('the bar takes every filter off at once, and keeps the order', (
     tester,
   ) async {
     final server = filteringServer(
@@ -737,14 +738,15 @@ void main() {
     );
     await openManga(tester, server);
     await tester.pumpAndSettle();
+    final clear = clearChip(english.text('browse.clear_filters'));
 
-    await openOptions(tester);
-    await choose(tester, english.text('browse.sort_added'));
-    await choose(tester, 'Horror');
-    await choose(tester, english.text('browse.show_finished'));
-    final clear = find.widgetWithText(
-      TextButton,
-      english.text('browse.clear_filters'),
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_added'));
+    expect(clear, findsNothing);
+    await chooseFilter(tester, tag(), 'Horror');
+    await chooseFilter(
+      tester,
+      progress(),
+      english.text('browse.show_finished'),
     );
     await tester.ensureVisible(clear);
     await tester.pumpAndSettle();
@@ -752,40 +754,54 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(seriesQueries(server).last, {'sort': 'added'});
-    expect(tester.widget<TextButton>(clear).onPressed, isNull);
+    expect(clear, findsNothing);
   });
 
-  testWidgets("tags that don't load say so, with Reload", (tester) async {
-    var tagLoads = 0;
+  testWidgets('the filters go with the screen, the order stays', (
+    tester,
+  ) async {
     final server = filteringServer(
       (_) => series({4: 'alpha'}),
-      tags: () async =>
-          ++tagLoads == 1 ? http.Response('', 503) : jsonAnswer(['Horror']),
-      authors: ['Junji Ito'],
+      tags: () async => jsonAnswer(['Horror']),
     );
     await openManga(tester, server);
     await tester.pumpAndSettle();
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_added'));
+    await chooseFilter(tester, tag(), 'Horror');
 
-    await openOptions(tester);
-    expect(
-      find.text(english.text('browse.filters_not_loaded')),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsNothing);
-
-    final reload = find.widgetWithText(
-      TextButton,
-      english.text('browse.reload'),
-    );
-    await tester.ensureVisible(reload);
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(reload);
+    await tester.tap(cardNamed('Manga'));
     await tester.pumpAndSettle();
 
-    expect(find.text(english.text('browse.filters_not_loaded')), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, 'Horror'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'Junji Ito'), findsOneWidget);
+    expect(seriesQueries(server).last, {'sort': 'added'});
+    expect(filterIsOn(tester, tag()), isFalse);
   });
+
+  testWidgets(
+    "tags that don't load leave their chip out until the next reload, and the series stay",
+    (tester) async {
+      var tagLoads = 0;
+      final server = filteringServer(
+        (_) => series({4: 'alpha'}),
+        tags: () async =>
+            ++tagLoads == 1 ? http.Response('', 503) : jsonAnswer(['Horror']),
+        authors: ['Junji Ito'],
+      );
+      await openManga(tester, server);
+      await tester.pumpAndSettle();
+      expect(find.text('alpha'), findsOneWidget);
+      expect(filterChip(progress()), findsOneWidget);
+      expect(filterChip(tag()), findsNothing);
+      expect(filterChip(author()), findsNothing);
+
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh));
+      await tester.pumpAndSettle();
+
+      expect(filterChip(tag()), findsOneWidget);
+      expect(filterChip(author()), findsOneWidget);
+    },
+  );
 
   testWidgets('a library without tags or authors offers neither', (
     tester,
@@ -794,12 +810,10 @@ void main() {
     await openManga(tester, server);
     await tester.pumpAndSettle();
 
-    await openOptions(tester);
-
-    expect(find.text(english.text('browse.sort_by')), findsOneWidget);
-    expect(find.text(english.text('browse.show')), findsOneWidget);
-    expect(find.text(english.text('browse.tag')), findsNothing);
-    expect(find.text(english.text('browse.author')), findsNothing);
+    expect(filterChip(sortBy()), findsOneWidget);
+    expect(filterChip(progress()), findsOneWidget);
+    expect(filterChip(tag()), findsNothing);
+    expect(filterChip(author()), findsNothing);
   });
 
   /// Series named [names], in that order, each with the letter the server files it under.
@@ -879,9 +893,7 @@ void main() {
 
     expect(find.byType(AToZBar), findsNothing);
 
-    await openOptions(tester);
-    await choose(tester, english.text('browse.sort_name'));
-    await closeOptions(tester);
+    await chooseFilter(tester, sortBy(), english.text('browse.sort_name'));
 
     expect(find.byType(AToZBar), findsOneWidget);
   });

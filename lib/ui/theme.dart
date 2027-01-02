@@ -27,6 +27,9 @@ abstract final class Widths {
   /// The A–Z bar beside a library's series: a letter, and room for a fingertip to slide along it.
   static const double letterBar = 32;
 
+  /// The widest a filter's name or choice gets in its chip: an author's whole name mostly fits.
+  static const double filterLabel = 200;
+
   /// The player's sound slider: room to set a level by a few percent with a mouse.
   static const double volumeSlider = 120;
 

@@ -69,8 +69,8 @@ class BookServerVideo implements MediaServer {
   );
 
   @override
-  Future<List<MediaGenre>> genres(MediaLibrary library) =>
-      _ask((api, token) => api.genres(token, int.parse(library.id)));
+  Future<MediaFilterValues> filterValues(MediaLibrary library) =>
+      _ask((api, token) => api.filterValues(token, int.parse(library.id)));
 
   @override
   Future<List<MediaCollection>> collections(MediaLibrary library) =>

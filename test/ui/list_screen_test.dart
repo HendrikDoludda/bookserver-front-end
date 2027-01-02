@@ -190,6 +190,49 @@ void main() {
     );
   });
 
+  testWidgets('what is above a list stays while it loads, fails and is empty', (
+    tester,
+  ) async {
+    final reloads = ValueNotifier(0);
+    addTearDown(reloads.dispose);
+    final answers = [for (var i = 0; i < 3; i++) Completer<List<String>>()];
+    var loads = 0;
+    await pumpScreen(
+      tester,
+      catalog: english,
+      screen: ListScreen<String>(
+        title: 'Things',
+        emptyKey: 'browse.books_empty',
+        reloadKey: 'browse.reload',
+        reloadOn: reloads,
+        above: const Text('Filters'),
+        load: () => answers[loads++].future,
+        builder: (context, items) =>
+            ListView(children: [for (final item in items) Text(item)]),
+      ),
+    );
+    Finder above() => find.text('Filters');
+    expect(above(), findsOneWidget, reason: 'while it loads');
+
+    answers[0].completeError(const ConnectionException('refused'));
+    await tester.pumpAndSettle();
+    expect(above(), findsOneWidget, reason: 'after a failure');
+
+    reloads.value++;
+    answers[1].complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('browse.books_empty')), findsOneWidget);
+    expect(above(), findsOneWidget, reason: 'over an empty list');
+
+    reloads.value++;
+    answers[2].complete(['first']);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(above()).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.text('first')).dy),
+    );
+  });
+
   testWidgets('a list with entries leaves its header to the builder', (
     tester,
   ) async {

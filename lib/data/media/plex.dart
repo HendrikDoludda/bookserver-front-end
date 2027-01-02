@@ -571,14 +571,17 @@ class PlexServer implements MediaServer {
   }
 
   @override
-  Future<List<MediaGenre>> genres(MediaLibrary library) async => [
-    for (final genre in _listed(
-      await _get('/library/sections/${library.id}/genre'),
-      'Directory',
-    ))
-      if (genre case {'key': String id, 'title': String name})
-        MediaGenre(id: id, name: name),
-  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  Future<MediaFilterValues> filterValues(MediaLibrary library) async =>
+      MediaFilterValues(
+        genres: [
+          for (final genre in _listed(
+            await _get('/library/sections/${library.id}/genre'),
+            'Directory',
+          ))
+            if (genre case {'key': String id, 'title': String name})
+              MediaGenre(id: id, name: name),
+        ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+      );
 
   @override
   Future<List<MediaItem>> seasons(MediaItem show) async => [

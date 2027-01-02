@@ -404,6 +404,10 @@ class VideoApi {
         if (listing.watched != WatchedFilter.all)
           'watched': '${listing.watched == WatchedFilter.watched}',
         'genre': ?listing.genre?.id,
+        'decade': ?listing.decade?.toString(),
+        'resolution': ?listing.resolution?.serverName,
+        'hdr': ?listing.hdr?.toString(),
+        'audio_language': ?listing.audioLanguage,
       },
     ).toString();
     return _list(path, sessionToken, switch (kind) {
@@ -412,26 +416,50 @@ class VideoApi {
     });
   }
 
-  /// The genres library [libraryId]'s movies or shows have.
-  Future<List<MediaGenre>> genres(String sessionToken, int libraryId) async {
+  /// What library [libraryId]'s movies or shows can be filtered by.
+  Future<MediaFilterValues> filterValues(
+    String sessionToken,
+    int libraryId,
+  ) async {
     final json = await _client.getJson(
-      '$_root/libraries/$libraryId/genres',
+      '$_root/libraries/$libraryId/filters',
       bearer: sessionToken,
     );
-    if (json is! List<Object?>) {
-      throw const FormatException('Not a list of genres.');
+    if (json case {
+      'genres': final List<Object?> genres,
+      'decades': final List<Object?> decades,
+      'resolutions': final List<Object?> resolutions,
+      'hdr': final bool hdr,
+      'audio_languages': final List<Object?> languages,
+    }) {
+      return MediaFilterValues(
+        genres: [
+          for (final genre in genres)
+            switch (genre) {
+              {'id': final int id, 'name': final String name} => MediaGenre(
+                id: '$id',
+                name: name,
+              ),
+              _ => throw const FormatException('Not a genre.'),
+            },
+        ],
+        decades: [for (final decade in decades) _filterValue(decade)],
+        // One a later server tells apart can't be named here, so it isn't offered.
+        resolutions: [
+          for (final resolution in MediaResolution.values)
+            if (resolutions.contains(resolution.serverName)) resolution,
+        ],
+        hdr: hdr,
+        audioLanguages: [for (final code in languages) _filterValue(code)],
+      );
     }
-    return [
-      for (final genre in json)
-        switch (genre) {
-          {'id': final int id, 'name': final String name} => MediaGenre(
-            id: '$id',
-            name: name,
-          ),
-          _ => throw const FormatException('Not a genre.'),
-        },
-    ];
+    throw const FormatException("Not a library's filters.");
   }
+
+  static T _filterValue<T>(Object? value) => switch (value) {
+    final T value => value,
+    _ => throw const FormatException('Not a value to filter by.'),
+  };
 
   /// A movie, a show or an episode, by its id.
   Future<VideoDetails> details(String sessionToken, String itemId) async {

@@ -4,25 +4,27 @@ import 'package:bookserver/data/book_server_music.dart';
 import 'package:bookserver/data/browse_api.dart';
 import 'package:bookserver/data/music_api.dart';
 import 'package:bookserver/data/music_items.dart';
+import 'package:bookserver/data/music_source.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/count_line.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/list_screen.dart';
 import 'package:bookserver/ui/music/album_card.dart';
 import 'package:bookserver/ui/music/artist_screen.dart';
 import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/search_screen.dart';
-import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/source_place.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A music library: its artists and its albums on two tabs, each in the order the device keeps
-/// for it, with the libraries to switch to beside them, and the A–Z bar while they come by name.
+/// for it and through the filters chosen while the screen is open, with the libraries to switch to
+/// beside them, and the A–Z bar while they come by name.
 /// An artist opens their albums, an album its tracks; a long press on an album offers to queue it.
 class MusicLibraryScreen extends StatefulWidget {
   const MusicLibraryScreen({
@@ -54,6 +56,20 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
 
   late PreferencesController _preferences;
 
+  /// The filters, held while the screen is open: the genre keeps both tabs' lists to it, the decade
+  /// the albums alone.
+  String? _genre;
+  int? _decade;
+
+  /// The library's genres and decades; null from a source that can't filter.
+  late final FilterValues<MusicFilterValues>? _choices =
+      switch (widget.place.source) {
+        final MusicFilterSource source => FilterValues(
+          () => source.filtersOf(widget.library.key),
+        ),
+        _ => null,
+      };
+
   /// Jumps to an entry from the A–Z bar.
   final _grid = CoverGridController();
 
@@ -72,6 +88,7 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
   @override
   void dispose() {
     _reloads.dispose();
+    _choices?.dispose();
     _tabs.dispose();
     _grid.dispose();
     super.dispose();
@@ -129,69 +146,112 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
     );
   }
 
-  void _showOrders() {
+  void _clear() {
+    setState(() {
+      _genre = null;
+      _decade = null;
+    });
+    _reloads.value++;
+  }
+
+  Widget _filterBar(BuildContext context) {
     final preferences = _preferences.preferences;
+    final choices = _choices?.values;
     void reload() => _reloads.value++;
-    if (_onAlbums) {
-      unawaited(
-        showOrderOptions<AlbumOrder>(
-          context,
-          values: AlbumOrder.values,
-          labelOf: (order) => context.t(albumOrderKey(order)),
-          startOf: (order) => order.start,
-          order: preferences.albumOrder,
-          direction: preferences.albumDirection,
-          onOrder: (order) {
-            unawaited(_preferences.setAlbumOrder(order));
-            reload();
-          },
-          onDirection: (direction) {
-            unawaited(_preferences.setAlbumDirection(direction));
+    return FilterBar(
+      onClear: _filtered ? _clear : null,
+      children: [
+        if (_onAlbums)
+          OrderChoice<AlbumOrder>(
+            values: AlbumOrder.values,
+            labelOf: (order) => context.t(albumOrderKey(order)),
+            order: preferences.albumOrder,
+            direction: preferences.albumDirection,
+            onOrder: (order) {
+              unawaited(_preferences.setAlbumOrder(order));
+              reload();
+            },
+            onDirection: (direction) {
+              unawaited(_preferences.setAlbumDirection(direction));
+              reload();
+            },
+          )
+        else
+          OrderChoice<ArtistOrder>(
+            values: ArtistOrder.values,
+            labelOf: (order) => context.t(switch (order) {
+              ArtistOrder.name => 'browse.sort_name',
+              ArtistOrder.albums => 'music.sort_albums',
+            }),
+            order: preferences.artistOrder,
+            direction: preferences.artistDirection,
+            onOrder: (order) {
+              unawaited(_preferences.setArtistOrder(order));
+              reload();
+            },
+            onDirection: (direction) {
+              unawaited(_preferences.setArtistDirection(direction));
+              reload();
+            },
+          ),
+        FilterChoice<String>(
+          name: context.t('media.genre'),
+          values: choices?.genres ?? const [],
+          labelOf: (genre) => genre,
+          chosen: _genre,
+          onChosen: (genre) {
+            setState(() => _genre = genre);
             reload();
           },
         ),
-      );
-      return;
-    }
-    unawaited(
-      showOrderOptions<ArtistOrder>(
-        context,
-        values: ArtistOrder.values,
-        labelOf: (order) => context.t(switch (order) {
-          ArtistOrder.name => 'browse.sort_name',
-          ArtistOrder.albums => 'music.sort_albums',
-        }),
-        startOf: (order) => order.start,
-        order: preferences.artistOrder,
-        direction: preferences.artistDirection,
-        onOrder: (order) {
-          unawaited(_preferences.setArtistOrder(order));
-          reload();
-        },
-        onDirection: (direction) {
-          unawaited(_preferences.setArtistDirection(direction));
-          reload();
-        },
-      ),
+        if (_onAlbums)
+          FilterChoice<int>(
+            name: context.t('browse.decade'),
+            values: choices?.decades ?? const [],
+            labelOf: (decade) => decadeName(context, decade),
+            chosen: _decade,
+            onChosen: (decade) {
+              setState(() => _decade = decade);
+              reload();
+            },
+          ),
+      ],
     );
   }
 
-  /// Reads the tab and the order when it runs: a change reloads before this screen builds again.
+  /// Whether a filter leaves something out of the tab on screen.
+  bool get _filtered => _genre != null || (_onAlbums && _decade != null);
+
+  /// Reads the tab, the order and the filters when it runs: a change reloads before this screen
+  /// builds again.
   Future<List<Object>> _load() {
     final preferences = _preferences.preferences;
     final MusicPlace(:source) = widget.place;
+    final key = widget.library.key;
     if (_onAlbums) {
-      return source.albums(
-        widget.library.key,
-        order: preferences.albumOrder,
-        direction: preferences.albumDirection,
+      final (order, direction) = (
+        preferences.albumOrder,
+        preferences.albumDirection,
       );
+      _choices?.listLoads((order, direction, _genre, _decade));
+      return source is MusicFilterSource
+          ? source.albums(
+              key,
+              order: order,
+              direction: direction,
+              genre: _genre,
+              decade: _decade,
+            )
+          : source.albums(key, order: order, direction: direction);
     }
-    return source.artists(
-      widget.library.key,
-      order: preferences.artistOrder,
-      direction: preferences.artistDirection,
+    final (order, direction) = (
+      preferences.artistOrder,
+      preferences.artistDirection,
     );
+    _choices?.listLoads((order, direction, _genre));
+    return source is MusicFilterSource
+        ? source.artists(key, order: order, direction: direction, genre: _genre)
+        : source.artists(key, order: order, direction: direction);
   }
 
   void _openArtist(Artist artist) => Navigator.of(context).push(
@@ -246,7 +306,18 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
     final libraries = place.libraries;
     return ListScreen<Object>(
       title: widget.library.name,
-      emptyKey: _onAlbums ? 'music.albums_empty' : 'music.artists_empty',
+      emptyKey: switch ((_onAlbums, _filtered)) {
+        (true, false) => 'music.albums_empty',
+        (true, true) => 'music.albums_none_match',
+        (false, false) => 'music.artists_empty',
+        (false, true) => 'music.artists_none_match',
+      },
+      emptyAction: _filtered
+          ? TextButton(
+              onPressed: _clear,
+              child: Text(context.t('browse.clear_filters')),
+            )
+          : null,
       reloadKey: 'browse.reload',
       reloadOn: _reloads,
       load: _load,
@@ -277,14 +348,13 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen>
               ),
             ),
           ),
-        IconButton(
-          icon: const Icon(Icons.sort),
-          tooltip: context.t('browse.sort_by'),
-          onPressed: _showOrders,
-        ),
         place.userMenu(),
       ],
       sidebar: place.sidebar,
+      above: ListenableBuilder(
+        listenable: Listenable.merge([_choices]),
+        builder: (context, _) => _filterBar(context),
+      ),
       // The list on screen until the new one is in may be the other tab's: each shows as itself.
       builder: (context, items) => switch (items) {
         final List<Album> albums => _withLetters(

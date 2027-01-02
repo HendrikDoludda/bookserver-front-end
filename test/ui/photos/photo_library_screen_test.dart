@@ -5,6 +5,7 @@ import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover.dart';
 import 'package:bookserver/ui/cover_grid.dart';
+import 'package:bookserver/ui/filter_bar.dart';
 import 'package:bookserver/ui/photos/month_scroll_thumb.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
 import 'package:bookserver/ui/photos/photo_tile.dart';
@@ -15,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_server.dart';
+import '../../support/filters.dart';
 import '../../support/memory_preferences_store.dart';
 import '../../support/photo_server.dart';
 import '../../support/screens.dart';
@@ -182,7 +184,8 @@ void main() {
       );
       expect(find.textContaining('2 of 13 photos shown'), findsOneWidget);
       final lists = photos.server.requests.where(
-        (one) => one.url.path.contains('/photos/libraries/'),
+        (one) =>
+            one.url.path.endsWith('/months') || one.url.path.endsWith('/items'),
       );
       expect(lists, hasLength(2));
       for (final request in lists) {
@@ -231,6 +234,97 @@ void main() {
     await tester.tap(reload);
     await tester.pumpAndSettle();
     expect(find.byType(PhotoTile), findsNWidgets(2));
+  });
+
+  testWidgets(
+    'its timeline filters by year and camera; the months and the photos ask for the same',
+    (tester) async {
+      final photos = PhotoServer(
+        {'2026-07': 2, '2026-06': 3, '2025-12': 4},
+        cameras: {
+          '2026-07': 'Apple iPhone 15',
+          '2026-06': 'Sony A7',
+          '2025-12': 'Sony A7',
+        },
+      );
+      await start(tester, photos);
+      final (year, camera) = (
+        english.text('browse.sort_year'),
+        english.text('photos.camera'),
+      );
+      Map<String, String> asked(String list) => {
+        ...photos.server.requests
+            .lastWhere((request) => request.url.path.endsWith('/4/$list'))
+            .url
+            .queryParameters,
+      }..removeWhere((name, _) => name == 'limit' || name == 'offset');
+      expect(find.text('9 photos'), findsOneWidget);
+
+      await openFilter(tester, year);
+      expect(menuChoices(tester), ['All*', '2026', '2025']);
+      await tester.tap(menuChoice('2026'));
+      await tester.pumpAndSettle();
+      expect(find.text('5 photos'), findsOneWidget);
+      expect(find.text('December 2025'), findsNothing);
+
+      await chooseFilter(tester, camera, 'Sony A7');
+      expect(find.text('3 photos'), findsOneWidget);
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.text('July 2026'), findsNothing);
+      expect(asked('months'), {'year': '2026', 'camera': 'Sony A7'});
+      expect(asked('items'), {'year': '2026', 'camera': 'Sony A7'});
+
+      final clear = clearChip(english.text('browse.clear_filters'));
+      await tester.ensureVisible(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(find.text('9 photos'), findsOneWidget);
+      expect(asked('items'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'filters that leave no photos say so, with Clear filters; the Albums tab has no bar',
+    (tester) async {
+      await start(
+        tester,
+        PhotoServer(
+          {'2026-07': 2, '2025-12': 4},
+          cameras: {'2026-07': 'Apple iPhone 15', '2025-12': 'Sony A7'},
+        ),
+      );
+      await chooseFilter(tester, english.text('browse.sort_year'), '2026');
+      await chooseFilter(tester, english.text('photos.camera'), 'Sony A7');
+
+      expect(find.text(english.text('photos.none_match')), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(TextButton, english.text('browse.clear_filters')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('6 photos'), findsOneWidget);
+
+      await tester.tap(find.text(english.text('photos.albums')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilterBar), findsNothing);
+    },
+  );
+
+  testWidgets('without its filters the timeline still shows, without a bar', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      PhotoServer(
+        {'2026-07': 2},
+        answer: (request) async => request.url.path.endsWith('/filters')
+            ? http.Response('', 503)
+            : null,
+      ),
+    );
+
+    expect(find.text('2 photos'), findsOneWidget);
+    expect(find.byType(FilterBar), findsNothing);
   });
 
   testWidgets('Reload shows what a scan added', (tester) async {

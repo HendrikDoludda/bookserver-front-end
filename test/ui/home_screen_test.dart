@@ -441,6 +441,7 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Comics'), findsOneWidget);
     expect(requestedPaths(server), [
       '/api/v1/libraries',
+      '/api/v1/libraries/2/tags',
       '/api/v1/libraries/2/series',
     ]);
   });

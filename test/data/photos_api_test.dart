@@ -74,6 +74,72 @@ void main() {
     );
   });
 
+  test("reads a library's filters, and asks for the lists by them", () async {
+    final server = FakeServer(
+      (request) async => switch (request.url.pathSegments.last) {
+        'filters' => jsonAnswer({
+          'cameras': ['Apple iPhone 15', 'Sony A7 & co'],
+          'years': [2026, 2024],
+        }),
+        'months' => jsonAnswer({
+          'photo_count': 2,
+          'listed_count': 2,
+          'months': [],
+        }),
+        _ => jsonAnswer([]),
+      },
+    );
+    final api = apiFor(server);
+
+    final filters = await api.filtersOf(4, 'session-1');
+    expect(filters.cameras, ['Apple iPhone 15', 'Sony A7 & co']);
+    expect(filters.years, [2026, 2024]);
+    expect(
+      server.requests.single.url.path,
+      '/api/v1/photos/libraries/4/filters',
+    );
+    expect(server.requests.single.headers['authorization'], 'Bearer session-1');
+
+    const chosen = PhotoFilters(camera: 'Sony A7 & co', year: 2024);
+    await api.monthsOf(4, 's', heic: true, filters: chosen);
+    await api.photosOf(
+      4,
+      's',
+      heic: false,
+      offset: 0,
+      limit: 9,
+      filters: const PhotoFilters(year: 2024),
+    );
+    expect(
+      [for (final one in server.requests.skip(1)) one.url.queryParameters],
+      [
+        {'camera': 'Sony A7 & co', 'year': '2024'},
+        {'heic': 'false', 'year': '2024', 'limit': '9', 'offset': '0'},
+      ],
+    );
+  });
+
+  test('refuses filters of another shape', () async {
+    for (final answer in <Object>[
+      [],
+      {'cameras': <Object>[]},
+      {
+        'cameras': [1],
+        'years': <Object>[],
+      },
+      {
+        'cameras': <Object>[],
+        'years': ['2026'],
+      },
+    ]) {
+      await expectLater(
+        apiFor(FakeServer((_) async => jsonAnswer(answer))).filtersOf(4, 's'),
+        throwsFormatException,
+        reason: '$answer',
+      );
+    }
+  });
+
   test('refuses answers of another shape', () async {
     for (final answer in <Object>[
       [],

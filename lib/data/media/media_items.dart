@@ -222,8 +222,48 @@ class MediaGenre {
   int get hashCode => id.hashCode;
 }
 
+/// How sharp a picture is, as the book server names it, the sharpest first.
+enum MediaResolution {
+  uhd('4k'),
+  qhd('1440p'),
+  fullHd('1080p'),
+  hd('720p'),
+
+  /// Anything less.
+  lower('sd');
+
+  const MediaResolution(this.serverName);
+
+  final String serverName;
+}
+
+/// What a library's listing can keep to, each only what some of its items have; all but [genres]
+/// stay empty from a server that can't list by them.
+class MediaFilterValues {
+  const MediaFilterValues({
+    required this.genres,
+    this.decades = const [],
+    this.resolutions = const [],
+    this.hdr = false,
+    this.audioLanguages = const [],
+  });
+
+  final List<MediaGenre> genres;
+
+  /// Each by its first year, the newest first.
+  final List<int> decades;
+  final List<MediaResolution> resolutions;
+
+  /// Whether any picture is in HDR.
+  final bool hdr;
+
+  /// By their codes.
+  final List<String> audioLanguages;
+}
+
 /// How a library's items are asked for: in [order], from the end when [descending], and only
-/// those [watched] and [genre] keep.
+/// those every filter keeps. One file of an item has to meet [resolution], [hdr] and
+/// [audioLanguage] together; only the book server lists by these and by [decade].
 @immutable
 class MediaListing {
   const MediaListing({
@@ -231,6 +271,10 @@ class MediaListing {
     this.descending = false,
     this.watched = WatchedFilter.all,
     this.genre,
+    this.decade,
+    this.resolution,
+    this.hdr,
+    this.audioLanguage,
   });
 
   final MediaOrder order;
@@ -238,8 +282,38 @@ class MediaListing {
   final WatchedFilter watched;
   final MediaGenre? genre;
 
+  /// Its first year.
+  final int? decade;
+  final MediaResolution? resolution;
+
+  /// Only with HDR, or only without.
+  final bool? hdr;
+  final String? audioLanguage;
+
   /// Whether a filter leaves items out.
-  bool get filtered => watched != WatchedFilter.all || genre != null;
+  bool get filtered =>
+      this != MediaListing(order: order, descending: descending);
+
+  /// This with what is given in its place; a filter is given by a function, whose null takes it off.
+  MediaListing copyWith({
+    MediaOrder? order,
+    bool? descending,
+    WatchedFilter? watched,
+    MediaGenre? Function()? genre,
+    int? Function()? decade,
+    MediaResolution? Function()? resolution,
+    bool? Function()? hdr,
+    String? Function()? audioLanguage,
+  }) => MediaListing(
+    order: order ?? this.order,
+    descending: descending ?? this.descending,
+    watched: watched ?? this.watched,
+    genre: genre == null ? this.genre : genre(),
+    decade: decade == null ? this.decade : decade(),
+    resolution: resolution == null ? this.resolution : resolution(),
+    hdr: hdr == null ? this.hdr : hdr(),
+    audioLanguage: audioLanguage == null ? this.audioLanguage : audioLanguage(),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -247,10 +321,23 @@ class MediaListing {
       other.order == order &&
       other.descending == descending &&
       other.watched == watched &&
-      other.genre == genre;
+      other.genre == genre &&
+      other.decade == decade &&
+      other.resolution == resolution &&
+      other.hdr == hdr &&
+      other.audioLanguage == audioLanguage;
 
   @override
-  int get hashCode => Object.hash(order, descending, watched, genre);
+  int get hashCode => Object.hash(
+    order,
+    descending,
+    watched,
+    genre,
+    decade,
+    resolution,
+    hdr,
+    audioLanguage,
+  );
 }
 
 /// A stretch the player offers to skip.

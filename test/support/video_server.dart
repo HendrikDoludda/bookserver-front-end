@@ -70,7 +70,20 @@ class VideoServer {
       {'id': 2, 'name': 'Series', 'library_type': 'shows'},
     ],
     '$_video/continue_watching': _recorded('continue_watching'),
-    '$_video/libraries/1/genres': _recorded('genres'),
+    '$_video/libraries/1/filters': {
+      'genres': _recorded('genres'),
+      'decades': [1990],
+      'resolutions': ['4k', '1080p'],
+      'hdr': true,
+      'audio_languages': ['en', 'de'],
+    },
+    '$_video/libraries/2/filters': {
+      'genres': <Object?>[],
+      'decades': <Object?>[],
+      'resolutions': ['1080p'],
+      'hdr': false,
+      'audio_languages': ['en'],
+    },
     '$_video/libraries/1/movies': _recorded('movies'),
     '$_video/libraries/2/shows': _recorded('shows'),
     '$_video/movies/1': {

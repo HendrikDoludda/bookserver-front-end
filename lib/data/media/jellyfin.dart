@@ -287,16 +287,18 @@ class JellyfinServer implements MediaServer {
   }
 
   @override
-  Future<List<MediaGenre>> genres(MediaLibrary library) async {
+  Future<MediaFilterValues> filterValues(MediaLibrary library) async {
     final answer = await _get(
       '/Genres',
       query: _named({'parentId': library.id, 'userId': _userId}),
     );
-    return [
-      for (final genre in _itemsOf(answer))
-        if (genre case {'Id': String id, 'Name': String name})
-          MediaGenre(id: id, name: name),
-    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return MediaFilterValues(
+      genres: [
+        for (final genre in _itemsOf(answer))
+          if (genre case {'Id': String id, 'Name': String name})
+            MediaGenre(id: id, name: name),
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+    );
   }
 
   @override
