@@ -225,6 +225,8 @@ void main() {
           (series, MediaOrder.latestEpisode, 'latest_episode'),
           (films, MediaOrder.rating, 'rating'),
           (series, MediaOrder.rating, 'rating'),
+          (films, MediaOrder.myScore, 'my_score'),
+          (series, MediaOrder.myScore, 'my_score'),
         ]) {
           expect(
             await asked(library, MediaListing(order: order, descending: true)),
@@ -377,11 +379,12 @@ void main() {
       expect((done.played, done.resumeAt), (true, null));
     });
 
-    test('has no collections, but ratings', () async {
+    test('has no collections, but ratings and scores', () async {
       final (video, server) = await videoOn({});
 
       expect(await video.collections(films), isEmpty);
       expect(video.hasRatings, isTrue);
+      expect(video.hasScores, isTrue);
       expect(server.requests, isEmpty);
     });
 
@@ -420,6 +423,24 @@ void main() {
         [(Duration.zero, 'Start'), (const Duration(minutes: 1), 'Bank')],
       );
     });
+
+    test(
+      "of a movie and a show: the users' own scores; none of an episode",
+      () async {
+        const scores = {'my_score': 9, 'average_score': 8, 'score_count': 2};
+        final (video, _) = await videoOn({
+          '/api/v1/video/movies/1': {...recorded('movie')! as Map, ...scores},
+          '/api/v1/video/shows/1': recorded('show'),
+          '/api/v1/video/episodes/1': recorded('episode'),
+        });
+
+        final film = (await video.details(heat)).scores!;
+        expect((film.mine, film.average, film.count), (9, 8.0, 2));
+        final show = (await video.details(lost)).scores!;
+        expect((show.mine, show.average, show.count), (null, null, 0));
+        expect((await video.details(pilot)).scores, isNull);
+      },
+    );
 
     test('of a show: no file', () async {
       final (video, _) = await videoOn({

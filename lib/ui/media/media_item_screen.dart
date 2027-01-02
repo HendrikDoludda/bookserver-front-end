@@ -17,6 +17,7 @@ import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
@@ -268,6 +269,15 @@ class _MediaItemScreenState extends State<MediaItemScreen>
         MediaAbout(
           details: details,
           line: line,
+          scores: switch (details?.scores) {
+            final scores? => MediaScores(
+              place: widget.place,
+              item: item,
+              scores: scores,
+              onChanged: _reload,
+            ),
+            null => null,
+          },
           actions: switch ((_errorKey, details)) {
             (final errorKey?, _) => DetailsFailure(
               errorKey: errorKey,

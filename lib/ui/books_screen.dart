@@ -8,6 +8,7 @@ import 'package:bookserver/data/library_type.dart';
 import 'package:bookserver/data/manage_api.dart';
 import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/data/preferences.dart';
+import 'package:bookserver/data/scores.dart';
 import 'package:bookserver/data/session_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/i18n/catalog_controller.dart';
@@ -26,6 +27,7 @@ import 'package:bookserver/ui/metadata_source.dart';
 import 'package:bookserver/ui/open_link.dart';
 import 'package:bookserver/ui/preferences_scope.dart';
 import 'package:bookserver/ui/readers/open_book.dart';
+import 'package:bookserver/ui/scores.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:bookserver/ui/user_menu.dart';
@@ -110,10 +112,7 @@ class _BooksScreenState extends State<BooksScreen>
 
   /// The users' scores for the series, as the latest load or change left them; null until a load
   /// is in.
-  SeriesScores? _scores;
-
-  /// Whether a change to the user's score is on its way to the server.
-  var _scoring = false;
+  Scores? _scores;
 
   /// Counts the changes to the score made here, as [_planChanges] counts the plan's.
   var _scoreChanges = 0;
@@ -244,40 +243,6 @@ class _BooksScreenState extends State<BooksScreen>
     } finally {
       if (mounted) {
         setState(() => _planning = false);
-      }
-    }
-  }
-
-  /// Offers the scores 1 to 10, and Remove once the user gave one; stores the choice and shows the
-  /// scores the server then has. A change it refuses says so.
-  Future<void> _changeScore() async {
-    final mine = _scores?.mine;
-    final choice = await chooseScore(context, current: mine);
-    if (choice == null || choice.score == mine || !mounted) {
-      return;
-    }
-    // Taken before the wait: the screen may be gone by the time the change fails.
-    final messenger = ScaffoldMessenger.of(context);
-    final notSaved = context.t('browse.my_score_not_saved');
-    setState(() => _scoring = true);
-    try {
-      final scores = await widget.session.authorized(
-        (api, sessionToken) => BrowseApi(api)
-            .setMyScore(widget.series.id, sessionToken, score: choice.score),
-      );
-      if (mounted) {
-        setState(() {
-          _scores = scores;
-          _scoreChanges++;
-        });
-      }
-    } on Exception {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(notSaved)));
-    } finally {
-      if (mounted) {
-        setState(() => _scoring = false);
       }
     }
   }
@@ -440,7 +405,19 @@ class _BooksScreenState extends State<BooksScreen>
       scores: switch (_scores) {
         final scores? => ScoresLine(
           scores: scores,
-          onChange: _scoring ? null : _changeScore,
+          save: (score) => session.authorized(
+            (api, sessionToken) =>
+                BrowseApi(api)
+                    .setMyScore(widget.series.id, sessionToken, score: score),
+          ),
+          onSaved: (scores) {
+            if (mounted) {
+              setState(() {
+                _scores = scores;
+                _scoreChanges++;
+              });
+            }
+          },
         ),
         null => null,
       },
@@ -593,76 +570,6 @@ class SeriesHeader extends StatelessWidget {
     tabs: tabs,
   );
 }
-
-/// The users' own scores for a series: the signed-in user's as a button that changes it — or
-/// gives one — through [onChange], disabled while null, and beside it every user's averaged with
-/// how many scored, once anyone has. The online source's score shows apart, among the details.
-class ScoresLine extends StatelessWidget {
-  const ScoresLine({super.key, required this.scores, required this.onChange});
-
-  final SeriesScores scores;
-  final VoidCallback? onChange;
-
-  @override
-  Widget build(BuildContext context) {
-    final mine = scores.mine;
-    return Wrap(
-      spacing: Spacing.medium,
-      runSpacing: Spacing.small,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        OutlinedButton.icon(
-          onPressed: onChange,
-          icon: Icon(mine == null ? Icons.star_border : Icons.star),
-          label: Text(
-            mine == null
-                ? context.t('browse.my_score_add')
-                : context.t('browse.my_score', {'score': context.number(mine)}),
-          ),
-        ),
-        if (scores.average case final average?)
-          Text(
-            '${context.t('browse.average_score', {'average': context.number(average)})} · ${context.plural('browse.score_count', scores.count)}',
-          ),
-      ],
-    );
-  }
-}
-
-/// Offers the scores 1 to 10, [current] chosen, and Remove when there is one: a record holds the
-/// score picked, or null for Remove; the answer is null when the user picked nothing.
-Future<({int? score})?> chooseScore(
-  BuildContext context, {
-  required int? current,
-}) => showDialog<({int? score})>(
-  context: context,
-  builder: (context) => AlertDialog(
-    title: Text(context.t('browse.my_score_choose')),
-    content: Wrap(
-      spacing: Spacing.small,
-      runSpacing: Spacing.small,
-      children: [
-        for (var score = 1; score <= 10; score++)
-          ChoiceChip(
-            label: Text(context.number(score)),
-            selected: score == current,
-            onSelected: (_) => Navigator.pop(context, (score: score)),
-          ),
-      ],
-    ),
-    actions: [
-      if (current != null)
-        TextButton(
-          onPressed: () => Navigator.pop(context, (score: null)),
-          child: Text(context.t('browse.my_score_remove')),
-        ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.t('manage.cancel')),
-      ),
-    ],
-  ),
-);
 
 /// What is known about a series, as its own answer has it: its years of release and score, its
 /// books' authors, its description and its books' tags, and the online source they came from.

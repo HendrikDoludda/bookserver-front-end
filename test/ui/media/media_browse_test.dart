@@ -5,6 +5,7 @@ import 'package:bookserver/data/media/media_server_store.dart';
 import 'package:bookserver/data/preferences.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/full_screen_route.dart';
+import 'package:bookserver/ui/scores.dart';
 import 'package:bookserver/ui/sort_and_filter.dart';
 import 'package:bookserver/ui/a_to_z_bar.dart';
 import 'package:bookserver/ui/count_line.dart';
@@ -778,6 +779,30 @@ void main() {
       expect(itemsAsked().last, 'a items shows order=latestEpisode descending');
     },
   );
+
+  testWidgets("a media server takes no score of the user's own and isn't listed by one: a library lists "
+      'by Recently added in its place', (tester) async {
+    final preferences = PreferencesController(store: MemoryPreferencesStore());
+    await preferences.setMediaOrder(MediaOrder.myScore);
+    await start(tester, preferences: preferences);
+
+    await tapAndSettle(tester, cardNamed('Movies'));
+    expect(itemsAsked().last, startsWith('a items movies order=added'));
+    await tapAndSettle(
+      tester,
+      find.byTooltip(english.text('browse.sort_and_filter')),
+    );
+    expect(
+      find.widgetWithText(ChoiceChip, english.text('browse.sort_my_score')),
+      findsNothing,
+    );
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tapAndSettle(tester, cardNamed('Arrival'));
+    expect(find.byType(MediaItemScreen), findsOneWidget);
+    expect(find.byType(ScoresLine), findsNothing);
+  });
 
   testWidgets('a library starts with how many movies or shows it lists, above the first card; with a '
       'filter on, what the filter leaves', (tester) async {

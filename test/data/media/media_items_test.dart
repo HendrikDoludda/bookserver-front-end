@@ -55,6 +55,7 @@ void main() {
       MediaOrder.year,
       MediaOrder.added,
       MediaOrder.rating,
+      MediaOrder.myScore,
     ]);
   });
 
@@ -69,6 +70,24 @@ void main() {
         MediaOrder.offeredFor(kind, hasRatings: false),
         MediaOrder.offeredFor(kind)
             .where((order) => order != MediaOrder.rating),
+        reason: '$kind',
+      );
+    }
+  });
+
+  test("a server without its users' own scores isn't listed by them: Recently added takes their "
+      'place', () {
+    expect(MediaOrder.myScore.startsDescending, isTrue);
+    for (final kind in MediaLibraryKind.values) {
+      expect(
+        MediaOrder.myScore.forKind(kind, hasScores: false),
+        MediaOrder.added,
+        reason: '$kind',
+      );
+      expect(
+        MediaOrder.offeredFor(kind, hasScores: false),
+        MediaOrder.offeredFor(kind)
+            .where((order) => order != MediaOrder.myScore),
         reason: '$kind',
       );
     }

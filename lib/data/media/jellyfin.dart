@@ -197,6 +197,9 @@ class JellyfinServer implements MediaServer {
   bool get hasRatings => true;
 
   @override
+  bool get hasScores => false;
+
+  @override
   Future<List<MediaLibrary>> libraries() async {
     final answer = await _get(
       switch (dialect) {
@@ -250,7 +253,8 @@ class JellyfinServer implements MediaServer {
             'sortBy': switch (listing.order) {
               MediaOrder.name => 'SortName',
               MediaOrder.year => 'ProductionYear,SortName',
-              MediaOrder.added => 'DateCreated,SortName',
+              // It has no scores of its users', so their order is never offered.
+              MediaOrder.added || MediaOrder.myScore => 'DateCreated,SortName',
               MediaOrder.rating => 'CommunityRating,SortName',
               MediaOrder.latestEpisode => 'DateLastContentAdded,SortName',
             },

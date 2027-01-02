@@ -13,6 +13,7 @@ import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
+import 'package:bookserver/ui/scores.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -286,6 +287,96 @@ void main() {
     await tap(tester, text('media.show_unwatched'));
     expect(listed()['watched'], 'false');
     expect(listed()['genre'], '80');
+  });
+
+  String mine(int score) =>
+      english.text('browse.my_score', {'score': '$score'});
+  String average(String average, int count) =>
+      '${english.text('browse.average_score', {'average': average})} · ${english.plural('browse.score_count', count)}';
+  Finder chip(int score) => find.widgetWithText(ChoiceChip, '$score');
+
+  testWidgets("a movie's page takes the user's own score, shows everyone's average and gives the "
+      'score up again', (tester) async {
+    video.othersScore = 8;
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tap(tester, cardNamed('Heat'));
+    expect(find.byType(ScoresLine), findsOneWidget);
+
+    await tap(tester, text('browse.my_score_add'));
+    await tap(tester, chip(7));
+
+    expect(video.changes, ['PUT movies/1/my_score {"score":7}']);
+    expect(find.text(mine(7)), findsOneWidget);
+    expect(find.text(average('7.5', 2)), findsOneWidget);
+
+    await tap(tester, find.text(mine(7)));
+    await tap(tester, text('browse.my_score_remove'));
+
+    expect(video.changes.last, 'DELETE movies/1/my_score');
+    expect(text('browse.my_score_add'), findsOneWidget);
+    expect(find.text(average('8', 1)), findsOneWidget);
+  });
+
+  testWidgets("a show's page takes a score; its episode's page has none", (
+    tester,
+  ) async {
+    await openHome(tester);
+    await tap(tester, cardNamed('Series'));
+    await tap(tester, cardNamed('Lost'));
+
+    await tap(tester, text('browse.my_score_add'));
+    await tap(tester, chip(10));
+
+    expect(video.changes, ['PUT shows/1/my_score {"score":10}']);
+    expect(find.text(mine(10)), findsOneWidget);
+
+    await tester.ensureVisible(find.text('1. Pilot'));
+    await tap(tester, find.text('1. Pilot'));
+    expect(find.byType(MediaItemScreen), findsOneWidget);
+    expect(find.byType(ScoresLine), findsNothing);
+  });
+
+  testWidgets('a score the server refuses says so, and the one before stays', (
+    tester,
+  ) async {
+    video.answers['/api/v1/video/movies/1'] = {
+      ...video.answers['/api/v1/video/movies/1']! as Map<String, Object?>,
+      'my_score': 7,
+      'average_score': 7.0,
+      'score_count': 1,
+    };
+    video.refusesScores = true;
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tap(tester, cardNamed('Heat'));
+
+    await tap(tester, find.text(mine(7)));
+    await tap(tester, chip(3));
+
+    expect(text('browse.my_score_not_saved'), findsOneWidget);
+    expect(find.text(mine(7)), findsOneWidget);
+    expect(find.text(mine(3)), findsNothing);
+  });
+
+  testWidgets("a library is ordered by the user's own score", (tester) async {
+    final preferences = PreferencesController(store: MemoryPreferencesStore());
+    await openHome(tester, preferences: preferences);
+    await tap(tester, cardNamed('Films'));
+
+    await tap(tester, find.byIcon(Icons.tune).first);
+    await tap(tester, text('browse.sort_my_score'));
+
+    expect(
+      server.requests
+          .lastWhere(
+            (request) => request.url.path == '/api/v1/video/libraries/1/movies',
+          )
+          .url
+          .queryParameters,
+      {'sort': 'my_score', 'direction': 'desc'},
+    );
+    expect(preferences.preferences.mediaOrder, MediaOrder.myScore);
   });
 
   String credit() => english.text('browse.details_from', {'provider': 'TMDB'});

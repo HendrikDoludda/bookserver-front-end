@@ -16,6 +16,7 @@ import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
 import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
@@ -291,6 +292,15 @@ class _MediaShowScreenState extends State<MediaShowScreen>
         MediaAbout(
           details: details,
           line: [?years, ?details?.contentRating].join(' · '),
+          scores: switch (details?.scores) {
+            final scores? => MediaScores(
+              place: place,
+              item: show,
+              scores: scores,
+              onChanged: _reload,
+            ),
+            null => null,
+          },
           actions: switch ((_errorKey, details)) {
             (final errorKey?, _) => DetailsFailure(
               errorKey: errorKey,

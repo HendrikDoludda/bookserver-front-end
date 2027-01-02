@@ -460,6 +460,9 @@ class PlexServer implements MediaServer {
   bool get hasRatings => true;
 
   @override
+  bool get hasScores => false;
+
+  @override
   Future<List<MediaLibrary>> libraries() async => [
     for (final section in _listed(await _get('/library/sections'), 'Directory'))
       if (section case {
@@ -491,7 +494,9 @@ class PlexServer implements MediaServer {
           'sort': switch (listing.order) {
             MediaOrder.name => 'titleSort$direction',
             MediaOrder.year => 'year$direction,titleSort',
-            MediaOrder.added => 'addedAt$direction,titleSort',
+            // It has no scores of its users', so their order is never offered.
+            MediaOrder.added ||
+            MediaOrder.myScore => 'addedAt$direction,titleSort',
             MediaOrder.rating => 'audienceRating$direction,titleSort',
             MediaOrder.latestEpisode => 'episode.addedAt$direction,titleSort',
           },

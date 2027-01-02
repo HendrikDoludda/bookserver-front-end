@@ -195,6 +195,10 @@ abstract interface class MediaServer {
   /// Whether it can list a library by its items' ratings.
   bool get hasRatings;
 
+  /// Whether its users give movies and shows scores of their own, and it can list a library by the
+  /// signed-in user's.
+  bool get hasScores;
+
   /// The libraries of movies and of shows, in the server's order.
   Future<List<MediaLibrary>> libraries();
 

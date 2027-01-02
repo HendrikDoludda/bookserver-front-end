@@ -95,6 +95,7 @@ class FakeMediaContent {
   /// What its sessions say of converting their own item; null where it speaks for all at once.
   bool? convertsItem;
   var hasRatings = true;
+  var hasScores = false;
 
   /// The files an item can be played from, by item id; a session plays the first unless asked for
   /// another.
@@ -126,6 +127,9 @@ class _FakeMediaServer implements MediaServer {
 
   @override
   bool get hasRatings => _content.hasRatings;
+
+  @override
+  bool get hasScores => _content.hasScores;
 
   @override
   Future<List<MediaLibrary>> libraries() =>

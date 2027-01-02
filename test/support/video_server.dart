@@ -56,6 +56,12 @@ class VideoServer {
     '$_video/search': _recorded('search'),
   };
 
+  /// What another user scored every movie and show; null while nobody did.
+  int? othersScore;
+
+  /// Whether a change to a score is refused.
+  var refusesScores = false;
+
   /// Every progress sent, as `<the item's path> <the body>`.
   final progress = <String>[];
 
@@ -159,6 +165,31 @@ class VideoServer {
         'tvmaze': showsFrom.contains('tvmaze'),
         'shows_from': showsFrom,
       });
+    }
+    if (path.endsWith('/my_score')) {
+      final item = path
+          .substring('$_video/'.length)
+          .replaceFirst('/my_score', '');
+      changes.add('${request.method} $item/my_score ${request.body}'.trim());
+      if (refusesScores) {
+        return jsonAnswer({'error': 'database_error'}, 500);
+      }
+      final mine = request.method == 'PUT'
+          ? (jsonDecode(request.body) as Map<String, Object?>)['score']! as int
+          : null;
+      final given = [?mine, ?othersScore];
+      final scores = {
+        'my_score': mine,
+        'average_score': given.isEmpty
+            ? null
+            : given.reduce((sum, score) => sum + score) / given.length,
+        'score_count': given.length,
+      };
+      answers['$_video/$item'] = {
+        ...answers['$_video/$item']! as Map<String, Object?>,
+        ...scores,
+      };
+      return jsonAnswer(scores);
     }
     if (path.endsWith('/metadata_source')) {
       final item = path

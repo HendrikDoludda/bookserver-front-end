@@ -1,3 +1,4 @@
+import 'package:bookserver/data/scores.dart';
 import 'package:flutter/foundation.dart';
 
 /// What a media library holds.
@@ -155,6 +156,9 @@ enum MediaOrder {
   added(startsDescending: true),
   rating(startsDescending: true),
 
+  /// By the score the signed-in user gave each, those without one last.
+  myScore(startsDescending: true),
+
   /// By when a show's newest episode was added; only a show library has it.
   latestEpisode(startsDescending: true);
 
@@ -164,11 +168,17 @@ enum MediaOrder {
   final bool startsDescending;
 
   /// The order a library of [kind] lists by while this one is chosen: a movie library, which has
-  /// no episodes, by [added] in place of [latestEpisode], and one on a server without ratings
-  /// ([hasRatings]) in place of [rating].
-  MediaOrder forKind(MediaLibraryKind kind, {bool hasRatings = true}) =>
+  /// no episodes, by [added] in place of [latestEpisode], and so does one on a server without
+  /// ratings ([hasRatings]) in place of [rating], and without the users' own scores ([hasScores])
+  /// in place of [myScore].
+  MediaOrder forKind(
+    MediaLibraryKind kind, {
+    bool hasRatings = true,
+    bool hasScores = true,
+  }) =>
       (this == latestEpisode && kind == MediaLibraryKind.movies) ||
-          (this == rating && !hasRatings)
+          (this == rating && !hasRatings) ||
+          (this == myScore && !hasScores)
       ? added
       : this;
 
@@ -176,9 +186,12 @@ enum MediaOrder {
   static List<MediaOrder> offeredFor(
     MediaLibraryKind kind, {
     bool hasRatings = true,
+    bool hasScores = true,
   }) => [
     for (final order in values)
-      if (order.forKind(kind, hasRatings: hasRatings) == order) order,
+      if (order.forKind(kind, hasRatings: hasRatings, hasScores: hasScores) ==
+          order)
+        order,
   ];
 }
 
@@ -372,6 +385,7 @@ class MediaDetails {
     this.studios = const [],
     this.contentRating,
     this.ratings = const [],
+    this.scores,
     this.premiered,
     this.endYear,
     this.status,
@@ -400,6 +414,10 @@ class MediaDetails {
   /// Its age rating as the server names it, such as PG-13.
   final String? contentRating;
   final List<MediaRating> ratings;
+
+  /// The users' own scores for a movie or a show; null for anything else, and from any server but
+  /// the book server.
+  final Scores? scores;
 
   /// The day a movie came out, a show began or an episode first aired, at midnight UTC.
   final DateTime? premiered;

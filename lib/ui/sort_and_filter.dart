@@ -85,13 +85,15 @@ Future<void> showBookOptions(
 );
 
 /// Shows the sort and filter sheet of a media library's movies or shows: the orders a library of
-/// [kind] offers — the rating only where the server [hasRatings] — [listing]'s order, its direction and its filters at once, the library's genres to
-/// keep to once [loadGenres] has them. Each choice goes to [onListing] as it is made; a new order
-/// runs the way it starts.
+/// [kind] offers — the rating only where the server [hasRatings], the user's own score only where
+/// it [hasScores] — [listing]'s order, its direction and its filters at once, the library's genres
+/// to keep to once [loadGenres] has them. Each choice goes to [onListing] as it is made; a new
+/// order runs the way it starts.
 Future<void> showMediaOptions(
   BuildContext context, {
   required MediaLibraryKind kind,
   required bool hasRatings,
+  required bool hasScores,
   required MediaListing listing,
   required Future<List<MediaGenre>> Function() loadGenres,
   required ValueChanged<MediaListing> onListing,
@@ -101,6 +103,7 @@ Future<void> showMediaOptions(
   builder: (_) => _MediaOptions(
     kind: kind,
     hasRatings: hasRatings,
+    hasScores: hasScores,
     listing: listing,
     loadGenres: loadGenres,
     onListing: onListing,
@@ -420,6 +423,7 @@ class _MediaOptions extends StatefulWidget {
   const _MediaOptions({
     required this.kind,
     required this.hasRatings,
+    required this.hasScores,
     required this.listing,
     required this.loadGenres,
     required this.onListing,
@@ -427,6 +431,7 @@ class _MediaOptions extends StatefulWidget {
 
   final MediaLibraryKind kind;
   final bool hasRatings;
+  final bool hasScores;
   final MediaListing listing;
   final Future<List<MediaGenre>> Function() loadGenres;
   final ValueChanged<MediaListing> onListing;
@@ -494,12 +499,14 @@ class _MediaOptionsState extends State<_MediaOptions> {
             values: MediaOrder.offeredFor(
               widget.kind,
               hasRatings: widget.hasRatings,
+              hasScores: widget.hasScores,
             ),
             labelOf: (order) => context.t(switch (order) {
               MediaOrder.name => 'browse.sort_name',
               MediaOrder.year => 'browse.sort_year',
               MediaOrder.added => 'browse.sort_added',
               MediaOrder.rating => 'media.sort_rating',
+              MediaOrder.myScore => 'browse.sort_my_score',
               MediaOrder.latestEpisode => 'media.sort_latest_episode',
             }),
             chosen: _listing.order,

@@ -11,6 +11,9 @@
   "backdrop_tag": null,
   "position_ms": null,
   "watched": false,
+  "my_score": null,
+  "average_score": null,
+  "score_count": 0,
   "details": null,
   "files": [
     {

@@ -12,6 +12,9 @@
   "matched": "auto",
   "position_ms": 70000,
   "watched": false,
+  "my_score": null,
+  "average_score": null,
+  "score_count": 0,
   "details": {
     "source": "tmdb",
     "entry_id": 949,

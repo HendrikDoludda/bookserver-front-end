@@ -2,6 +2,7 @@ import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/media/capabilities.dart';
 import 'package:bookserver/data/media/media_items.dart';
 import 'package:bookserver/data/online_pass.dart';
+import 'package:bookserver/data/scores.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// What kind of stream a [VideoTrack] is.
@@ -82,6 +83,7 @@ class VideoDetails {
     this.files = const [],
     this.premiered,
     this.rating,
+    this.scores,
     this.about,
   });
 
@@ -93,6 +95,9 @@ class VideoDetails {
 
   /// Its online source's, from 0 to 10, once enough people gave one.
   final double? rating;
+
+  /// The users' own; null for an episode.
+  final Scores? scores;
 
   /// Null while it is matched to no entry of an online source.
   final VideoAbout? about;
@@ -335,6 +340,7 @@ class VideoApi {
           MediaOrder.latestEpisode => 'latest_episode',
           MediaOrder.added => 'added',
           MediaOrder.rating => 'rating',
+          MediaOrder.myScore => 'my_score',
         },
         'direction': listing.descending ? 'desc' : 'asc',
         if (listing.watched != WatchedFilter.all)
@@ -489,6 +495,26 @@ class VideoApi {
     body: {'watched': watched},
     bearer: sessionToken,
   );
+
+  /// Gives the movie or the show [itemId] the signed-in user's [score], 1 to 10, or takes theirs
+  /// off when it is null, either fine when it already is; answers its scores as the server then
+  /// has them.
+  Future<Scores> setMyScore(
+    String sessionToken,
+    String itemId, {
+    required int? score,
+  }) async {
+    final path = '${_pathOf(itemId)}/my_score';
+    return scoresFrom(
+      score == null
+          ? await _client.deleteJson(path, bearer: sessionToken)
+          : await _client.putJson(
+              path,
+              body: {'score': score},
+              bearer: sessionToken,
+            ),
+    );
+  }
 
   /// What [source] finds for the movie or the show [itemId]: for the title and the year of its
   /// files, or for [query]'s words. For admins, as every call below.
@@ -840,6 +866,10 @@ VideoDetails _details(String itemId, Object? json) => VideoDetails(
   },
   rating: switch (json) {
     {'rating': final num rating} => rating.toDouble(),
+    _ => null,
+  },
+  scores: switch (json) {
+    {'score_count': int _} => scoresFrom(json),
     _ => null,
   },
   about: switch (json) {

@@ -56,14 +56,15 @@ String? ratingsText(BuildContext context, List<MediaRating> ratings) {
 }
 
 /// What is known about a movie, a show or an episode, under its title in its page's header:
-/// [line], its ratings, [actions] — Play and the like, or why the details didn't load — its
-/// tagline, its overview cut to its first lines until More, its genres, [credits], [file] and the
+/// [line], its ratings, [scores], [actions] — Play and the like, or why the details didn't load —
+/// its tagline, its overview cut to its first lines until More, its genres, [credits], [file] and the
 /// online source it all comes from.
 class MediaAbout extends StatelessWidget {
   const MediaAbout({
     super.key,
     required this.details,
     this.line,
+    this.scores,
     this.actions,
     this.credits = const [],
     this.file,
@@ -72,6 +73,9 @@ class MediaAbout extends StatelessWidget {
   /// Null until the server answers.
   final MediaDetails? details;
   final String? line;
+
+  /// The users' own scores.
+  final Widget? scores;
   final Widget? actions;
 
   /// Lines naming who made it — a show's network, a movie's directors and writers.
@@ -102,6 +106,7 @@ class MediaAbout extends StatelessWidget {
             if (line != null && line.isNotEmpty)
               Text(line, style: theme.textTheme.titleSmall),
             if (ratings != null) Text(ratings),
+            ?scores,
             ?actions,
             if (tagline != null)
               Text(

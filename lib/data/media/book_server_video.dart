@@ -35,6 +35,9 @@ class BookServerVideo implements MediaServer {
   bool get hasRatings => true;
 
   @override
+  bool get hasScores => true;
+
+  @override
   Future<List<MediaLibrary>> libraries() =>
       _session.authorized((api, token) async {
         final json = await api.getJson('/api/v1/libraries', bearer: token);
@@ -121,6 +124,7 @@ class BookServerVideo implements MediaServer {
             source: RatingSource.values.asNameMap()[about?.source],
           ),
       ],
+      scores: found.scores,
       premiered: found.premiered,
       endYear: about?.endedOn?.year,
       status: about?.status,

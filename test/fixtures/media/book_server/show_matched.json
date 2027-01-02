@@ -11,6 +11,9 @@
   "episode_count": 5,
   "watched_count": 3,
   "matched": "admin",
+  "my_score": null,
+  "average_score": null,
+  "score_count": 0,
   "details": {
     "source": "tmdb",
     "entry_id": 4607,

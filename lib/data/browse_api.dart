@@ -3,6 +3,7 @@ import 'dart:ui' show Size;
 
 import 'package:bookserver/data/api_client.dart';
 import 'package:bookserver/data/library_type.dart';
+import 'package:bookserver/data/scores.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 class Library {
@@ -108,21 +109,7 @@ class Series {
   final bool? planned;
 
   /// The users' own scores for it. Only a series' own answer carries them.
-  final SeriesScores? scores;
-}
-
-/// The users' own scores for a series: the signed-in user's, and every user's averaged.
-class SeriesScores {
-  const SeriesScores({this.mine, this.average, this.count = 0});
-
-  /// 1 to 10; null until the signed-in user scores the series.
-  final int? mine;
-
-  /// To one decimal; null while nobody scored the series.
-  final double? average;
-
-  /// How many users scored the series.
-  final int count;
+  final Scores? scores;
 }
 
 /// What a search found: series, then books, each best first.
@@ -723,24 +710,6 @@ Series seriesFrom(Object? entry) => switch (entry) {
   _ => throw const FormatException('Not a series.'),
 };
 
-/// A series' scores as its own answer and a change to the signed-in user's score carry them; a
-/// [FormatException] for anything else.
-SeriesScores scoresFrom(Object? json) => switch (json) {
-  {'score_count': int count} => SeriesScores(
-    mine: switch (json) {
-      {'my_score': int mine} => mine,
-      _ => null,
-    },
-    // JSON doesn't tell 8.0 from 8.
-    average: switch (json) {
-      {'average_score': num average} => average.toDouble(),
-      _ => null,
-    },
-    count: count,
-  ),
-  _ => throw const FormatException('Not the scores of a series.'),
-};
-
 /// A book as the server lists one — or as its own answer has it, with its `id` added; a
 /// [FormatException] for anything else.
 Book bookFrom(Object? entry) => switch (entry) {
@@ -1126,7 +1095,7 @@ class BrowseApi {
   /// Gives the series [seriesId] the signed-in user's [score], 1 to 10, or takes theirs off when it
   /// is null, either fine when it already is; answers the series' scores as the server then has
   /// them.
-  Future<SeriesScores> setMyScore(
+  Future<Scores> setMyScore(
     int seriesId,
     String sessionToken, {
     required int? score,

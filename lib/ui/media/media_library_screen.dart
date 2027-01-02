@@ -117,12 +117,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   bool get _hasRatings =>
       widget.mediaServers.serverWith(widget.record.id)?.hasRatings ?? true;
 
+  bool get _hasScores =>
+      widget.mediaServers.serverWith(widget.record.id)?.hasScores ?? false;
+
   MediaListing get _listing {
     final preferences = _preferences.preferences;
     return MediaListing(
       order: preferences.mediaOrder.forKind(
         widget.library.kind,
         hasRatings: _hasRatings,
+        hasScores: _hasScores,
       ),
       descending: preferences.mediaDescending,
       watched: _watched,
@@ -152,6 +156,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     context,
     kind: widget.library.kind,
     hasRatings: _hasRatings,
+    hasScores: _hasScores,
     listing: _listing,
     loadGenres: () => widget.mediaServers.ask(
       widget.record.id,
