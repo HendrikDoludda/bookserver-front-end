@@ -1386,6 +1386,89 @@ void main() {
     );
   });
 
+  group('a trailer', () {
+    /// The recorded movie with the trailers Final, file 7, and Teaser, file 8.
+    Map<String, Object?> withTrailers() {
+      final movie = movieWith([
+        [track(1, 'video', 'h264', 0)],
+        [track(2, 'video', 'hevc', 0)],
+      ]);
+      final [one, two] = movie['files']! as List;
+      return {
+        ...movie,
+        'files': [one],
+        'trailers': [
+          {...one as Map<String, Object?>, 'id': 7, 'name': 'Final'},
+          {...two as Map<String, Object?>, 'id': 8, 'name': 'Teaser'},
+        ],
+      };
+    }
+
+    test('is an item of its own with its name and its movie’s', () async {
+      final (video, _) = await videoOn({
+        '/api/v1/video/movies/1': withTrailers(),
+        '/api/v1/video/shows/1': recorded('show'),
+      });
+
+      final [last, teaser] = (await video.details(heat)).trailers;
+
+      expect(last.kind, MediaItemKind.trailer);
+      expect((last.title, last.showTitle), ('Final', 'Heat'));
+      expect(last.length, const Duration(seconds: 130));
+      expect({last.id, teaser.id, heat.id}, hasLength(3));
+      final older = await video.details(lost);
+      expect(older.trailers, isEmpty, reason: 'a server that has no field');
+    });
+
+    test('plays its own file alone, and keeps no place', () async {
+      final (video, server) = await videoOn({
+        '/api/v1/video/movies/1': withTrailers(),
+      });
+      final teaser = (await video.details(heat)).trailers.last;
+
+      final playback = await video.playback(teaser);
+
+      expect(playback.path, '/api/v1/video/files/8/file');
+      expect(playback.sourceId, '8');
+      expect(playback.versions, hasLength(1));
+      final before = server.requests.length;
+      for (final event in PlaybackEvent.values) {
+        await video.report(playback, event, const Duration(seconds: 70));
+      }
+      expect(server.requests, hasLength(before));
+    });
+
+    test('that is gone since is refused as a file that is none', () async {
+      final answers = <String, Object?>{
+        '/api/v1/video/movies/1': withTrailers(),
+      };
+      final (video, _) = await videoOn(answers);
+      final teaser = (await video.details(heat)).trailers.last;
+      answers['/api/v1/video/movies/1'] = recorded('movie');
+
+      await expectLater(
+        video.playback(teaser),
+        throwsA(isA<MediaServerRefusedPlayback>()),
+      );
+    });
+
+    test('of another shape is a FormatException', () async {
+      for (final broken in <Object?>[
+        {'id': 7},
+        {'name': 'Final'},
+        'Final',
+      ]) {
+        final (video, _) = await videoOn({
+          '/api/v1/video/movies/1': {
+            ...withTrailers(),
+            'trailers': [broken],
+          },
+        });
+        await expectLater(video.details(heat), throwsFormatException);
+      }
+    });
+  });
+
   group('the user’s place', () {
     final session = Playback(
       itemId: 'episodes/1',

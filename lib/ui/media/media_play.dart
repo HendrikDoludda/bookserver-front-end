@@ -11,14 +11,14 @@ import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The play button on a movie's or a show's card, or on an episode's row ([playFromList]); none
-/// for a season.
+/// for a season or a trailer.
 CardAction? mediaPlayAction(
   BuildContext context,
   MediaPlace place,
   MediaItem item, {
   required VoidCallback onClosed,
 }) => switch (item.kind) {
-  MediaItemKind.season => null,
+  MediaItemKind.season || MediaItemKind.trailer => null,
   MediaItemKind.movie ||
   MediaItemKind.show ||
   MediaItemKind.episode => CardAction(

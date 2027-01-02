@@ -121,6 +121,26 @@ class VideoServer {
     },
   };
 
+  /// Gives [item], such as `movies/1`, trailers of [names]: the files 21 on.
+  void addTrailers(String item, List<String> names) {
+    final files = mediaFixtureMap('book_server', 'movie')['files']! as List;
+    answers['$_video/$item'] = {
+      ...answers['$_video/$item']! as Map<String, Object?>,
+      'trailers': [
+        for (final (index, name) in names.indexed)
+          {
+            ...files.last as Map<String, Object?>,
+            'id': 21 + index,
+            'version': null,
+            'name': name,
+          },
+      ],
+    };
+  }
+
+  /// Whether no show has an episode to go on with.
+  var nothingNext = false;
+
   /// What another user scored every movie and show; null while nobody did.
   int? othersScore;
 
@@ -338,6 +358,9 @@ class VideoServer {
         _plan(item, planned: false);
       }
       return jsonAnswer(_recorded('progress'));
+    }
+    if (nothingNext && path.endsWith('/next_episode')) {
+      return jsonAnswer(null);
     }
     if (path.endsWith('/playbacks')) {
       final file = int.parse(path.split('/')[5]);

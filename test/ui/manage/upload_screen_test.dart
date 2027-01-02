@@ -443,7 +443,9 @@ void main() {
         'Casino.srt': subtitlePreviewJson(),
         'Heat (1995)-poster.jpg': picturePreviewJson(title: 'Heat'),
         'Casino.jpg': picturePreviewJson(),
-        'Heat-trailer.mkv': refusedPreviewJson('left_out_of_scan'),
+        'Heat-trailer.mkv': trailerPreviewJson(title: 'Heat'),
+        'trailer.mkv': trailerPreviewJson(),
+        'sample.mkv': refusedPreviewJson('left_out_of_scan'),
       };
       final server = UploadServer(
         directories: [directoryJson(4, '/media/movies', libraryType: 'movies')],
@@ -477,7 +479,9 @@ void main() {
         'Casino.srt': english.text('manage.upload_subtitle_alone'),
         'Heat (1995)-poster.jpg': 'Picture for Heat',
         'Casino.jpg': english.text('manage.upload_picture_alone'),
-        'Heat-trailer.mkv': english.text('errors.left_out_of_scan'),
+        'Heat-trailer.mkv': 'Trailer for Heat',
+        'trailer.mkv': english.text('manage.upload_trailer_alone'),
+        'sample.mkv': english.text('errors.left_out_of_scan'),
       };
       for (final MapEntry(key: name, value: text) in says.entries) {
         expect(lineSays(name, text), findsOne, reason: name);
@@ -494,11 +498,15 @@ void main() {
         find.byTooltip(english.text('manage.file_picture')),
         findsNWidgets(2),
       );
+      expect(
+        find.byTooltip(english.text('manage.file_trailer')),
+        findsNWidgets(2),
+      );
 
       // Those that belong to nothing yet go up too.
-      await upload(tester, 8);
+      await upload(tester, 10);
 
-      expect(server.stored, hasLength(8));
+      expect(server.stored, hasLength(10));
       expect(
         find.text(english.text('manage.upload_scan_note_videos')),
         findsOne,

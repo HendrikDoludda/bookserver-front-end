@@ -144,6 +144,14 @@ final class PictureFile extends AcceptedFile {
   final ShowPlace place;
 }
 
+/// A trailer of the movie or show [title]; null while there is none for it, or several could be
+/// meant.
+final class TrailerFile extends AcceptedFile {
+  const TrailerFile(super.name, {required this.title});
+
+  final String? title;
+}
+
 /// Where files uploaded into a folder will lie, and what the scan will make of each.
 class UploadPreview {
   const UploadPreview({
@@ -318,6 +326,12 @@ class UploadApi {
       'title': final String? title,
     } =>
       PictureFile(name, title: title, place: _place(json)),
+    {
+      'name': final String name,
+      'kind': 'trailer',
+      'title': final String? title,
+    } =>
+      TrailerFile(name, title: title),
     {
       'name': final String name,
       'kind': final String kind,

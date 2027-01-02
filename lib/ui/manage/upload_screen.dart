@@ -894,6 +894,10 @@ String _destination(BuildContext context, AcceptedFile file) => switch (file) {
       'title': [title, ?_placeText(context, place)].join(' · '),
     },
   ),
+  TrailerFile(title: null) => context.t('manage.upload_trailer_alone'),
+  TrailerFile(:final title?) => context.t('manage.upload_trailer_for', {
+    'title': title,
+  }),
 };
 
 /// [title] with its year as movies and shows are named on disk: `Heat (1995)`.
@@ -956,6 +960,7 @@ String _kindKey(AcceptedFile file) => switch (file) {
   MovieFile() || EpisodeFile() => 'manage.file_video',
   SubtitleFile() => 'manage.file_subtitle',
   PictureFile() => 'manage.file_picture',
+  TrailerFile() => 'manage.file_trailer',
 };
 
 IconData _kindIcon(AcceptedFile file) => switch (file) {
@@ -970,6 +975,7 @@ IconData _kindIcon(AcceptedFile file) => switch (file) {
   MovieFile() || EpisodeFile() => Icons.movie_outlined,
   SubtitleFile() => Icons.subtitles_outlined,
   PictureFile() => Icons.photo_outlined,
+  TrailerFile() => Icons.theaters_outlined,
 };
 
 /// Asks for a file's new name: the old one, its part before the extension selected.

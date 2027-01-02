@@ -21,6 +21,7 @@ import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/media/recommended.dart';
+import 'package:bookserver/ui/media/trailer_button.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
@@ -326,7 +327,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
               errorKey: errorKey,
               onReload: _loading ? null : _reload,
             ),
-            (null, _?) => _playButton(context),
+            (null, final details?) => _actions(context, details),
             (null, null) => null,
           },
           credits: [
@@ -347,6 +348,23 @@ class _MediaShowScreenState extends State<MediaShowScreen>
     );
   }
 
+  /// Play and the show's trailers; null without either.
+  Widget? _actions(BuildContext context, MediaDetails details) {
+    final actions = [
+      ?_playButton(context),
+      if (details.trailers.isNotEmpty)
+        TrailerButton(place: widget.place, trailers: details.trailers),
+    ];
+    if (actions.isEmpty) {
+      return null;
+    }
+    return Wrap(
+      spacing: Spacing.small,
+      runSpacing: Spacing.small,
+      children: actions,
+    );
+  }
+
   /// Play, or Resume where the server has the user's place in the episode.
   Widget? _playButton(BuildContext context) {
     final episode = _start;
@@ -355,27 +373,24 @@ class _MediaShowScreenState extends State<MediaShowScreen>
     }
     final position = episode.resumeAt;
     final name = episodeCode(context, episode);
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: FilledButton.icon(
-        icon: _opening
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.play_arrow),
-        label: Text(
-          position != null
-              ? context.t('media.resume_episode', {
-                  'episode': name,
-                  'time': durationText(position),
-                })
-              : context.t('media.play_episode', {'episode': name}),
-        ),
-        onPressed: _opening
-            ? null
-            : () => _play(episode, position ?? Duration.zero),
+    return FilledButton.icon(
+      icon: _opening
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.play_arrow),
+      label: Text(
+        position != null
+            ? context.t('media.resume_episode', {
+                'episode': name,
+                'time': durationText(position),
+              })
+            : context.t('media.play_episode', {'episode': name}),
       ),
+      onPressed: _opening
+          ? null
+          : () => _play(episode, position ?? Duration.zero),
     );
   }
 

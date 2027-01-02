@@ -1511,6 +1511,88 @@ void main() {
     },
   );
 
+  testWidgets(
+    "a movie's trailer plays without touching the place in the movie",
+    (tester) async {
+      video.addTrailers('movies/1', ['Heat-trailer']);
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, cardNamed('Heat'));
+      final resume = text('media.resume_from', {'time': '1:10'});
+      expect(resume, findsOneWidget);
+
+      await tap(tester, text('media.trailer'));
+      expect(engine().calls.first, 'open /api/v1/video/files/21/file at 0');
+      engine().load(filmLength);
+      await tester.pump();
+      await showControls(tester);
+      final inPlayer = find.byType(PlayerControls);
+      for (final shown in ['Heat', 'Heat-trailer']) {
+        expect(
+          find.descendant(of: inPlayer, matching: find.text(shown)),
+          findsOneWidget,
+        );
+      }
+      engine().at(const Duration(seconds: 80));
+      await tester.pump(const Duration(seconds: 10));
+      engine().finish();
+      await tester.pump();
+      await closePlayer(tester);
+
+      expect(video.progress, isEmpty);
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(resume, findsOneWidget);
+    },
+  );
+
+  testWidgets("a show's trailers are chosen from a menu by name", (
+    tester,
+  ) async {
+    video.addTrailers('shows/1', ['Season 1', 'Teaser']);
+    await openHome(tester);
+    await tap(tester, cardNamed('Series'));
+    await tap(tester, cardNamed('Lost'));
+    expect(
+      text('media.play_episode', {'episode': 'S1·E2'}),
+      findsOneWidget,
+      reason: 'beside Play',
+    );
+
+    await tap(tester, text('media.trailer'));
+    expect(engines, isEmpty);
+    await tap(tester, find.text('Teaser'));
+
+    expect(engine().calls.first, 'open /api/v1/video/files/22/file at 0');
+    engine()
+      ..load(episodeLength)
+      ..finish();
+    await tester.pump();
+    expect(text('player.play_now'), findsNothing, reason: 'no next episode');
+  });
+
+  testWidgets('a show with a trailer and nothing to play offers it alone', (
+    tester,
+  ) async {
+    video.addTrailers('shows/1', ['Teaser']);
+    video.nothingNext = true;
+    video.answers['/api/v1/video/shows/1/seasons'] = <Object?>[];
+    await openHome(tester);
+    await tap(tester, cardNamed('Series'));
+    await tap(tester, cardNamed('Lost'));
+
+    expect(text('media.trailer'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
+  });
+
+  testWidgets('without a trailer no page offers one', (tester) async {
+    await openHome(tester);
+    await tap(tester, cardNamed('Films'));
+    await tap(tester, cardNamed('Heat'));
+
+    expect(text('media.play_from_start'), findsOneWidget);
+    expect(text('media.trailer'), findsNothing);
+  });
+
   testWidgets('a long press marks a movie watched', (tester) async {
     await openHome(tester);
     await tap(tester, cardNamed('Films'));

@@ -136,7 +136,33 @@ class BookServerVideo implements MediaServer {
       collections: found.collections,
       chapters: file?.chapters ?? const [],
       file: file == null ? null : _describe(file),
+      trailers: [
+        for (final trailer in found.trailers)
+          MediaItem(
+            id: '${item.id}$_trailers${trailer.file.id}',
+            kind: MediaItemKind.trailer,
+            title: trailer.name,
+            showTitle: found.item.title,
+            length: trailer.file.length,
+          ),
+      ],
     );
+  }
+
+  /// Stands in a trailer's id between that of its movie or show and its file's.
+  static const _trailers = '/trailers/';
+
+  /// What [item] can be played from, the best picture first.
+  Future<List<VideoFile>> _filesOf(MediaItem item) async {
+    if (item.kind != MediaItemKind.trailer) {
+      return (await _ask((api, token) => api.details(token, item.id))).files;
+    }
+    final [of, file] = item.id.split(_trailers);
+    final found = await _ask((api, token) => api.details(token, of));
+    return [
+      for (final trailer in found.trailers)
+        if ('${trailer.file.id}' == file) trailer.file,
+    ];
   }
 
   @override
@@ -149,8 +175,7 @@ class BookServerVideo implements MediaServer {
     Duration start = Duration.zero,
     bool convert = false,
   }) async {
-    final files = (await _ask((api, token) => api.details(token, item.id)))
-        .files;
+    final files = await _filesOf(item);
     final file =
         files.where((file) => '${file.id}' == sourceId).firstOrNull ??
         _preferred(files, maxBitrate) ??
@@ -409,7 +434,7 @@ class BookServerVideo implements MediaServer {
     );
   }
 
-  /// Keeps the user's place; the server makes the end of it a watched mark.
+  /// Keeps the user's place, except in a trailer; the server makes the end of it a watched mark.
   @override
   Future<void> report(
     Playback playback,
@@ -417,7 +442,9 @@ class BookServerVideo implements MediaServer {
     Duration position,
   ) async {
     // Nothing is reached yet as it starts, and a place of 0 would clear the one kept.
-    if (event == PlaybackEvent.started || position <= Duration.zero) {
+    if (event == PlaybackEvent.started ||
+        position <= Duration.zero ||
+        playback.itemId.contains(_trailers)) {
       return;
     }
     await _ask(

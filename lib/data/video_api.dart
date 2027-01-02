@@ -74,6 +74,9 @@ class VideoFile {
   final List<MediaChapter> chapters;
 }
 
+/// A trailer of a movie or a show, [name] being its file's.
+typedef VideoTrailer = ({String name, VideoFile file});
+
 /// A movie, a show or an episode on its own: with its files, the best picture first, unless it is
 /// a show, and what its online source says of it.
 @immutable
@@ -86,6 +89,7 @@ class VideoDetails {
     this.scores,
     this.about,
     this.collections = const [],
+    this.trailers = const [],
   });
 
   final MediaItem item;
@@ -105,6 +109,9 @@ class VideoDetails {
 
   /// Those it is in, by name; none for an episode.
   final List<MediaCollection> collections;
+
+  /// By name; none for an episode, and from a server older than them.
+  final List<VideoTrailer> trailers;
 }
 
 /// A collection an admin may put a movie or a show in.
@@ -1143,6 +1150,16 @@ VideoDetails _details(String itemId, Object? json) => VideoDetails(
   },
   collections: switch (json) {
     {'collections': final Object collections} => _collections(collections),
+    _ => const [],
+  },
+  trailers: switch (json) {
+    {'trailers': final List<Object?> trailers} => [
+      for (final trailer in trailers)
+        switch (trailer) {
+          {'name': final String name} => (name: name, file: _file(trailer)),
+          _ => throw const FormatException('Not a trailer.'),
+        },
+    ],
     _ => const [],
   },
 );

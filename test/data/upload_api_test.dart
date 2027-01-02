@@ -337,6 +337,8 @@ void main() {
                 'episodes': <Object?>[],
                 'aired_on': null,
               },
+              {'name': 'Lost-trailer.mkv', 'kind': 'trailer', 'title': 'Lost'},
+              {'name': 'trailer.mkv', 'kind': 'trailer', 'title': null},
             ],
           ),
         ),
@@ -345,8 +347,17 @@ void main() {
       final preview = await apiFor(server)
           .preview('session-1', 5, folder: '', names: ['any.mkv']);
 
-      final [movie, two, daily, subtitle, alone, season, unknown] =
-          preview.files;
+      final [
+        movie,
+        two,
+        daily,
+        subtitle,
+        alone,
+        season,
+        unknown,
+        trailer,
+        whose,
+      ] = preview.files;
       expect(
         movie,
         isA<MovieFile>()
@@ -403,6 +414,11 @@ void main() {
             .having((f) => f.title, 'title', isNull)
             .having((f) => f.place.season, 'season', isNull),
       );
+      expect(
+        trailer,
+        isA<TrailerFile>().having((f) => f.title, 'title', 'Lost'),
+      );
+      expect(whose, isA<TrailerFile>().having((f) => f.title, 'title', isNull));
     });
 
     test('a problem with the folder refuses the whole preview', () async {

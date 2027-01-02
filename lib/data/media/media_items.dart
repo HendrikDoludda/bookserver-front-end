@@ -47,7 +47,7 @@ class MediaCollection {
 }
 
 /// What a media item is.
-enum MediaItemKind { movie, show, season, episode }
+enum MediaItemKind { movie, show, season, episode, trailer }
 
 /// A movie, a show, one of its seasons or an episode, as a list shows it.
 @immutable
@@ -90,7 +90,8 @@ class MediaItem {
   /// An episode's season number.
   final int? season;
 
-  /// The show a season or an episode belongs to.
+  /// The show a season or an episode belongs to; a trailer has the title alone, of its movie or
+  /// show.
   final String? showId;
   final String? showTitle;
 
@@ -496,6 +497,7 @@ class MediaDetails {
     this.entryId,
     this.imdbId,
     this.collections = const [],
+    this.trailers = const [],
   });
 
   /// The item as the server holds it now.
@@ -546,6 +548,9 @@ class MediaDetails {
 
   /// The collections a movie or a show is in, where the server says it.
   final List<MediaCollection> collections;
+
+  /// The trailers of a movie or a show, for the player alone: only the book server has them.
+  final List<MediaItem> trailers;
 }
 
 /// Where the player finds a track of a [Playback].

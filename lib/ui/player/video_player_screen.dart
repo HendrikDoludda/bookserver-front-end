@@ -128,10 +128,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               listenable: _player,
               builder: (context, _) {
                 final item = _player.item;
-                final episode = item.kind == MediaItemKind.episode;
-                final title = episode
-                    ? item.showTitle ?? item.title
-                    : item.title;
+                final title = item.showTitle ?? item.title;
                 return switch (_player.problem) {
                   final problem? => _Problem(
                     title: title,
@@ -142,7 +139,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     player: _player,
                     view: view,
                     title: title,
-                    subheading: episode ? episodeTitle(context, item) : null,
+                    subheading: switch (item.kind) {
+                      MediaItemKind.episode => episodeTitle(context, item),
+                      MediaItemKind.trailer => item.title,
+                      _ => null,
+                    },
                     room: _room,
                     onLeaveRoom: _leaveRoom,
                   ),

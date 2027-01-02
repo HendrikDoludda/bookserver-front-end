@@ -278,5 +278,11 @@ Map<String, Object?> picturePreviewJson({
   'aired_on': null,
 };
 
+/// A preview's answer for a trailer; without [title], it belongs to nothing yet.
+Map<String, Object?> trailerPreviewJson({String? title}) => {
+  'kind': 'trailer',
+  'title': title,
+};
+
 /// A preview's answer for a file the server would refuse with [problem].
 Map<String, Object?> refusedPreviewJson(String problem) => {'problem': problem};

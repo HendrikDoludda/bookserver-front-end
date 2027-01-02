@@ -22,6 +22,7 @@ import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/media/recommended.dart';
+import 'package:bookserver/ui/media/trailer_button.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
@@ -31,7 +32,7 @@ import 'package:material_ui/material_ui.dart';
 /// A movie's or an episode's page: its poster or still beside its title, its year or its place in
 /// its show, how long it runs and what the server knows about it — from its list entry at once,
 /// the rest once the server answers — with Play, or Resume from where the user stopped and Play
-/// from the start beside it, and Watch together, then tabs for its cast and crew — an episode's
+/// from the start beside it, its trailers and Watch together, then tabs for its cast and crew — an episode's
 /// guest stars among them — and its reviews where the server has them. It has the sidebar when
 /// opened from a library.
 class MediaItemScreen extends StatefulWidget {
@@ -328,8 +329,8 @@ class _MediaItemScreenState extends State<MediaItemScreen>
     );
   }
 
-  /// Play, or Resume where the server has the user's place with Play from the start beside it; and
-  /// Watch together, while the book server's video module is on.
+  /// Play, or Resume where the server has the user's place with Play from the start beside it; a
+  /// movie's trailers; and Watch together, while the book server's video module is on.
   Widget _actions(BuildContext context, MediaDetails details) {
     final position = details.item.resumeAt;
     return Wrap(
@@ -354,6 +355,8 @@ class _MediaItemScreenState extends State<MediaItemScreen>
             label: Text(context.t('media.play')),
             onPressed: () => _play(details, Duration.zero),
           ),
+        if (details.trailers.isNotEmpty)
+          TrailerButton(place: widget.place, trailers: details.trailers),
         if (ModulesScope.of(context).isOn('video'))
           OutlinedButton.icon(
             icon: const Icon(Icons.groups),

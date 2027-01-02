@@ -13,6 +13,7 @@ IconData mediaItemIcon(MediaItemKind kind) => switch (kind) {
   MediaItemKind.show => Icons.tv,
   MediaItemKind.season => Icons.video_library,
   MediaItemKind.episode => Icons.ondemand_video,
+  MediaItemKind.trailer => Icons.theaters,
 };
 
 /// A movie's, a show's or a season's card: its poster, its title, [detail] under it, how far the
