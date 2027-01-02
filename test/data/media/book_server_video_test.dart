@@ -554,6 +554,48 @@ void main() {
       );
     });
 
+    test('of what is suggested, on Home and beside a title: movies and shows, in order', () async {
+      Map<String, Object?> first(String name) =>
+          (recorded(name)! as List<Object?>).first! as Map<String, Object?>;
+      final session = await signedInSession(
+        bookServer(
+          (request) async => switch (request.url.path) {
+            '/api/v1/video/recommended' => jsonAnswer([
+              {'kind': 'show', ...first('shows')},
+              {'kind': 'movie', ...first('movies')},
+            ]),
+            '/api/v1/video/movies/7/similar' => jsonAnswer([
+              {'kind': 'movie', ...first('movies')},
+            ]),
+            '/api/v1/video/shows/7/similar' => jsonAnswer([
+              {'kind': 'episode', ...first('shows')},
+            ]),
+            _ => notFound(),
+          },
+        ),
+      );
+      Future<List<String>> ids(
+        Future<List<MediaItem>> Function(VideoApi api, String token) ask,
+      ) async => [
+        for (final item in await session.authorized(
+          (api, token) => ask(VideoApi(api), token),
+        ))
+          item.id,
+      ];
+
+      expect(await ids((api, token) => api.recommended(token)), [
+        'shows/1',
+        'movies/1',
+      ]);
+      expect(await ids((api, token) => api.similar(token, 'movies/7')), [
+        'movies/1',
+      ]);
+      await expectLater(
+        ids((api, token) => api.similar(token, 'shows/7')),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
     test(
       'of what was added last: how many episodes of a show are new',
       () async {

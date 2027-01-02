@@ -131,6 +131,11 @@ class VideoServer {
   /// new: none until a test puts some here, and null for a failure.
   List<(String, int?)>? added = [];
 
+  /// What is suggested on Home, and beside each movie or show, such as `movies/2`: nothing until a
+  /// test puts some here, and null for a failure.
+  List<String>? recommended = [];
+  final similar = <String, List<String>?>{};
+
   /// The movies and shows on the plan to watch, such as `movies/1`, the last added first.
   final planned = <String>[];
 
@@ -298,6 +303,12 @@ class VideoServer {
   }
 
   /// The entry of [item] in its library's list.
+  /// The entry of [item] in a list that holds movies and shows.
+  Map<String, Object?> _titled(String item) => {
+    'kind': item.startsWith('movies') ? 'movie' : 'show',
+    ..._entry(item),
+  };
+
   Map<String, Object?> _entry(String item) {
     final [kind, id] = item.split('/');
     final list = answers['$_video/libraries/${kind == 'movies' ? 1 : 2}/$kind'];
@@ -366,13 +377,24 @@ class VideoServer {
         null => jsonAnswer({'error': 'internal_error'}, 500),
         final added => jsonAnswer([
           for (final (item, episodes) in added)
-            {
-              'kind': item.startsWith('movies') ? 'movie' : 'show',
-              ..._entry(item),
-              'new_episodes': episodes,
-            },
+            {..._titled(item), 'new_episodes': episodes},
         ]),
       };
+    }
+    final suggested = switch (path.substring(_video.length)) {
+      '/recommended' => (recommended,),
+      final own when own.endsWith('/similar') => (
+        similar.putIfAbsent(
+          own.substring(1, own.length - '/similar'.length),
+          () => [],
+        ),
+      ),
+      _ => null,
+    };
+    if (suggested case (final items,)) {
+      return items == null
+          ? jsonAnswer({'error': 'internal_error'}, 500)
+          : jsonAnswer([for (final item in items) _titled(item)]);
     }
     if (path == '$_video/planned') {
       return jsonAnswer([

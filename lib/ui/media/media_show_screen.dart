@@ -20,6 +20,7 @@ import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_play.dart';
+import 'package:bookserver/ui/media/recommended.dart';
 import 'package:bookserver/ui/notice.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
@@ -274,6 +275,15 @@ class _MediaShowScreenState extends State<MediaShowScreen>
             ),
             _ => const SliverToBoxAdapter(),
           },
+        ),
+        SliverToBoxAdapter(
+          child: SimilarTitles(
+            place: widget.place,
+            item: widget.show,
+            details: _details,
+            padding: padding.copyWith(top: 0),
+            onChanged: _reloadShown,
+          ),
         ),
       ],
     );

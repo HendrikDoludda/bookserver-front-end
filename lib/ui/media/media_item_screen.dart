@@ -21,6 +21,7 @@ import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/media/recommended.dart';
 import 'package:bookserver/ui/modules_scope.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/sidebar_scaffold.dart';
@@ -227,6 +228,15 @@ class _MediaItemScreenState extends State<MediaItemScreen>
                   ),
                   MediaSection.episodes || null => const SliverToBoxAdapter(),
                 },
+              ),
+              SliverToBoxAdapter(
+                child: SimilarTitles(
+                  place: place,
+                  item: item,
+                  details: _details,
+                  padding: padding.copyWith(top: 0),
+                  onChanged: _reloadShown,
+                ),
               ),
             ],
           ),

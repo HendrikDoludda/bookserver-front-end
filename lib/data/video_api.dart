@@ -512,6 +512,14 @@ class VideoApi {
     },
   );
 
+  /// The movies like the movie [itemId], or the shows like that show, the most alike first.
+  Future<List<MediaItem>> similar(String sessionToken, String itemId) =>
+      _list('${_pathOf(itemId)}/similar', sessionToken, _movieOrShow);
+
+  /// The movies and shows suggested to the user by what they watched last and scored well.
+  Future<List<MediaItem>> recommended(String sessionToken) =>
+      _list('$_root/recommended', sessionToken, _movieOrShow);
+
   /// Puts the movie or the show [itemId] on the user's plan to watch, or takes it off; either is
   /// fine when it already is. The server takes it off by itself once the user watched it.
   Future<void> setPlanned(

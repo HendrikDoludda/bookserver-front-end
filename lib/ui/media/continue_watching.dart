@@ -49,7 +49,7 @@ class _ContinueWatchingState extends State<ContinueWatching> {
     final place = widget.place;
     return MediaRow<MediaItem>(
       titleKey: 'media.continue_watching',
-      libraries: widget.libraries,
+      loadsWith: widget.libraries.loading ? null : widget.libraries,
       load: () => place.mediaServers.ask(
         place.record.id,
         (server) => server.continueWatching(),

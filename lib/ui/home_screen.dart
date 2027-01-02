@@ -22,6 +22,7 @@ import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
 import 'package:bookserver/ui/media/recently_added.dart';
+import 'package:bookserver/ui/media/recommended.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
@@ -248,6 +249,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     libraries: _ownVideo,
                   ),
                   RecentlyAdded(
+                    place: _placeOf(ownServer),
+                    libraries: _ownVideo,
+                    onChanged: _reloadSoon,
+                  ),
+                  Recommended(
                     place: _placeOf(ownServer),
                     libraries: _ownVideo,
                     onChanged: _reloadSoon,

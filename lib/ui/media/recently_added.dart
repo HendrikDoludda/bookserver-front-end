@@ -27,7 +27,7 @@ class RecentlyAdded extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MediaRow<AddedTitle>(
     titleKey: 'media.recently_added',
-    libraries: libraries,
+    loadsWith: libraries.loading ? null : libraries,
     load: () => place.session.authorized(
       (api, token) => VideoApi(api).recentlyAdded(token),
     ),

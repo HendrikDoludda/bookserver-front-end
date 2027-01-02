@@ -1,32 +1,33 @@
-import 'package:bookserver/data/media/media_servers_controller.dart';
 import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/cover_grid.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A row of a media server's movies, shows or episodes on Home: the heading [titleKey] over cards
-/// [cardWidth] wide to scroll sideways. It loads as it shows and again each time the server's
-/// [libraries] load, as they do when Home comes back on top; with nothing in it, or when it fails,
-/// it shows nothing.
+/// A row of a media server's movies, shows or episodes: the heading [titleKey] over cards
+/// [cardWidth] wide to scroll sideways. It loads once [loadsWith] is there and again each time that
+/// is another object — what the page around it loads, null while it does. With nothing in it, or
+/// when it fails, it shows nothing and takes no room.
 class MediaRow<T> extends StatefulWidget {
   const MediaRow({
     super.key,
     required this.titleKey,
-    required this.libraries,
+    required this.loadsWith,
     required this.load,
     required this.cardWidth,
     required this.aspectRatio,
     required this.cardBuilder,
+    this.padding = const EdgeInsets.only(top: Spacing.small),
   });
 
   final String titleKey;
-  final MediaLibraries libraries;
+  final Object? loadsWith;
   final Future<List<T>> Function() load;
   final double cardWidth;
 
   /// Of the cards' pictures.
   final double aspectRatio;
   final Widget Function(BuildContext context, T item) cardBuilder;
+  final EdgeInsets padding;
 
   @override
   State<MediaRow<T>> createState() => _MediaRowState<T>();
@@ -41,8 +42,7 @@ class _MediaRowState<T> extends State<MediaRow<T>> {
   @override
   void initState() {
     super.initState();
-    // While the libraries load, their end loads it.
-    if (!widget.libraries.loading) {
+    if (widget.loadsWith != null) {
       _load();
     }
   }
@@ -50,8 +50,8 @@ class _MediaRowState<T> extends State<MediaRow<T>> {
   @override
   void didUpdateWidget(MediaRow<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.libraries, widget.libraries) &&
-        !widget.libraries.loading) {
+    if (widget.loadsWith != null &&
+        !identical(oldWidget.loadsWith, widget.loadsWith)) {
       _load();
     }
   }
@@ -62,7 +62,7 @@ class _MediaRowState<T> extends State<MediaRow<T>> {
     try {
       items = await widget.load();
     } on Exception {
-      // Left out: the libraries under it say why the server fails.
+      // Left out: the page around it says why the server fails.
       items = null;
     }
     if (mounted && load == _loads) {
@@ -77,7 +77,7 @@ class _MediaRowState<T> extends State<MediaRow<T>> {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.only(top: Spacing.small),
+      padding: widget.padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: Spacing.small,

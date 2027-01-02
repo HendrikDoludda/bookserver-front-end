@@ -16,6 +16,7 @@ import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/media/person_screen.dart';
 import 'package:bookserver/ui/media/planned_media_screen.dart';
 import 'package:bookserver/ui/media/recently_added.dart';
+import 'package:bookserver/ui/media/recommended.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/scores.dart';
@@ -336,6 +337,118 @@ void main() {
       expect(text('media.recently_added'), findsNothing);
       expect(text('media.continue_watching'), findsOneWidget);
       expect(cardNamed('Films'), findsOneWidget);
+    });
+  });
+
+  group('Recommended', () {
+    const path = '/api/v1/video/recommended';
+
+    Finder recommended(String title) => find.descendant(
+      of: find.byType(Recommended),
+      matching: cardNamed(title),
+    );
+
+    testWidgets('stands under Recently added, opens a title and loads again '
+        'once it is closed', (tester) async {
+      video
+        ..added = [('movies/2', null)]
+        ..recommended = ['shows/1', 'movies/2'];
+      await openHome(tester);
+
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+      expect(
+        top(text('media.recommended')),
+        greaterThan(top(text('media.recently_added'))),
+      );
+      expect(
+        tester.getTopLeft(recommended('Lost')).dx,
+        lessThan(tester.getTopLeft(recommended('Ronin')).dx),
+        reason: "in the server's order",
+      );
+      expect(tester.widget<CoverCard>(recommended('Ronin')).detail, '1998');
+
+      await tap(tester, recommended('Lost'));
+      expect(find.byType(MediaShowScreen), findsOneWidget);
+      video.recommended = [];
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(asked(path), 2);
+      expect(text('media.recommended'), findsNothing);
+      expect(text('media.recently_added'), findsOneWidget);
+    });
+
+    for (final (what, answer) in [
+      ('nothing is suggested', <String>[]),
+      ('it fails', null),
+    ]) {
+      testWidgets('shows nothing while $what', (tester) async {
+        video.recommended = answer;
+        await openHome(tester);
+
+        expect(asked(path), 1);
+        expect(text('media.recommended'), findsNothing);
+        expect(text('media.continue_watching'), findsOneWidget);
+        expect(cardNamed('Films'), findsOneWidget);
+      });
+    }
+  });
+
+  group('More like this', () {
+    Finder similar(String title) => find.descendant(
+      of: find.byType(SimilarTitles),
+      matching: cardNamed(title),
+    );
+
+    testWidgets("ends a movie's page, opens a title's own and loads again once "
+        'that is closed', (tester) async {
+      video.similar['movies/1'] = ['movies/2'];
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, cardNamed('Heat'));
+
+      expect(
+        tester.getTopLeft(text('media.more_like_this')).dy,
+        greaterThan(tester.getBottomLeft(text('media.play_from_start')).dy),
+      );
+      video.answers['/api/v1/video/movies/2'] = {
+        ...video.answers['/api/v1/video/movies/1']! as Map<String, Object?>,
+        'id': 2,
+        'title': 'Ronin',
+      };
+      await tap(tester, similar('Ronin'));
+      expect(asked('/api/v1/video/movies/2/similar'), 1);
+      expect(text('media.more_like_this'), findsNothing, reason: 'none');
+
+      video.similar['movies/1'] = null;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(asked('/api/v1/video/movies/1/similar'), 2);
+      expect(text('media.more_like_this'), findsNothing, reason: 'it failed');
+      expect(text('media.play_from_start'), findsOneWidget);
+    });
+
+    testWidgets("ends a show's page, and an episode's has none", (
+      tester,
+    ) async {
+      video.similar['shows/1'] = ['shows/1'];
+      await openHome(tester);
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      expect(similar('Lost'), findsOneWidget);
+      expect(asked('/api/v1/video/shows/1/similar'), 1);
+
+      await tap(tester, find.textContaining('Pilot').first);
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(text('media.more_like_this'), findsNothing);
+      expect(
+        server.requests.where(
+          (request) =>
+              request.url.path.contains('episodes') &&
+              request.url.path.endsWith('/similar'),
+        ),
+        isEmpty,
+      );
     });
   });
 
