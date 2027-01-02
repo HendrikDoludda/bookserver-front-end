@@ -21,6 +21,7 @@ import 'package:bookserver/ui/media/continue_watching.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_sections.dart';
+import 'package:bookserver/ui/media/recently_added.dart';
 import 'package:bookserver/ui/music/music_library_screen.dart';
 import 'package:bookserver/ui/music/music_place.dart';
 import 'package:bookserver/ui/photos/photo_library_screen.dart';
@@ -43,7 +44,7 @@ import 'package:material_ui/material_ui.dart';
 /// across them. A long press on a library offers the user's reading mode for its series, and an
 /// admin to edit it. When the libraries don't load, the books downloaded to the device and the
 /// reports kept on it stay in reach, under why and Reload. With libraries of movies or shows, what
-/// the user goes on watching of them comes first. The account's media servers follow, a section
+/// the user goes on watching of them comes first, then what was added to them last. The account's media servers follow, a section
 /// each, whatever became of the book server's libraries.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -74,11 +75,14 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Whether a screen lies over this one.
   var _covered = false;
 
+  /// Whether [_reloadSoon] waits for the frame to end.
+  var _reloading = false;
+
   /// The libraries the book server last gave, for the sidebar of a media server's library.
   var _bookLibraries = const <Library>[];
 
   /// The book server's own libraries of movies and shows, anew with each load: Continue watching
-  /// loads again with them.
+  /// and Recently added load again with them.
   var _ownVideo = const MediaLibraries();
 
   @override
@@ -88,13 +92,26 @@ class _HomeScreenState extends State<HomeScreen> {
     // opened from here, so waiting for that one to close would reload too early.
     final onTop = ModalRoute.isCurrentOf(context) ?? true;
     if (onTop && _covered) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reloadSoon();
+    }
+    _covered = !onTop;
+  }
+
+  /// Loads the libraries again after this frame, once however often it is asked for until then: a
+  /// page opened from a row says it closed just as this screen is on top again.
+  void _reloadSoon() {
+    if (_reloading) {
+      return;
+    }
+    _reloading = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _reloading = false;
         if (mounted) {
           _reloads.value++;
         }
-      });
-    }
-    _covered = !onTop;
+      })
+      ..ensureVisualUpdate();
   }
 
   @override
@@ -220,12 +237,22 @@ class _HomeScreenState extends State<HomeScreen> {
       return _withMediaSections(context, ownVideo: ownServer != null, [
         if (ownServer != null)
           SliverPadding(
-            // The row brings its own room, and takes none while it is empty.
+            // Each row brings its own room, and takes none while it is empty.
             padding: padding.copyWith(top: 0, bottom: 0),
             sliver: SliverToBoxAdapter(
-              child: ContinueWatching(
-                place: _placeOf(ownServer),
-                libraries: _ownVideo,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ContinueWatching(
+                    place: _placeOf(ownServer),
+                    libraries: _ownVideo,
+                  ),
+                  RecentlyAdded(
+                    place: _placeOf(ownServer),
+                    libraries: _ownVideo,
+                    onChanged: _reloadSoon,
+                  ),
+                ],
               ),
             ),
           ),

@@ -90,6 +90,9 @@ abstract final class Covers {
   // one and a half, which tells the row scrolls.
   static const double continueWidth = 240;
 
+  // A poster in a row on Home: a phone shows two and a half, which tells the row scrolls.
+  static const double rowPosterWidth = 140;
+
   // An episode's picture at the top of its page: as high as a cover tile is wide, about the
   // title and the lines beside it, and narrow enough to sit beside them from `coverBeside`.
   static const double headerStillWidth = 320;

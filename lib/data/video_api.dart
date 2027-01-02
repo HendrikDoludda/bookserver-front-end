@@ -332,6 +332,17 @@ class PersonTitle {
   final List<MediaPerson> parts;
 }
 
+/// A movie or a show the book server got lately.
+@immutable
+class AddedTitle {
+  const AddedTitle({required this.item, this.newEpisodes});
+
+  final MediaItem item;
+
+  /// How many episodes a show got at the last; null for a movie.
+  final int? newEpisodes;
+}
+
 /// Someone credited in the book server's movies and shows.
 @immutable
 class VideoPerson {
@@ -459,6 +470,19 @@ class VideoApi {
   /// The movies and shows on the user's plan to watch, the last added first.
   Future<List<MediaItem>> planned(String sessionToken) =>
       _list('$_root/planned', sessionToken, _movieOrShow);
+
+  /// The movies and shows added last over all libraries but the sensitive ones, the newest first.
+  Future<List<AddedTitle>> recentlyAdded(String sessionToken) => _list(
+    '$_root/recently_added',
+    sessionToken,
+    (entry) => switch (entry) {
+      {'new_episodes': final int? episodes} => AddedTitle(
+        item: _movieOrShow(entry),
+        newEpisodes: episodes,
+      ),
+      _ => throw const FormatException('Not a title added lately.'),
+    },
+  );
 
   /// Puts the movie or the show [itemId] on the user's plan to watch, or takes it off; either is
   /// fine when it already is. The server takes it off by itself once the user watched it.
@@ -816,10 +840,10 @@ class VideoApi {
     _ => throw const FormatException('Not the metadata settings.'),
   };
 
-  Future<List<MediaItem>> _list(
+  Future<List<T>> _list<T>(
     String path,
     String sessionToken,
-    MediaItem Function(Object? entry) read,
+    T Function(Object? entry) read,
   ) async {
     final json = await _client.getJson(path, bearer: sessionToken);
     if (json is! List<Object?>) {

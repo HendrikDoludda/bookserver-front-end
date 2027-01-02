@@ -7,13 +7,12 @@ import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_place.dart';
 import 'package:bookserver/ui/media/media_play.dart';
+import 'package:bookserver/ui/media/media_row.dart';
 import 'package:bookserver/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A media server's Continue watching on Home: a heading over a row of wide cards — a movie's
-/// backdrop, an episode's still — each with how far the user is; a tap plays one at its place. It
-/// loads as it shows and again each time the server's [libraries] load, as they do when Home comes
-/// back on top; with nothing in it, or when it fails, it shows nothing.
+/// A media server's Continue watching on Home: a row of wide cards — a movie's backdrop, an
+/// episode's still — each with how far the user is; a tap plays one at its place.
 class ContinueWatching extends StatefulWidget {
   const ContinueWatching({
     super.key,
@@ -29,47 +28,7 @@ class ContinueWatching extends StatefulWidget {
 }
 
 class _ContinueWatchingState extends State<ContinueWatching> {
-  List<MediaItem>? _items;
   var _opening = false;
-
-  /// Counts the loads asked for: an answer to any but the last one is out of date.
-  var _loads = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // While the libraries load, their end loads it.
-    if (!widget.libraries.loading) {
-      _load();
-    }
-  }
-
-  @override
-  void didUpdateWidget(ContinueWatching oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.libraries, widget.libraries) &&
-        !widget.libraries.loading) {
-      _load();
-    }
-  }
-
-  Future<void> _load() async {
-    final load = ++_loads;
-    final place = widget.place;
-    List<MediaItem>? items;
-    try {
-      items = await place.mediaServers.ask(
-        place.record.id,
-        (server) => server.continueWatching(),
-      );
-    } on Exception {
-      // Left out: the libraries under it say why the server fails.
-      items = null;
-    }
-    if (mounted && load == _loads) {
-      setState(() => _items = items);
-    }
-  }
 
   Future<void> _play(MediaItem item) async {
     if (_opening) {
@@ -87,42 +46,17 @@ class _ContinueWatchingState extends State<ContinueWatching> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _items;
-    if (items == null || items.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: Spacing.small),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: Spacing.small,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              context.t('media.continue_watching'),
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-          SizedBox(
-            height: coverCardHeight(
-              context,
-              width: Covers.continueWidth,
-              aspectRatio: Covers.videoAspectRatio,
-              withDetail: true,
-            ),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: Spacing.medium),
-              itemBuilder: (context, index) => SizedBox(
-                width: Covers.continueWidth,
-                child: _card(context, items[index]),
-              ),
-            ),
-          ),
-        ],
+    final place = widget.place;
+    return MediaRow<MediaItem>(
+      titleKey: 'media.continue_watching',
+      libraries: widget.libraries,
+      load: () => place.mediaServers.ask(
+        place.record.id,
+        (server) => server.continueWatching(),
       ),
+      cardWidth: Covers.continueWidth,
+      aspectRatio: Covers.videoAspectRatio,
+      cardBuilder: _card,
     );
   }
 

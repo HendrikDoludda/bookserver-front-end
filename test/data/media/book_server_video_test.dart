@@ -493,6 +493,51 @@ void main() {
       );
     });
 
+    test(
+      'of what was added last: how many episodes of a show are new',
+      () async {
+        Map<String, Object?> first(String name) =>
+            (recorded(name)! as List<Object?>).first! as Map<String, Object?>;
+        Future<List<AddedTitle>> read(Object? answer) async {
+          final session = await signedInSession(
+            bookServer(
+              (request) async =>
+                  request.url.path == '/api/v1/video/recently_added'
+                  ? jsonAnswer(answer)
+                  : notFound(),
+            ),
+          );
+          return session.authorized(
+            (api, token) => VideoApi(api).recentlyAdded(token),
+          );
+        }
+
+        final found = await read([
+          {'kind': 'show', ...first('shows'), 'new_episodes': 3},
+          {'kind': 'movie', ...first('movies'), 'new_episodes': null},
+        ]);
+
+        expect(
+          [for (final one in found) (one.item.id, one.newEpisodes)],
+          [('shows/1', 3), ('movies/1', null)],
+        );
+        for (final wrong in <Object?>[
+          {'titles': <Object?>[]},
+          [
+            {'kind': 'movie', ...first('movies')},
+          ],
+          [
+            {'kind': 'show', ...first('shows'), 'new_episodes': '3'},
+          ],
+          [
+            {'kind': 'episode', ...first('shows'), 'new_episodes': 3},
+          ],
+        ]) {
+          await expectLater(read(wrong), throwsA(isA<FormatException>()));
+        }
+      },
+    );
+
     const collection = {
       'id': 3,
       'name': "Ocean's",

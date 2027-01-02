@@ -114,6 +114,10 @@ class VideoServer {
   /// Whether a change to a score is refused.
   var refusesScores = false;
 
+  /// The movies and shows added last, such as `shows/1`, each with how many episodes of a show are
+  /// new: none until a test puts some here, and null for a failure.
+  List<(String, int?)>? added = [];
+
   /// The movies and shows on the plan to watch, such as `movies/1`, the last added first.
   final planned = <String>[];
 
@@ -343,6 +347,19 @@ class VideoServer {
         'tvmaze': showsFrom.contains('tvmaze'),
         'shows_from': showsFrom,
       });
+    }
+    if (path == '$_video/recently_added') {
+      return switch (added) {
+        null => jsonAnswer({'error': 'internal_error'}, 500),
+        final added => jsonAnswer([
+          for (final (item, episodes) in added)
+            {
+              'kind': item.startsWith('movies') ? 'movie' : 'show',
+              ..._entry(item),
+              'new_episodes': episodes,
+            },
+        ]),
+      };
     }
     if (path == '$_video/planned') {
       return jsonAnswer([

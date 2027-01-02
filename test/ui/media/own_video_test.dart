@@ -15,6 +15,7 @@ import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/media/person_screen.dart';
 import 'package:bookserver/ui/media/planned_media_screen.dart';
+import 'package:bookserver/ui/media/recently_added.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/scores.dart';
@@ -234,6 +235,107 @@ void main() {
     expect(text('media.continue_watching'), findsNothing);
     expect(cardNamed('Films'), findsOneWidget);
     expect(cardNamed('Series'), findsOneWidget);
+  });
+
+  group('Recently added', () {
+    const path = '/api/v1/video/recently_added';
+
+    /// The row's card of [title]: Continue watching above it may have one too.
+    Finder added(String title) => find.descendant(
+      of: find.byType(RecentlyAdded),
+      matching: cardNamed(title),
+    );
+    String? detail(WidgetTester tester, String title) =>
+        tester.widget<CoverCard>(added(title)).detail;
+
+    testWidgets("stands under Continue watching: a movie with its year, a show with how many episodes "
+        'are new', (tester) async {
+      video.added = [('shows/1', 3), ('movies/2', null)];
+      await openHome(tester);
+
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+      expect(
+        top(text('media.recently_added')),
+        greaterThan(top(text('media.continue_watching'))),
+      );
+      expect(
+        top(text('media.recently_added')),
+        lessThan(top(cardNamed(english.text('home.downloads')))),
+      );
+      expect(detail(tester, 'Lost'), '3 new episodes');
+      expect(detail(tester, 'Ronin'), '1998');
+      expect(
+        tester.getTopLeft(added('Lost')).dx,
+        lessThan(tester.getTopLeft(added('Ronin')).dx),
+        reason: "in the server's order",
+      );
+    });
+
+    testWidgets('a single new episode is told as one', (tester) async {
+      video.added = [('shows/1', 1)];
+      await openHome(tester);
+
+      expect(detail(tester, 'Lost'), '1 new episode');
+    });
+
+    testWidgets('opens the page of a movie and of a show, and loads again once '
+        'each is closed', (tester) async {
+      video.added = [('shows/1', 3), ('movies/2', null)];
+      video.answers['/api/v1/video/movies/2'] = {
+        ...video.answers['/api/v1/video/movies/1']! as Map<String, Object?>,
+        'id': 2,
+      };
+      await openHome(tester);
+      expect(asked(path), 1);
+
+      await tap(tester, added('Lost'));
+      expect(find.byType(MediaShowScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(asked(path), 2);
+
+      await tap(tester, added('Ronin'));
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      video.added = [];
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(asked(path), 3);
+      expect(text('media.recently_added'), findsNothing);
+      expect(text('media.continue_watching'), findsOneWidget);
+    });
+
+    testWidgets('a movie marked watched from its menu loads both rows again', (
+      tester,
+    ) async {
+      video.added = [('movies/2', null)];
+      await openHome(tester);
+
+      await tester.longPress(added('Ronin'));
+      await tester.pumpAndSettle();
+      await tap(tester, text('media.mark_watched'));
+
+      expect(video.progress, ['movies/2 {"watched":true}']);
+      expect(asked(path), 2);
+      expect(asked('/api/v1/video/continue_watching'), 2);
+    });
+
+    testWidgets('shows nothing while nothing was added', (tester) async {
+      await openHome(tester);
+
+      expect(asked(path), 1);
+      expect(text('media.recently_added'), findsNothing);
+    });
+
+    testWidgets('that fails leaves the rest of Home as it is', (tester) async {
+      video.added = null;
+      await openHome(tester);
+
+      expect(asked(path), 1);
+      expect(text('media.recently_added'), findsNothing);
+      expect(text('media.continue_watching'), findsOneWidget);
+      expect(cardNamed('Films'), findsOneWidget);
+    });
   });
 
   testWidgets('a library lists its movies; the sidebar marks it, switches to the next, and keeps the added '
