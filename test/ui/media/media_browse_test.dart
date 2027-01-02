@@ -804,6 +804,22 @@ void main() {
     expect(find.byType(ScoresLine), findsNothing);
   });
 
+  testWidgets("a media server's movie goes on no plan to watch: neither its card's menu nor its page "
+      'offers it', (tester) async {
+    await start(tester);
+    await tapAndSettle(tester, cardNamed('Movies'));
+    await tester.longPress(cardNamed('Arrival'));
+    await tester.pumpAndSettle();
+    expect(find.text(english.text('media.mark_watched')), findsOneWidget);
+    expect(find.text(english.text('media.plan_add')), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tapAndSettle(tester, cardNamed('Arrival'));
+    expect(find.byType(MediaItemScreen), findsOneWidget);
+    expect(find.byTooltip(english.text('media.plan_add')), findsNothing);
+  });
+
   testWidgets('a library starts with how many movies or shows it lists, above the first card; with a '
       'filter on, what the filter leaves', (tester) async {
     String count(WidgetTester tester) =>

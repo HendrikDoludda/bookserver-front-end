@@ -62,6 +62,12 @@ class VideoServer {
   /// Whether a change to a score is refused.
   var refusesScores = false;
 
+  /// The movies and shows on the plan to watch, such as `movies/1`, the last added first.
+  final planned = <String>[];
+
+  /// Whether a change to the plan is refused.
+  var refusesPlans = false;
+
   /// Every progress sent, as `<the item's path> <the body>`.
   final progress = <String>[];
 
@@ -104,6 +110,24 @@ class VideoServer {
     }
   }
 
+  /// Puts [item] on the plan or takes it off, in its own answer and its list's entry too.
+  void _plan(String item, {required bool planned}) {
+    this.planned.remove(item);
+    if (planned) {
+      this.planned.insert(0, item);
+    }
+    final [kind, id] = item.split('/');
+    final list = '$_video/libraries/${kind == 'movies' ? 1 : 2}/$kind';
+    if (answers['$_video/$item'] case final Map<String, Object?> own) {
+      answers['$_video/$item'] = {...own, 'planned': planned};
+    }
+    answers[list] = [
+      for (final entry
+          in (answers[list]! as List<Object?>).cast<Map<String, Object?>>())
+        {...entry, if ('${entry['id']}' == id) 'planned': planned},
+    ];
+  }
+
   static Object? _recorded(String name) => mediaFixture('book_server', name);
 
   /// Episode [number] with its file: the first one's, under the id its list entry names.
@@ -131,6 +155,9 @@ class VideoServer {
           .substring('$_video/'.length)
           .replaceFirst('/progress', '');
       progress.add('$item ${jsonEncode(jsonDecode(request.body))}');
+      if (jsonDecode(request.body) case {'watched': true}) {
+        _plan(item, planned: false);
+      }
       return jsonAnswer(_recorded('progress'));
     }
     if (path.endsWith('/playbacks')) {
@@ -165,6 +192,26 @@ class VideoServer {
         'tvmaze': showsFrom.contains('tvmaze'),
         'shows_from': showsFrom,
       });
+    }
+    if (path == '$_video/planned') {
+      return jsonAnswer([
+        for (final item in planned)
+          {
+            'kind': item.startsWith('movies') ? 'movie' : 'show',
+            ...answers['$_video/$item']! as Map<String, Object?>,
+          },
+      ]);
+    }
+    if (path.endsWith('/planned')) {
+      final item = path
+          .substring('$_video/'.length)
+          .replaceFirst('/planned', '');
+      changes.add('${request.method} $item/planned');
+      if (refusesPlans) {
+        return jsonAnswer({'error': 'database_error'}, 500);
+      }
+      _plan(item, planned: request.method == 'PUT');
+      return http.Response('', 204);
     }
     if (path.endsWith('/my_score')) {
       final item = path

@@ -10,7 +10,9 @@ import 'package:bookserver/ui/manage/video_candidates_screen.dart';
 import 'package:bookserver/ui/media/media_image.dart';
 import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_library_screen.dart';
+import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
+import 'package:bookserver/ui/media/planned_media_screen.dart';
 import 'package:bookserver/ui/player/controls.dart';
 import 'package:bookserver/ui/player/video_player_screen.dart';
 import 'package:bookserver/ui/scores.dart';
@@ -378,6 +380,140 @@ void main() {
     );
     expect(preferences.preferences.mediaOrder, MediaOrder.myScore);
   });
+
+  /// The bookmark as it takes a tap, filled or not.
+  IconButton bookmark(WidgetTester tester) => tester.widget<IconButton>(
+    find.descendant(
+      of: find.byType(PlanButton),
+      matching: find.byType(IconButton),
+    ),
+  );
+
+  testWidgets(
+    "a movie goes on the plan to watch from its card's menu and a show by its page's "
+    'bookmark; Plan to watch lists them, the last added first',
+    (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tester.longPress(cardNamed('Heat'));
+      await tester.pumpAndSettle();
+      await tap(tester, text('media.plan_add'));
+      expect(video.changes, ['PUT movies/1/planned']);
+
+      await tap(tester, sidebarRow('Series'));
+      await tap(tester, cardNamed('Lost'));
+      expect(bookmark(tester).isSelected, isFalse);
+      await tap(tester, button('media.plan_add'));
+      expect(bookmark(tester).isSelected, isTrue);
+      expect(button('media.plan_remove'), findsOneWidget);
+      expect(video.changes.last, 'PUT shows/1/planned');
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, sidebarRow(english.text('home.plan_to_watch')));
+
+      expect(find.byType(PlannedMediaScreen), findsOneWidget);
+      expect(
+        [
+          for (final card in tester.widgetList<CoverCard>(
+            find.byType(CoverCard),
+          ))
+            card.name,
+        ],
+        ['Lost', 'Heat'],
+      );
+      expect(
+        tester
+            .widget<ListTile>(sidebarRow(english.text('home.plan_to_watch')))
+            .selected,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'on Plan to watch, a title leaves once it is marked watched, or taken off on its page',
+    (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed(english.text('home.plan_to_watch')));
+      expect(text('home.plan_to_watch_empty'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, cardNamed('Films'));
+      await tap(tester, cardNamed('Heat'));
+      await tap(tester, button('media.plan_add'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, sidebarRow('Series'));
+      await tap(tester, cardNamed('Lost'));
+      await tap(tester, button('media.plan_add'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, sidebarRow(english.text('home.plan_to_watch')));
+      expect(cardNamed('Heat'), findsOneWidget);
+
+      await tester.longPress(cardNamed('Heat'));
+      await tester.pumpAndSettle();
+      expect(text('media.plan_remove'), findsOneWidget);
+      await tap(tester, text('media.mark_watched'));
+      expect(cardNamed('Heat'), findsNothing);
+
+      await tap(tester, cardNamed('Lost'));
+      expect(find.byType(MediaShowScreen), findsOneWidget);
+      await tap(tester, button('media.plan_remove'));
+      expect(bookmark(tester).isSelected, isFalse);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(cardNamed('Lost'), findsNothing);
+      expect(text('home.plan_to_watch_empty'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a change to the plan the server refuses says so and changes nothing',
+    (tester) async {
+      video.refusesPlans = true;
+      await openHome(tester);
+      await tap(tester, cardNamed('Films'));
+      await tester.longPress(cardNamed('Heat'));
+      await tester.pumpAndSettle();
+      await tap(tester, text('media.plan_add'));
+      expect(text('media.plan_not_saved'), findsOneWidget);
+      expect(
+        asked('/api/v1/video/libraries/1/movies'),
+        1,
+        reason: 'nothing changed to load again',
+      );
+
+      await tap(tester, cardNamed('Heat'));
+      await tap(tester, button('media.plan_add'));
+      expect(text('media.plan_not_saved'), findsOneWidget);
+      expect(bookmark(tester).isSelected, isFalse);
+      expect(bookmark(tester).onPressed, isNotNull, reason: 'to try again');
+    },
+  );
+
+  testWidgets(
+    "an episode goes on no plan: neither its row's menu nor its page offers it",
+    (tester) async {
+      await openHome(tester);
+      await tap(tester, cardNamed('Series'));
+      await tap(tester, cardNamed('Lost'));
+      await tester.ensureVisible(find.text('1. Pilot'));
+      await tester.longPress(find.text('1. Pilot'));
+      await tester.pumpAndSettle();
+      expect(text('media.mark_watched'), findsOneWidget);
+      expect(text('media.plan_add'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tap(tester, find.text('1. Pilot'));
+      expect(find.byType(MediaItemScreen), findsOneWidget);
+      expect(button('media.plan_add'), findsNothing);
+    },
+  );
 
   String credit() => english.text('browse.details_from', {'provider': 'TMDB'});
 

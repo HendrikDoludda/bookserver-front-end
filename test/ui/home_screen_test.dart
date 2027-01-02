@@ -95,60 +95,74 @@ void main() {
     ], reason: 'the server keeps no cover for a music library');
   });
 
-  testWidgets('Playlists is a shortcut while music is switched on, Continue reading and Plan to read while '
-      'books is; Downloads always', (tester) async {
-    Future<List<String>> shortcutsWith({
-      bool books = true,
-      required bool music,
-    }) async {
-      final server = bookServer(
-        (request) async => switch (request.url.path) {
-          '/api/v1/libraries' => libraries(['Manga']),
-          '/api/v1/modules' => jsonAnswer([
-            {'name': 'books', 'enabled': books},
-            {'name': 'music', 'enabled': music},
-          ]),
-          _ => notFound(),
-        },
-      );
-      await start(tester, server, null, true);
-      await tester.pumpAndSettle();
-      return [
-        for (final card in tester.widgetList<CoverCard>(find.byType(CoverCard)))
-          card.name,
-      ];
-    }
+  testWidgets(
+    'Playlists is a shortcut while music is switched on, Continue reading and Plan to read while '
+    'books is, Plan to watch while video is; Downloads always',
+    (tester) async {
+      Future<List<String>> shortcutsWith({
+        bool books = true,
+        bool video = false,
+        required bool music,
+      }) async {
+        final server = bookServer(
+          (request) async => switch (request.url.path) {
+            '/api/v1/libraries' => libraries(['Manga']),
+            '/api/v1/modules' => jsonAnswer([
+              {'name': 'books', 'enabled': books},
+              {'name': 'music', 'enabled': music},
+              {'name': 'video', 'enabled': video},
+            ]),
+            _ => notFound(),
+          },
+        );
+        await start(tester, server, null, true);
+        await tester.pumpAndSettle();
+        return [
+          for (final card in tester.widgetList<CoverCard>(
+            find.byType(CoverCard),
+          ))
+            card.name,
+        ];
+      }
 
-    expect(await shortcutsWith(music: true), [
-      english.text('home.continue_reading'),
-      english.text('home.plan_to_read'),
-      english.text('home.downloads'),
-      english.text('music.playlists'),
-      'Manga',
-    ]);
-    expect(
-      find.descendant(
-        of: cardNamed(english.text('music.playlists')),
-        matching: find.byIcon(Icons.queue_music),
-      ),
-      findsOneWidget,
-    );
-    expect(await shortcutsWith(music: false), [
-      english.text('home.continue_reading'),
-      english.text('home.plan_to_read'),
-      english.text('home.downloads'),
-      'Manga',
-    ]);
-    expect(await shortcutsWith(books: false, music: true), [
-      english.text('home.downloads'),
-      english.text('music.playlists'),
-      'Manga',
-    ]);
-    expect(await shortcutsWith(books: false, music: false), [
-      english.text('home.downloads'),
-      'Manga',
-    ]);
-  });
+      expect(await shortcutsWith(music: true), [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.downloads'),
+        english.text('music.playlists'),
+        'Manga',
+      ]);
+      expect(
+        find.descendant(
+          of: cardNamed(english.text('music.playlists')),
+          matching: find.byIcon(Icons.queue_music),
+        ),
+        findsOneWidget,
+      );
+      expect(await shortcutsWith(music: false), [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.downloads'),
+        'Manga',
+      ]);
+      expect(await shortcutsWith(books: false, music: true), [
+        english.text('home.downloads'),
+        english.text('music.playlists'),
+        'Manga',
+      ]);
+      expect(await shortcutsWith(music: false, video: true), [
+        english.text('home.continue_reading'),
+        english.text('home.plan_to_read'),
+        english.text('home.plan_to_watch'),
+        english.text('home.downloads'),
+        'Manga',
+      ]);
+      expect(await shortcutsWith(books: false, music: false), [
+        english.text('home.downloads'),
+        'Manga',
+      ]);
+    },
+  );
 
   testWidgets('lists the libraries by name', (tester) async {
     final server = bookServer(
@@ -526,7 +540,7 @@ void main() {
     expect(requestedPaths(server), ['/api/v1/libraries']);
   });
 
-  testWidgets('Downloads is the third card, after Plan to read and before the libraries, and opens '
+  testWidgets('Downloads is the fourth card, after the two plans and before the libraries, and opens '
       'the downloaded books without asking the server', (tester) async {
     final server = bookServer(
       (request) async => switch (request.url.path) {
@@ -545,6 +559,7 @@ void main() {
       [
         english.text('home.continue_reading'),
         english.text('home.plan_to_read'),
+        english.text('home.plan_to_watch'),
         english.text('home.downloads'),
         english.text('music.playlists'),
         'Manga',

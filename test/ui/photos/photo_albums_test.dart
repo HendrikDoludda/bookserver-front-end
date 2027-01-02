@@ -61,7 +61,7 @@ void main() {
       server: photos.server,
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(cardNamed('Trips'));
+    await tester.scrollUntilVisible(cardNamed('Trips'), 200);
     await tester.pumpAndSettle();
     await tester.tap(cardNamed('Trips'));
     await tester.pumpAndSettle();

@@ -442,6 +442,24 @@ void main() {
       },
     );
 
+    test(
+      'of a movie and a show: whether each is planned; not of an episode',
+      () async {
+        final (video, _) = await videoOn({
+          '/api/v1/video/movies/1': {
+            ...recorded('movie')! as Map<String, Object?>,
+            'planned': true,
+          },
+          '/api/v1/video/shows/1': recorded('show'),
+          '/api/v1/video/episodes/1': recorded('episode'),
+        });
+
+        expect((await video.details(heat)).item.planned, isTrue);
+        expect((await video.details(lost)).item.planned, isFalse);
+        expect((await video.details(pilot)).item.planned, isNull);
+      },
+    );
+
     test('of a show: no file', () async {
       final (video, _) = await videoOn({
         '/api/v1/video/shows/1': recorded('show'),

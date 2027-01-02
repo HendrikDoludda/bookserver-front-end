@@ -16,6 +16,7 @@ import 'package:bookserver/ui/media/media_item_screen.dart';
 import 'package:bookserver/ui/media/media_menu.dart';
 import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_play.dart';
 import 'package:bookserver/ui/notice.dart';
@@ -217,6 +218,7 @@ class _MediaShowScreenState extends State<MediaShowScreen>
           tooltip: context.t('home.reload'),
           onPressed: _loading ? null : _reload,
         ),
+        PlanButton(place: place, item: show, onChanged: _reload),
         ?onlineDetailsButton(context, place, show, onChanged: _reload),
         place.userMenu(),
       ],

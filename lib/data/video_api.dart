@@ -409,6 +409,32 @@ class VideoApi {
     },
   );
 
+  /// The movies and shows on the user's plan to watch, the last added first.
+  Future<List<MediaItem>> planned(String sessionToken) => _list(
+    '$_root/planned',
+    sessionToken,
+    (entry) => switch (entry) {
+      {'kind': 'movie'} => movieFrom(entry),
+      {'kind': 'show'} => showFrom(entry),
+      _ => throw const FormatException('Neither a movie nor a show.'),
+    },
+  );
+
+  /// Puts the movie or the show [itemId] on the user's plan to watch, or takes it off; either is
+  /// fine when it already is. The server takes it off by itself once the user watched it.
+  Future<void> setPlanned(
+    String sessionToken,
+    String itemId, {
+    required bool planned,
+  }) async {
+    final path = '${_pathOf(itemId)}/planned';
+    if (planned) {
+      await _client.putJson(path, bearer: sessionToken);
+    } else {
+      await _client.deleteJson(path, bearer: sessionToken);
+    }
+  }
+
   /// What [query]'s words find. Refused with `invalid_request` for a query of no or more than 200
   /// characters once trimmed.
   Future<VideoSearchResults> search(String query, String sessionToken) async {
@@ -727,6 +753,7 @@ MediaItem showFrom(Object? json) => switch (json) {
       image: _picture('shows/$id/poster', poster),
       backdrop: _picture('shows/$id/backdrop', backdrop),
       matched: _isMatched(json),
+      planned: _isPlanned(json),
     ),
   _ => throw const FormatException('Not a show.'),
 };
@@ -820,8 +847,15 @@ MediaItem _watchable(
       backdrop: backdrop,
       fileIds: fileIds,
       matched: _isMatched(json),
+      planned: _isPlanned(json),
     ),
   _ => throw const FormatException('Without the progress in it.'),
+};
+
+/// Null where the answer doesn't say: an episode's.
+bool? _isPlanned(Object? json) => switch (json) {
+  {'planned': final bool planned} => planned,
+  _ => null,
 };
 
 /// Only an admin is told of a match, and only once there is one.

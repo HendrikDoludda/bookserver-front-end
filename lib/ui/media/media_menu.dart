@@ -3,12 +3,13 @@ import 'package:bookserver/i18n/catalog.dart';
 import 'package:bookserver/ui/card_menu.dart';
 import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Offers marking [item] watched — a show or a season with every episode in it — or unwatched
 /// once it is, in a menu over the card [cardContext] built on the page [pageContext] is of; a show
-/// or a season the user watched part of offers both. An admin gets the choices about the item's
-/// online details too. Once the server has the change, [onChanged] runs; one it refuses says so.
+/// or a season the user watched part of offers both. A movie or a show of the book server's goes on
+/// the plan to watch here, or off it, and an admin gets the choices about its online details too. Once the server has the change, [onChanged] runs; one it refuses says so.
 Future<void> offerMediaMenu(
   BuildContext cardContext,
   BuildContext pageContext,
@@ -28,6 +29,7 @@ Future<void> offerMediaMenu(
         value: () => _mark(pageContext, place, item, false, onChanged),
         child: Text(cardContext.t('media.mark_unwatched')),
       ),
+    ...planChoices(pageContext, place, item, onChanged: onChanged),
     ...onlineDetailsChoices(pageContext, place, item, onChanged: onChanged),
   ]);
   if (pageContext.mounted) {

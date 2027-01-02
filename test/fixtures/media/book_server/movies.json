@@ -10,6 +10,7 @@
     "has_backdrop": false,
     "poster_tag": "a379e995ad81da75",
     "backdrop_tag": null,
+    "planned": false,
     "position_ms": null,
     "watched": false
   },
@@ -24,6 +25,7 @@
     "has_backdrop": false,
     "poster_tag": null,
     "backdrop_tag": null,
+    "planned": false,
     "position_ms": null,
     "watched": false
   }

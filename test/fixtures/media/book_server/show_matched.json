@@ -11,6 +11,7 @@
   "episode_count": 5,
   "watched_count": 3,
   "matched": "admin",
+  "planned": false,
   "my_score": null,
   "average_score": null,
   "score_count": 0,

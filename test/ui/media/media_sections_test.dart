@@ -154,6 +154,7 @@ void main() {
       expect(cardNames(tester), [
         english.text('home.continue_reading'),
         english.text('home.plan_to_read'),
+        english.text('home.plan_to_watch'),
         english.text('home.downloads'),
         english.text('music.playlists'),
         'Manga',
@@ -441,6 +442,7 @@ void main() {
       expect(entries, [
         english.text('home.continue_reading'),
         english.text('home.plan_to_read'),
+        english.text('home.plan_to_watch'),
         english.text('home.downloads'),
         english.text('music.playlists'),
         testOrigin.authority,

@@ -328,6 +328,8 @@
     "media_empty": "No libraries of movies or shows on this server.",
     "plan_empty": "No series planned yet. Add one from its card's menu, or with the bookmark in its top bar.",
     "plan_to_read": "Plan to read",
+    "plan_to_watch": "Plan to watch",
+    "plan_to_watch_empty": "Nothing planned yet. Add a movie or a show from its card's menu, or with the bookmark in its top bar.",
     "reload": "Reload",
     "title": "Libraries",
     "unfold": "Show {name}"
@@ -780,6 +782,9 @@
     "pass_progress": "Looking up movies and shows: {done} of {titles}",
     "pass_provider_unavailable": "The last fetch stopped: an online source didn't answer five times in a row. Try again later.",
     "password": "Password",
+    "plan_add": "Add to Plan to watch",
+    "plan_not_saved": "Plan to watch couldn't be changed.",
+    "plan_remove": "Remove from Plan to watch",
     "play": "Play",
     "play_episode": "Play {episode}",
     "play_from_start": "Play from the start",

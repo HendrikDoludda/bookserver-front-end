@@ -17,6 +17,7 @@ import 'package:bookserver/ui/media/media_item_card.dart';
 import 'package:bookserver/ui/media/media_names.dart';
 import 'package:bookserver/ui/media/media_online_details.dart';
 import 'package:bookserver/ui/media/media_place.dart';
+import 'package:bookserver/ui/media/media_plan.dart';
 import 'package:bookserver/ui/media/media_scores.dart';
 import 'package:bookserver/ui/media/media_show_screen.dart';
 import 'package:bookserver/ui/modules_scope.dart';
@@ -191,6 +192,7 @@ class _MediaItemScreenState extends State<MediaItemScreen>
           tooltip: context.t('home.reload'),
           onPressed: _loading ? null : _reload,
         ),
+        PlanButton(place: place, item: item, onChanged: _reload),
         ?onlineDetailsButton(context, place, item, onChanged: _reload),
         place.userMenu(),
       ],

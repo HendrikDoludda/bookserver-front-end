@@ -68,6 +68,7 @@ class MediaItem {
     this.sortTitle,
     this.fileIds = const [],
     this.matched = false,
+    this.planned,
   });
 
   final String id;
@@ -118,6 +119,10 @@ class MediaItem {
   /// Whether its details come from an online source's entry, which an admin may have forgotten: only
   /// the book server says so, and to an admin alone.
   final bool matched;
+
+  /// Whether a movie or a show is on the user's plan to watch; null for anything else, and from any
+  /// server but the book server.
+  final bool? planned;
 
   /// How far the user is, from 0 to 1, while started; null before that and once finished.
   double? get progress {
